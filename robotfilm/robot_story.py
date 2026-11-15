@@ -13,7 +13,9 @@ px, ...)], fx=callable(film, cr, ctx) drawing the shot's own elements and option
 from __future__ import annotations
 
 import argparse
+import copy
 import importlib.util
+import json
 import math
 import random
 import subprocess
@@ -39,6 +41,7 @@ from .poses import resolve
 from .series_assets import validate as validate_series_assets
 from .walker import STAND, Walker, blend, cutout, load_side_parts, walk_pose
 from .world import HORIZON, WIDE, StoryWorld, World, soft_ellipse
+from .svg_diagrams import auto_plan, draw as draw_svg_diagram
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = Path(__file__).parent / "assets"      # the robot as Codex drew it (see tests/robot-figure, robot-puppet)
@@ -234,12 +237,29 @@ def _angles(folder: str) -> Angles:
 class Film(WordsFilm):
     """One language, one format.  Words (cover, quotes, subtitles, ①②③) come from compose.Film."""
 
-    def __init__(self, folder: Path, timeline: dict, W: int, H: int, beats, lang: str, world: str = "robot"):
+    def __init__(self, folder: Path, timeline: dict, W: int, H: int, beats, lang: str, world: str = "robot",
+                 svg_diagrams: bool = False):
         self.W, self.H, self.portrait = W, H, H > W
         self.u = min(W, H) / 1080
         self.tl, self.shots, self.lang = timeline, timeline["shots"], lang
         self.ep = beats
         self.beats = beats.BEATS
+        self.svg_diagrams = bool(svg_diagrams or getattr(beats, "SVG_DIAGRAMS", False))
+        # SVG mode has its own causal visual language.  Episode-specific beats
+        # may opt a prop back in with SVG_PROPS when it is genuinely part of
+        # the argument; unrelated decorative stations stay out of the frame.
+        self.svg_props = set(getattr(beats, "SVG_PROPS", ()))
+        self.diagram_plans = {}
+        if self.svg_diagrams:
+            board_path = folder / "storyboard.json"
+            board = json.loads(board_path.read_text(encoding="utf-8")) if board_path.is_file() else None
+            self.diagram_plans = auto_plan(timeline, board, lang)
+        else:
+            board = None
+        self.background_modes = {
+            int(s.get("id", i + 1)): self._background_mode(s, self.diagram_plans.get(int(s.get("id", i + 1)), {}), board, lang)
+            for i, s in enumerate(timeline.get("shots", []))
+        }
         self.subtitle_panel = getattr(beats, "SUBTITLE_PANEL", False)
         self.asset_manifest = validate_series_assets(folder, list(getattr(beats, "PROPS", PROPS)), ASSETS)
         # while it plays only the subtitles carry words (the user's choice, 2026-11-12): no sky words or gold quotes
@@ -261,6 +281,28 @@ class Film(WordsFilm):
         self.fg = _foreground(W, H, self.u) if world == "color" else None   # blurred grass passing close by
         self.ground = self.world.horizon
         self._plan()
+
+    @staticmethod
+    def _background_mode(shot, plan, board, lang):
+        src = {}
+        if board:
+            src = next((item for item in board.get("shots", []) if item.get("id") == shot.get("id")), {})
+        text_blob = " ".join([
+            str(shot.get("narration", "")), str(src.get("narration", "")),
+            str(src.get("visual", "")), str(src.get("quote", "")), str(plan.get("motif", "")),
+        ]).lower()
+        motif = plan.get("motif", "")
+        if motif == "chat_wall" or any(word in text_blob for word in ("聊天框", "聊天", "chat", "message")):
+            return "chat"
+        if motif in ("terminal_door", "terminal_to_tool", "task_prompt", "voice_to_app", "audio_to_text") or any(
+                word in text_blob for word in ("终端", "命令行", "cli", "terminal", "代码", "codex")):
+            return "terminal"
+        if motif in ("computer_workshop", "idea_to_tool", "app_result") or any(
+                word in text_blob for word in ("电脑", "工具", "创造", "小工具", "build", "create")):
+            return "workshop"
+        if any(word in text_blob for word in ("实现", "想法", "idea", "build")):
+            return "create"
+        return "default"
 
     # ---------- timing ----------
     def beat(self, i):
@@ -428,6 +470,7 @@ class Film(WordsFilm):
         self.sizes = names
         talk = 0
         self.cam_in, self.cam_to = [], []
+        self.camera_stages = []
         c = WIDE
         for i, name in enumerate(names):
             if name == "full":
@@ -444,6 +487,22 @@ class Film(WordsFilm):
             self.cam_in.append(c)
             self.cam_to.append(to)
             c = to
+        for i, s in enumerate(self.shots):
+            c0, c1 = self.cam_in[i], self.cam_to[i]
+            duration = s["end"] - s["start"]
+            if not self.svg_diagrams or duration < 8.0:
+                self.camera_stages.append(((0.0, c0), (1.0, c1)))
+                continue
+            # A single restrained internal push gives long shots a visual
+            # sentence: establish -> focus -> settle.  Keep the focal point
+            # near the centre so the Robot and diagram do not jump.
+            mid = _mix(c0, c1, 0.52)
+            focus_z = min(2.25, max(mid[0], c0[0], c1[0]) * 1.08)
+            fx, fy = self.W * 0.50, self.H * (0.42 if self.portrait else 0.38)
+            world_x = (fx - mid[1]) / mid[0]
+            world_y = (fy - mid[2]) / mid[0]
+            focus = (focus_z, fx - focus_z * world_x, fy - focus_z * world_y)
+            self.camera_stages.append(((0.0, c0), (0.50, focus), (1.0, c1)))
 
     def _full(self, z):
         """Pushed in a little on the middle of the place, between the robot and its props."""
@@ -467,8 +526,17 @@ class Film(WordsFilm):
         i = self.shot_at(t)
         s = self.shots[i]
         lt, dur = t - s["start"], s["end"] - s["start"]
-        c0, c1 = self.cam_in[i], self.cam_to[i]
-        return _mix(c0, c1, smooth(min(1.0, lt / dur))) if dur > 0 else c1
+        if not self.svg_diagrams:
+            return _mix(self.cam_in[i], self.cam_to[i], smooth(min(1.0, lt / dur))) if dur > 0 else self.cam_to[i]
+        stages = self.camera_stages[i]
+        if dur <= 0:
+            return stages[-1][1]
+        p = smooth(min(1.0, lt / dur))
+        for (p0, c0), (p1, c1) in zip(stages, stages[1:]):
+            if p <= p1:
+                k = (p - p0) / max(1e-6, p1 - p0)
+                return _mix(c0, c1, smooth(k))
+        return stages[-1][1]
 
     def zoom(self, t):
         return self.camera(t)[0]
@@ -494,6 +562,9 @@ class Film(WordsFilm):
 
     def shot_index(self, shot_id):
         return next(k for k, sh in enumerate(self.shots) if sh["id"] == shot_id)
+
+    def show_station(self, station_name: str) -> bool:
+        return not self.svg_diagrams or station_name in self.svg_props
 
     def trav(self, t):
         return self.travel[min(len(self.travel) - 1, max(0, int(round(t * FPS))))]
@@ -561,12 +632,15 @@ class Film(WordsFilm):
         angle, ak = self.angle_mix(t)
         cr.save()                                 # low / high angle: the whole scene tilts (not the subtitles)
         cr.translate(0, self.tilt(t))
-        self.world.draw(cr, travel, t, cam)      # far layers follow the camera only partly (depth)
+        mode = self.background_modes.get(s.get("id"), "default")
+        self.world.draw(cr, travel, t, cam, mode=mode)      # far layers follow the camera only partly (depth)
         cr.save()                                 # the camera moves the props, the robot and what it does ...
         z, ax, ay = cam
         cr.translate(ax, ay)
         cr.scale(z, z)
         for st in self.stations:
+            if not self.show_station(st["name"]):
+                continue
             x = st["x"] - travel
             if -self.W * 0.6 < x < self.W * 1.6 and st["t_in"] - 0.01 <= t <= st["t_out"]:
                 a = st.get("alpha", 1.0) * ramp(t, st["t_in"] - 0.01, st["t_in"] + 0.7) * (1 - ramp(t, st["t_out"] - 0.9, st["t_out"]))
@@ -597,6 +671,8 @@ class Film(WordsFilm):
                 if st.get("smoke"):               # smoke or steam rising from it and drifting away
                     self._smoke(cr, x, base - h * (st["smoke"] if not isinstance(st["smoke"], bool) else 0.85), h, t,
                                 a * (1 - 0.6 * dim))
+        if self.svg_diagrams:
+            draw_svg_diagram(self, cr, self.diagram_plans.get(s.get("id"), {}), t, s["start"], s["end"])
         ctx = {"i": i, "t": t, "lt": lt, "dur": s["end"] - s["start"], "walk": b.get("walk", 0.0),
                "voice": s["voice_end"] - s["start"], "lang": self.lang}
         q = self.pose(t)
@@ -786,9 +862,31 @@ def load_beats(folder: Path) -> dict:
     return mod
 
 
+def normalize_timeline(timeline: dict) -> dict:
+    """Keep subtitle/voice markers inside the actual episode duration.
+
+    Sentence-level narration can carry a small trailing pause beyond the
+    episode cut.  Robot must not show a subtitle after the audio stream ends.
+    """
+    tl = copy.deepcopy(timeline)
+    duration = float(tl.get("duration", 0.0))
+    for shot in tl.get("shots", []):
+        cleaned = []
+        for sub in shot.get("subs", []):
+            start = max(0.0, min(float(sub.get("start", 0.0)), duration))
+            end = max(start, min(float(sub.get("end", start)), duration))
+            if end > start:
+                sub["start"], sub["end"] = round(start, 3), round(end, 3)
+                cleaned.append(sub)
+        shot["subs"] = cleaned
+        last_sub = max((s["end"] for s in cleaned), default=float(shot.get("start", 0.0)))
+        shot["voice_end"] = round(min(duration, max(float(shot.get("voice_end", 0.0)), last_sub)), 3)
+    return tl
+
+
 def _render_part(args):
-    folder, tl, W, H, lang, fps, first, last, out, world = args
-    film = Film(Path(folder), tl, W, H, load_beats(Path(folder)), lang, world)
+    folder, tl, W, H, lang, fps, first, last, out, world, svg_diagrams = args
+    film = Film(Path(folder), tl, W, H, load_beats(Path(folder)), lang, world, svg_diagrams)
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}",
                            "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
                            "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
@@ -831,6 +929,8 @@ def main(argv=None):
                     help="color: the user's favourite night in colour (navy sky, big soft lit clouds, green hills; "
                          "the default since 2026-11-11); robot: the original blue-black silhouettes; "
                          "story: the 「一笔」 forested night world")
+    ap.add_argument("--svg-diagrams", action="store_true",
+                    help="draw progressive SVG-style diagrams from storyboard in the Robot world")
     args = ap.parse_args(argv)
     folder = args.folder.resolve()
     from vagent.audio.mix import mix
@@ -839,8 +939,8 @@ def main(argv=None):
     for lang in (["zh", "en"] if args.lang == "all" else [args.lang]):
         tag = "" if lang == "zh" else f"_{lang}"
         name, W, H = FORMATS[lang]
-        tl = merged_timeline(folder, lang)
-        film = Film(folder, tl, W, H, beats, lang, args.world)
+        tl = normalize_timeline(merged_timeline(folder, lang))
+        film = Film(folder, tl, W, H, beats, lang, args.world, args.svg_diagrams)
         sheet(film, folder / f"robot2/review/sheet{tag}_{name}.png", at=args.at)
         print("wrote sheet", lang, flush=True)
         if args.sheet:
@@ -859,7 +959,8 @@ def main(argv=None):
         workers = 4
         with tempfile.TemporaryDirectory(prefix="robot2-") as tmp:
             cuts = [frames * k // workers for k in range(workers + 1)]
-            jobs = [(str(folder), tl, W, H, lang, fps, cuts[k], cuts[k + 1], f"{tmp}/part{k}.mp4", args.world)
+            jobs = [(str(folder), tl, W, H, lang, fps, cuts[k], cuts[k + 1], f"{tmp}/part{k}.mp4", args.world,
+                     args.svg_diagrams)
                     for k in range(workers)]
             with get_context("spawn").Pool(workers) as pool:
                 parts = pool.map(_render_part, jobs)

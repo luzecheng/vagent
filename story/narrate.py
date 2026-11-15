@@ -19,7 +19,7 @@ from vagent import cache as cachemod
 from vagent.audio.narration import _synth_cached
 from vagent.script.parse import spoken_text
 from vagent.tts import get_provider
-from vagent.tts.base import EN_WORD, HAN, SR, Speech, proportional_timings
+from vagent.tts.base import EN_WORD, HAN, SR, Speech, proportional_timings, text_units
 
 from . import scenes
 
@@ -36,8 +36,13 @@ FIELDS = {"zh": ("narration", "quote"), "en": ("narration_en", "quote_en")}
 
 
 def _units_in(text: str, lang: str) -> int:
-    """How many timing units (Han characters / words) the voice says for this text."""
-    return len((HAN if lang == "zh" else EN_WORD).findall(spoken_text(text, lang)))
+    """How many timing units the voice says for this text.
+
+    Chinese narration may contain Latin words and acronyms.  ``spoken_text``
+    expands acronyms such as ``CLI`` to ``C L I`` before TTS, so counting only
+    Han characters shifts every later subtitle boundary to the left.
+    """
+    return len(text_units(spoken_text(text, lang), lang))
 
 
 def sentence_spans(text: str, lang: str = "zh") -> list[tuple[int, int]]:

@@ -51,6 +51,13 @@ def test_space_joining_english_shots_is_not_a_subtitle():
     assert all(s["text"] and s["end"] > s["start"] for s in subs), subs
 
 
+def test_chinese_timing_counts_spoken_latin_units():
+    """Mixed Chinese/English narration must reserve time for expanded acronyms such as CLI."""
+    from story.narrate import _units_in
+
+    assert _units_in("开始使用 Codex CLI 或 Claude Code CLI", "zh") == 14
+
+
 def test_wrap_breaks_where_a_reader_pauses():
     """Two-row Chinese subtitles break at a pause or before a quote, never inside a number word like 双十一."""
     cr, size, max_w = _ctx(), 58, 1080 * 0.76

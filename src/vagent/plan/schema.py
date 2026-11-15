@@ -25,6 +25,18 @@ HAN = re.compile(r"[一-鿿]")
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?%?")
 
 
+class DiagramModel(BaseModel):
+    """Small semantic contract consumed by the Robot SVG overlay."""
+    kind: Literal["flow", "questions", "cycle", "trend"]
+    motif: Literal["terminal_door", "computer_workshop", "chat_wall", "audio_to_text", "idea_to_tool",
+                   "terminal_to_tool", "task_prompt", "voice_to_app", "app_result", "generic"] = "generic"
+    labels: list[str] = Field(min_length=1, max_length=3,
+                              description="one to three short labels already grounded in this scene")
+    icons: list[str] = Field(default_factory=list, max_length=3,
+                             description="existing repository SVG icon names, in reveal order")
+    emphasis: str = Field("", description="short relation to emphasize, never a new claim or number")
+
+
 class SceneModel(BaseModel):
     id: str = Field(description="s01, s02, ...")
     sentence_ids: list[int] = Field(min_length=1, description="consecutive sentence ids this scene covers")
@@ -34,6 +46,8 @@ class SceneModel(BaseModel):
     reveal_on: list[int] = Field(default_factory=list,
                                  description="for list-like components: sentence id that reveals each item, in order")
     why: str = Field("", description="one short phrase: why this visual fits these sentences")
+    diagram_zh: DiagramModel | None = Field(None, description="Robot SVG diagram plan in Chinese")
+    diagram_en: DiagramModel | None = Field(None, description="Robot SVG diagram plan in English")
 
 
 class Disclaimer(BaseModel):
@@ -179,6 +193,22 @@ def problems(board: Storyboard, zh: dict[int, str], en: dict[int, str], timings:
             sid = params.get("value_source_sentence")
             if sid is not None and sid not in scene.sentence_ids:
                 out.append(f"{scene.id}: value_source_sentence {sid} is not one of this scene's sentences")
+        source_zh = " ".join(zh.get(i, "") for i in scene.sentence_ids)
+        source_en = " ".join(en.get(i, "") for i in scene.sentence_ids)
+        for lang, diagram, source in (("zh", scene.diagram_zh, source_zh), ("en", scene.diagram_en, source_en)):
+            if diagram is None:
+                continue
+            if lang == "zh" and not HAN.search(diagram.emphasis) and diagram.emphasis:
+                out.append(f"{scene.id} diagram_zh emphasis should contain Chinese text")
+            if lang == "en" and HAN.search(diagram.emphasis):
+                out.append(f"{scene.id} diagram_en emphasis contains Chinese text")
+            for name in diagram.icons:
+                if name not in icon_names():
+                    out.append(f"{scene.id} diagram_{lang}: unknown icon '{name}'")
+            for value in [*diagram.labels, diagram.emphasis]:
+                for number in _numbers(value):
+                    if _normal(number) not in source_numbers(source):
+                        out.append(f"{scene.id} diagram_{lang}: the number {number} is not stated in the scene")
         if scene.reveal_on and any(i not in scene.sentence_ids for i in scene.reveal_on):
             out.append(f"{scene.id}: reveal_on must use this scene's sentence ids")
     return out

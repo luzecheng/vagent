@@ -9,7 +9,7 @@ from ..render.components import REGISTRY
 from ..render.icons import names as icon_names
 from .schema import Storyboard, problems
 
-PROMPT_VERSION = 6
+PROMPT_VERSION = 7
 
 PURPOSE = {
     "hook": "opening title: the single most striking line, big. ALWAYS the first scene",
@@ -56,6 +56,14 @@ Rules:
   weighing two sides or a trade-off -> balance; a repeated improve-and-retry process -> cycle;
   quoted speech or what someone says to themselves -> dialogue; things to check off -> checklist ticks.
 - For list-like components set reveal_on: the sentence id at which each item should appear.
+- For every scene also provide `diagram_zh` and `diagram_en` for the optional Robot SVG overlay. Each diagram
+  must use one of `flow`, `questions`, `cycle`, or `trend`, choose a scene-specific `motif` from
+  `terminal_door`, `computer_workshop`, `chat_wall`, `audio_to_text`, `idea_to_tool`, `terminal_to_tool`,
+  `task_prompt`, `voice_to_app`, `app_result`, or `generic`, and contain at most three short labels grounded in
+  that scene, and use only existing icon names. Use `flow` for a causal/process relationship, `questions` for
+  consecutive questions, `cycle` for try-revise-learn loops, and `trend` only as a schematic direction. Do not
+  put full narration, unsupported numbers, or new claims into diagram labels. Keep the Chinese and English
+  diagrams semantically equivalent.
 - Never use the same component three times in a row; use the `layout` variants where available.
 - Typical scene length 4-12 seconds; do not create scenes shorter than about 2.5 seconds.
 - DATA RED LINE: never show a number that is not in the script. A trend without stated numbers is

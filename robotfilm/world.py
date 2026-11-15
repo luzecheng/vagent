@@ -169,7 +169,7 @@ class World:
         k = f - i
         return (h[i] * (1 - k) + h[(i + 1) % len(h)] * k) * self.H
 
-    def draw(self, cr, travel: float, t: float, cam=WIDE) -> None:
+    def draw(self, cr, travel: float, t: float, cam=WIDE, mode: str = "default") -> None:
         """The world through the camera `cam` (z, ax, ay): far layers follow its push-ins only a little (sky 0.1,
         far ridge 0.3, near ridge 0.55, fireflies 0.75), the ground and everything on it fully, as a real lens
         moving closer sees it -- the sky does not rush at you."""
@@ -204,6 +204,7 @@ class World:
             cr.fill()
             if self.clouds is not None:
                 self._clouds(cr, travel, t, c["clouds"])
+            self._story_state(cr, mode, t)
         with _through(cr, cam, 0.3):
             self._layer(cr, self.far, travel, c["far"], c["far_line"], 0.22, pines=False)
         with _through(cr, cam, 0.55):
@@ -217,6 +218,68 @@ class World:
                 self._lamp_pools(cr, travel, c["lamp_pool"])
             st = SimpleNamespace(W=W, horizon=hz, s=self.s, cam=SimpleNamespace(travel=travel))
             self.props.roadside(cr, st, t, 1.0)
+
+    def _story_state(self, cr, mode: str, t: float) -> None:
+        """A restrained semantic layer behind the hills, changing the place with the narration."""
+        if mode == "chat":
+            self._bubble(cr, self.W * 0.20, self.H * 0.25, self.W * 0.24, self.H * 0.11, 0.0)
+            self._bubble(cr, self.W * 0.58, self.H * 0.34, self.W * 0.27, self.H * 0.12, 1.0)
+        elif mode == "workshop":
+            cx, cy = self.W * 0.50, self.H * 0.30
+            for k in range(4, 0, -1):
+                cr.arc(cx, cy, (45 + k * 28) * self.u, 0, 2 * math.pi)
+                cr.set_source_rgba(1.0, 0.68, 0.30, 0.025)
+                cr.fill()
+            cr.set_source_rgba(0.95, 0.72, 0.32, 0.30)
+            cr.set_line_width(3 * self.u)
+            cr.move_to(self.W * 0.28, self.H * 0.40)
+            cr.line_to(self.W * 0.72, self.H * 0.40)
+            cr.stroke()
+            for x in (0.34, 0.50, 0.66):
+                cr.arc(self.W * x, self.H * 0.40, 8 * self.u, 0, 2 * math.pi)
+                cr.fill()
+        elif mode == "terminal":
+            x, y, w, h = self.W * 0.57, self.H * 0.14, self.W * 0.30, self.H * 0.18
+            cr.set_source_rgba(0.02, 0.04, 0.10, 0.64)
+            cr.rectangle(x, y, w, h)
+            cr.fill()
+            cr.set_source_rgba(1.0, 0.48, 0.24, 0.72)
+            cr.set_line_width(3 * self.u)
+            cr.rectangle(x, y, w, h)
+            cr.stroke()
+            for k, frac in enumerate((0.68, 0.48, 0.76, 0.36)):
+                yy = y + h * (0.24 + k * 0.16)
+                cr.move_to(x + w * 0.10, yy)
+                cr.line_to(x + w * (0.10 + frac * 0.78), yy)
+                cr.stroke()
+            if int(t * 3) % 2 == 0:
+                cr.rectangle(x + w * 0.10, y + h * 0.82, 8 * self.u, 3 * self.u)
+                cr.fill()
+        elif mode == "create":
+            cx, cy = self.W * 0.55, self.H * 0.27
+            cr.set_source_rgba(1.0, 0.72, 0.30, 0.22)
+            cr.set_line_width(3 * self.u)
+            for k in range(8):
+                a = t * 0.25 + k * math.tau / 8
+                cr.move_to(cx + math.cos(a) * 48 * self.u, cy + math.sin(a) * 48 * self.u)
+                cr.line_to(cx + math.cos(a) * 92 * self.u, cy + math.sin(a) * 92 * self.u)
+                cr.stroke()
+            cr.arc(cx, cy, 34 * self.u, 0, 2 * math.pi)
+            cr.fill()
+
+    def _bubble(self, cr, x, y, w, h, side):
+        cr.set_source_rgba(0.70, 0.82, 1.0, 0.10)
+        cr.rectangle(x, y, w, h)
+        cr.fill()
+        cr.set_source_rgba(0.70, 0.86, 1.0, 0.55)
+        cr.set_line_width(3 * self.u)
+        cr.rectangle(x, y, w, h)
+        cr.stroke()
+        for k, frac in enumerate((0.70, 0.46, 0.58)):
+            yy = y + h * (0.28 + k * 0.22)
+            cr.move_to(x + w * 0.12, yy)
+            cr.line_to(x + w * (0.12 + frac * 0.78), yy)
+            cr.stroke()
 
     def _fireflies(self, cr, travel, t, n):
         """A few warm points of light drifting and blinking over the grass, in front of the hills."""
