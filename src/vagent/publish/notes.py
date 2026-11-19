@@ -87,7 +87,8 @@ def draft(zh_text: str, en_text: str, disclaimer: dict, brand: dict, config: dic
             f"X length: x_post plus its hashtags (each '#tag' and the blank line before them count) must be at most "
             f"{budget} characters (X's limit is 280); aim for about {budget - 60}.")
     store = cachemod.Cache(config["paths"]["cache"], "llm/publish")
-    digest = cachemod.key(SYSTEM, user, budget, config["llm"]["model"], 1)
+    digest = cachemod.key(SYSTEM, user, budget, config["llm"].get("provider", "claude_cli"),
+                          config["llm"].get("codex_model", config["llm"].get("model", "")), 1)
     cached = store.get_json(digest)
     if cached is not None and not check(Notes.model_validate(cached)):
         notes = Notes.model_validate(cached)

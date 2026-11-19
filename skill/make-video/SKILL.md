@@ -1,6 +1,6 @@
 ---
 name: make-video
-description: Turn a supplied script into an animated Robot video. Route Chinese scripts to Chinese portrait plus English landscape outputs, and English scripts to English landscape only; preserve the source and generated scripts/videos together locally. Also supports the 「一笔」 and classic styles when requested. Use when the user invokes $make-video or asks to make / render / produce a video from a script (文稿做成视频、出片、做视频号视频).
+description: Turn a supplied script into an animated Robot video. Route Chinese scripts to Chinese portrait plus English landscape outputs, and English scripts to English landscape only; preserve the Chinese and English script texts, videos, and publish overview/topics together locally. Also supports the 「一笔」 and classic styles when requested. Use when the user invokes $make-video or asks to make / render / produce a video from a script (文稿做成视频、出片、做视频号视频).
 ---
 
 # /make-video
@@ -8,13 +8,14 @@ description: Turn a supplied script into an animated Robot video. Route Chinese 
 Produce videos from one Chinese script with the local vagent tool. Everything stays on this computer:
 never upload, post or publish anything, and never send the videos anywhere.
 
-There are three styles:
+There are three styles. **Robot + SVG diagrams is the default and final form** (2026-11-16). Story and
+Classic are legacy: frozen, only used when the user explicitly asks for them. Whiteboard has no code.
 
 | Style | When | Output |
 |---|---|---|
-| **Robot** (default) | always, unless the user asks otherwise | the white-line robot walks one continuous road through the user's favourite night in colour (navy sky, soft lit clouds, green hills; `robotfilm`, the default world since 2026-11-11), stops at Codex-drawn full-colour props and acts each shot out; Chinese portrait `robot2/robot2_portrait.mp4`, English landscape `robot2/robot2_en_landscape.mp4`, covers. See **2R** |
-| **Story** | the user asks for 线条人 / 一笔 / 原来的故事版 | line-art story animation: Chinese in portrait 1080×1920 (`story_portrait.mp4`, for 视频号) and English in landscape 1920×1080 (`story_en_landscape.mp4`, for X), covers. This is the renderer's default, no flag needed. Both formats in both languages only when the user asks for it (横竖屏都要 / 也要横屏 / English portrait): add `--portrait` to the draft and render commands; one format only: `--only landscape` or `--only portrait` |
-| **Classic** | the user asks for 原来的风格 / 信息图 / 经典版 | `zh_shipinhao.mp4`, `en_x_9x16.mp4`, covers, report |
+| **Robot** (default, final) | always, unless the user asks otherwise | the white-line robot walks one continuous road through the user's favourite night in colour (navy sky, soft lit clouds, green hills; `robotfilm`, the default world since 2026-11-11), stops at Codex-drawn full-colour props, acts each shot out, and draws the SVG diagram layer by default; Chinese portrait `robot2/robot2_portrait.mp4`, English landscape `robot2/robot2_en_landscape.mp4`, covers. See **2R** |
+| **Story** (legacy, frozen) | only when the user explicitly asks for 线条人 / 一笔 / 原来的故事版 | line-art story animation; see the short note in **2S**. Do not offer it. |
+| **Classic** (legacy, frozen) | only when the user explicitly asks for 原来的风格 / 信息图 / 经典版 | `zh_shipinhao.mp4`, `en_x_9x16.mp4`, covers, report; see **2C**. Do not offer it. |
 
 ## 0. Find vagent
 
@@ -40,7 +41,9 @@ own: tell the user the three steps from the README (`git clone https://github.co
 ### Default language routing and deliverables
 
 - Detect the source language from the supplied script. If it is Chinese, produce both the Chinese portrait Robot video (1080×1920) and the English landscape Robot video (1920×1080), with the Chinese source, English script, and both videos in the same episode folder. The English version must be a faithful, natural adaptation unless the user supplies an English version.
+- For a Chinese source, the final episode folder must keep these publishable deliverables together: `script_zh.txt`, `script_en.txt`, the Chinese portrait video, the English landscape video, and `publish_notes.md`. `publish_notes.md` must contain a concise publishing overview and a topic/hashtag list for each language. The script text files are the source/adaptation used for the corresponding videos, not a later summary.
 - If it is English, produce only the English landscape Robot video (1920×1080), and keep the English source and video in the same episode folder. Do not create a Chinese version unless the user asks for one.
+- For an English source, keep `script_en.txt`, the English landscape video, and `publish_notes.md` with the English publishing overview and topics.
 - These are defaults; an explicit request for one language, another format, or another style overrides them.
 - For multiple `Chapter` sections, keep the chapter files together in one parent folder. Create one video per chapter when the user asks for episodes; if the user asks for one complete long video, concatenate the chapter videos in order and verify that subtitles remain visible after concatenation.
 
@@ -57,11 +60,13 @@ Classic `vagent run` path's localization, LLM storyboard and LLM publish-copy ca
 completed entirely offline; write `publish_notes.md` from the script manually, and make the English version only
 when an English script is available. The renderer records `alignment*.json` with exact/Whisper alignment notes.
 
-1. **Storyboard and voice.** Write `output/YYYY-MM-DD_<short-name>/storyboard.json` as in 2S step 1 (narration word
-   for word, `narration_en`, `highlight`, 1–3 `quote`, cover fields), every shot `"scene": "walk"`. Follow the
-   language routing above: Chinese source means render `zh` and `en`; English source means render `en` only. Then
-   run `<vagent>/.venv/bin/python -m story.render <folder> --stills` in the background: it synthesizes the voice
-   and writes the language timelines, `build/voice*.wav`, and QA reports (the slow part).
+1. **Storyboard and voice.** Write `output/YYYY-MM-DD_<short-name>/storyboard.json`: narration word for word,
+   `narration_en`, `highlight` / `highlight_en`, 1–3 `quote` / `quote_en`, cover fields, every shot
+   `"scene": "walk"`, and an explicit `diagram_zh` / `diagram_en` for the SVG layer. Follow the language routing
+   above: Chinese source means render `zh` and `en`; English source means render `en` only. Then run
+   `<vagent>/.venv/bin/vagent episode check <folder> --phase pre-tts` and fix every 🔴 before spending time on
+   TTS. After it passes, run `<vagent>/.venv/bin/python -m story.render <folder> --stills` in the background:
+   it synthesizes the voice and writes the language timelines, `build/voice*.wav`, and QA reports (the slow part).
 2. **Props.** Meanwhile have Codex draw one props sheet of nine objects for this episode (3 rows × 3, separate
    islands on black, full natural colour, no text) — copy `robotfilm/examples/彩色道具图提示词.txt` and change only
    the object list. Call `codex exec --skip-git-repo-check -s read-only - < prompt` (no reference image needed), copy the new image from
@@ -69,8 +74,9 @@ when an English script is available. The renderer records `alignment*.json` with
 3. **Beats.** Write `<folder>/robot2/beats.py`: `PROPS` (the nine names in sheet order), `SOLID_PROPS = True` (colour
    props are cut out as solid objects), `MACHINE = None`, and
    `BEATS[shot id]` = walk seconds, pose, `stations` (props the robot stops at; `out` to remove them early),
-   `fx` (code-drawn bubbles, charts, coins…). Set `SVG_DIAGRAMS = True` for the default Robot production path;
-   use `SVG_PROPS = {...}` only for props that directly explain the current scene. **No words in the picture while it plays**: the user wants only
+   `fx` (code-drawn bubbles, charts, coins…). SVG diagrams are on by default in code; no flag is needed
+   (`--no-svg-diagrams` is for debugging only). Use `SVG_PROPS = {...}` only for props that directly explain
+   the current scene. **No words in the picture while it plays**: the user wants only
    the subtitles (2026-11-12) — no sky labels, no gold quotes, no words in bubbles (the renderer hides labels and
    quotes unless beats set `SKY_WORDS` / `QUOTES = True`, which needs the user's request). The opening title card
    (cover title) stays. Tell each shot with props, actions, light and the camera instead.
@@ -109,128 +115,64 @@ when an English script is available. The renderer records `alignment*.json` with
    - set `SUBTITLE_PANEL = True` for new colour-night episodes. This adds a soft
      translucent subtitle panel while preserving keyword highlighting; old episodes without the flag keep their
      original subtitle pixels for reproducibility.
+   - when the story has more than one person, declare `ACTORS = {name: {offset, scale, flip, accent}}` and add
+     per-shot `actors={name: {pose/actions, offset, move, visible, hold}}` commands. `offset` is the actor's
+     position relative to the lead robot in the world; use `move=True` and `walk=True` (or an action with
+     `{"walk": True, "duration": ...}`) when the actor walks with the lead, not a screen-fixed x coordinate.
+     Keep `flip=False` for actors walking in the same forward direction as the lead. The lead robot remains the default actor; secondary actors use the same checked-in
+     robot puppet with independent position, pose, scale, flip and accent. Put an interaction prop in the actual
+     actor's `hold`, never on the lead by default.
+     Do not represent a named speaking person only as a prop when the story depends on their interaction.
+   - keep the source as `script_zh.txt`; any Chinese polish goes to `script_zh_adapted.txt` and is not rendered
+     unless explicitly enabled. If the visual plan declares semantic prop roles, beats must add
+     `PROP_ROLES = {prop: role}`; the pre-render check stops when a role has no real station in its planned shot.
 4. **Shot list, check sheets, then render.** `.venv/bin/python -m robotfilm.shotlist <folder>` writes
    `robot2/review/shotlist.md` (size, camera, what moves, cut or continuous, per shot) and prints warnings:
    fix every "nothing moves" and "three … in a row" in beats.py before rendering.
    `.venv/bin/python -m robotfilm.robot_story <folder> --sheet` (seconds) writes
    `robot2/review/sheet_*.png`: look at both, fix overlaps / props piling up / unreadable labels, repeat. After the
-   voice is done: `.venv/bin/python -m robotfilm.robot_story <folder> --svg-diagrams` in the background (~3–4 min). Extract a few
+   voice is done: `.venv/bin/python -m robotfilm.robot_story <folder>` in the background (~3–4 min). Extract a few
    frames with ffmpeg and look at them. The colour night is the default; `--world robot` gives the original
    black-and-white world (then draw white line props with `robotfilm/examples/讨论即开发_道具图提示词.txt`, the last
    such sheet as reference, and no `SOLID_PROPS`), `--world story` the 「一笔」 forested world.
-5. **Report** as in 2S steps 4–6 (qa items, files, publish notes), and say plainly that you only looked at
+5. **Report** as in 2S steps 4–6 (qa items, script files, videos, publishing overview and topics), and say plainly that you only looked at
    frames: whether the motion looks natural is for the user to judge.
 
 ### Robot SVG diagrams (default for Robot style)
 
-For Robot videos, use the SVG diagram layer by default and add `--svg-diagrams`
-to the `robotfilm.robot_story` command. The existing storyboard's scene meaning,
+For Robot videos, the SVG diagram layer is on by default in code; no flag is needed.
+The existing storyboard's scene meaning,
 highlights and quotes are converted into a small diagram plan. Repository SVG
 stroke paths are revealed progressively for icons, arrows, cycles and trends;
 long shots also receive a restrained internal camera focus change. This is an
 overlay layer and does not replace the Robot, road, narration or subtitles.
 Unrelated station props are hidden in this mode unless `SVG_PROPS` explicitly
-allows them. Review generated frames for overlap before delivery.
+allows them. Review generated frames for overlap before delivery. Each run also writes `run_manifest.json` with
+hashes for the source, storyboard, beats, prop sheet, diagram plan, renderer parameters, and outputs; reuse those
+locked artifacts when reproducibility matters.
 
-## 2S. Story style (on request: 线条人 / 一笔)
+## 2S. Story style (legacy: 线条人 / 一笔, only when explicitly asked)
 
-Read `<vagent>/story/README.md` first: it has the storyboard format, the writing rules and the scene list.
+The line-art story renderer is frozen. Use it only when the user says 线条人 / 一笔 / 原来的故事版.
+`<vagent>/story/README.md` has the storyboard format. Flow: `python -m story.render <folder> --draft` →
+user confirms → `python -m story.render <folder>`. It writes `story_portrait.mp4` /
+`story_en_landscape.mp4`, `qa*.md`, contact sheets and covers. The robot path still imports this module for
+narration and timing: do not change it for robot work.
 
-1. **Storyboard.** Create `<vagent>/output/YYYY-MM-DD_<short-name>/storyboard.json` (today's date). Turn the
-   script into the protagonist's story: split the script, in order and word for word, into shots; give each
-   shot one scene from the scene list with params, a `visual` line in Chinese, acts, 1–2 `quote` shots,
-   `highlight` on most shots (1–2 key words of its narration, shown gold in the subtitles), and `corner` ①②③
-   for numbered steps. Set `"script"` to the script file's path, and `"scenery": true` (forested mountains,
-   street lamps, benches). The narration is the script
-   itself: never add, drop or reword anything (the renderer checks this and stops on any difference).
-   Also write the cover (`cover_title`, a short gold title; `cover_subtitle`, one line) and the English
-   version: `narration_en` for every shot (faithful, natural English, not word-for-word), `quote_en` and
-   `highlight_en` using words from that shot's `narration_en`, `title_en`, `cover_title_en`, `cover_subtitle_en`, and `*_en`
-   versions of any Chinese text in scene params (e.g. `labels_en`).
-2. **Draft and confirm.** Run `<vagent>/.venv/bin/python -m story.render <folder> --draft` (seconds; run it
-   from `<vagent>`). Show the user, in Chinese, the cover title, a table of the shots (镜号 / 旁白 / English /
-   画面 / 场景 / 金句) and the estimated length, and open `draft_portrait.png` (the Chinese draft). Wait for the user to confirm or change it; edit
-   `storyboard.json` as they say and draft again. Do not start the full render before they confirm.
-3. **Render.** Run `<vagent>/.venv/bin/python -m story.render <folder>` from `<vagent>` in the background.
-   Tell the user how long: the voice is synthesized sentence by sentence and is the slow part (Chinese in the
-   user's cloned CosyVoice voice, roughly 1–2 minutes per sentence the first time; English with Kokoro, a few
-   minutes; sentences are cached, so reruns after visual changes take a few minutes).
-4. **Check.** When it finishes, read `qa.md` and `qa_en.md` (sentences Whisper heard differently: 🟡 to
-   listen to; Whisper also mishears, so a flag is not proof of a misreading) and look at the contact sheets
-   (`contact_sheet_*.png`, `contact_sheet_en_*.png`) and covers (`cover_*.png`) yourself for anything broken
-   (text overlapping, figures cut off).
-5. **Publish notes.** Write `publish_notes.md` in the folder: for 视频号 in Chinese, 3 title options (≤ 20 字),
-   a 2–3 sentence description, 3–5 hashtags; for X in English, a post under 280 characters with 1–2
-   hashtags. All from the script's own content.
-6. **Report** in Chinese and plain words: the language-routed videos (Chinese source: Chinese portrait and English landscape; English source: English landscape only) and their length, the qa items, anything you
-   noticed on the contact sheets, and where the files are (videos, `cover_*.png` for uploading as the cover,
-   `publish_notes.md`). Offer to open the videos (`open <file>`).
+## 2W. Whiteboard style (removed)
 
-If a sentence is misread, fix it like the classic style does: cache-redo of that sentence, or a spoken-only
-respelling in `config/zh_spoken.yaml` (`原文: 读法`), then rerun the render.
+There is no `--style whiteboard` in the code. Do not offer or run it.
 
-## 2W. Whiteboard style (opt-in)
+## 2C. Classic style (legacy: 原来的风格 / 信息图 / 经典版, only when explicitly asked)
 
-When the user asks for a whiteboard / doodle / SVG explainer, use the vagent
-backend explicitly; Robot remains the default:
-
-```bash
-<vagent>/.venv/bin/vagent run <file> --style whiteboard
-```
-
-The backend reuses vagent narration and subtitle timing, then sends a fixed
-layout spec to the local whiteboard Skill. The first slice supports titles,
-text, icons, arrows, boxes, hand-drawn people, and synchronized subtitles.
-It copies the renderer into the episode's `build/` directory before running,
-so the source Skill is not modified. It does not yet infer complex layouts or
-automatically turn every abstract idea into a custom diagram; visual plans are
-deliberately simple until that layer is added and reviewed.
-
-## 2C. Classic style (on request)
-
-### Pick options from what the user said
-
-| User says | Flag |
-|---|---|
-| 也要横屏 / 16:9 / landscape | `--landscape` |
-| 加免责声明 / 不要免责声明 | `--disclaimer on` / `--disclaimer off` (default: automatic) |
-| 超长也要完整做 / allow long | `--allow-long` |
-
-Without a request, use no flags: the tool decides the disclaimer and pauses on over-long scripts.
-
-### Run it
-
-```bash
-<vagent>/.venv/bin/vagent run <file> [flags]
-```
-
-Run it in the background and tell the user roughly how long it takes: a few minutes with the default
-Kokoro voices, 10+ minutes if `config/local.yaml` selects the optional CosyVoice voice. When it finishes, the last console line names the output folder
-(`<vagent>/output/YYYY-MM-DD_<short-name>/`).
-
-### Report by exit code
-
-**0: done.** Read `report.md` in the output folder and tell the user, in Chinese and in plain words:
-- the items under「需要你重点看的地方」: 🔴 must be fixed before publishing, 🟡 worth a look;
-- the durations of each video;
-- where the files are: `zh_shipinhao.mp4`, `en_x_9x16.mp4`, `cover_zh.png`, `cover_en.png`,
-  `publish_notes.md` (titles, description, X post), `report.md`.
-
-Offer to open the two videos (`open <file>`), and the contact sheets `contact_sheet_*.png` for a quick
-look. If `report.md` has trim suggestions, mention them as optional; apply none unless the user picks them.
-
-**3: paused.** The tool needs a decision. Read `questions.md` in the output folder (or in `part*/`),
-explain the options plainly, ask the user to choose, then rerun the same command with the chosen flag,
-or with the script edited as the user decided. Finished stages are cached, so a rerun is quick up to the
-point that changed.
-
-**Any other code: failed.** Read the last lines of `run.log.jsonl` in the output folder (the final
-entry has the error and a `retry` hint) and explain the cause. If `vagent doctor` would help
-(missing dependency, model or font), run `<vagent>/.venv/bin/vagent doctor`.
+The classic `vagent run` pipeline is frozen. Use it only when the user explicitly asks for 原来的风格 /
+信息图 / 经典版. Run `<vagent>/.venv/bin/vagent run <file>` and report by exit code: 0 = read `report.md`
+and give the 🔴/🟡 items, durations and file paths; 3 = read `questions.md`, explain the choices and rerun;
+other = read the last `run.log.jsonl` entry and explain.
 
 ## 3. Tidy the folder (all styles)
 
-The user keeps the language-routed videos and `publish_notes.md` in each episode folder (Chinese source: Chinese + English; English source: English only); no
+The user keeps the language-routed script texts, videos, and `publish_notes.md` in each episode folder (Chinese source: `script_zh.txt` + `script_en.txt` + Chinese/English videos; English source: `script_en.txt` + English video); `publish_notes.md` contains the publishing overview and topics; no
 covers, storyboard, voice, frames, logs or extra versions. The rest is still needed for quick fixes (a misread
 sentence is re-voiced and re-rendered in minutes), so tidy only once the user is done with the episode:
 

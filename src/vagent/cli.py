@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 from . import config as configmod
@@ -41,6 +43,8 @@ def overrides(args) -> dict:
         out["disclaimer_override"] = args.disclaimer
     if getattr(args, "landscape", False):
         out.setdefault("video", {})["landscape_16x9"] = True
+    if getattr(args, "adapt_zh", False):
+        out.setdefault("script", {})["allow_zh_adaptation"] = True
     return out
 
 
@@ -54,10 +58,48 @@ def main(argv=None) -> int:
     run.add_argument("--out", help="output directory (default output/YYYY-MM-DD_<slug>)")
     run.add_argument("--allow-long", action="store_true", help="render past the 140s hard cap instead of pausing")
     run.add_argument("--disclaimer", choices=["on", "off"], help="force the disclaimer on or off")
+    run.add_argument("--adapt-zh", action="store_true",
+                     help="use the saved Chinese adaptation for narration; default keeps source wording")
     run.add_argument("--landscape", action="store_true", help="also render en_x_16x9.mp4")
     run.add_argument("--stage", choices=["audio", "plan", "all"], default="all", help="stop after this stage")
     chk = sub.add_parser("check", help="rerun the automatic checks on an output folder and rewrite its report.md")
     chk.add_argument("folder")
+    critic = sub.add_parser("critic", help="read-only MP4 quality critic against script/storyboard")
+    critic.add_argument("folder")
+    critic.add_argument("--video", help="specific MP4; default is the first robot2 MP4")
+    critic.add_argument("--vision-json", help="offline reviewed vision judgments JSON; never calls a provider")
+    critic.add_argument("--vision-ollama", metavar="MODEL", help="local Ollama vision model, e.g. qwen3-vl:2b-instruct")
+    critic_eval = sub.add_parser("critic-eval", help="evaluate critic output against a reviewed JSON label set")
+    critic_eval.add_argument("report")
+    critic_eval.add_argument("dataset")
+    critic_eval.add_argument("--out")
+    studio = sub.add_parser("studio", help="VAgent Studio bounded workflow")
+    studio_sub = studio.add_subparsers(dest="studio_command", required=True)
+    studio_run = studio_sub.add_parser("run", help="produce an MP4 and critic report")
+    studio_run.add_argument("script", help="script text file")
+    studio_run.add_argument("--out", required=True, help="task output folder")
+    studio_run.add_argument("--backend", choices=["offline", "existing"], default="offline")
+    studio_run.add_argument("--allow-llm", action="store_true",
+                            help="explicitly permit the existing pipeline's configured LLM calls")
+    studio_run.add_argument("--llm-provider", choices=["claude_cli", "codex_cli"],
+                            help="explicit structured-text provider; no silent fallback")
+    studio_run.add_argument("--llm-model", help="provider model override (used by codex_cli)")
+    studio_run.add_argument("--max-retries", type=int, default=1, choices=[0, 1])
+    ep = sub.add_parser("episode", help="check one episode's inputs before rendering")
+    ep_sub = ep.add_subparsers(dest="episode_command", required=True)
+    ep_chk = ep_sub.add_parser("check", help="validate storyboard, beats and timeline")
+    ep_chk.add_argument("folder")
+    ep_chk.add_argument("--json", action="store_true", help="machine-readable output")
+    ep_chk.add_argument("--strict", action="store_true",
+                        help="treat warnings that block a re-render as errors")
+    ep_chk.add_argument("--phase", choices=["auto", "pre-tts", "pre-render"], default="auto")
+    vis = sub.add_parser("visual", help="plan a general visual treatment and render a 20-30s sample")
+    vis.add_argument("script")
+    vis.add_argument("--out", help="output folder (default output/YYYY-MM-DD_visual_<name>)")
+    vis.add_argument("--seconds", type=float, default=25.0)
+    vis.add_argument("--plan-only", action="store_true", help="only write visual_plan.json")
+    vis.add_argument("--tts", choices=["config", "kokoro"], default="config",
+                     help="sample voice; kokoro is for quick visual checks")
     wat = sub.add_parser("watch", help="make videos for every script dropped into the inbox folder")
     wat.add_argument("--once", action="store_true", help="process what is in the inbox now, then exit")
     wat.add_argument("--interval", type=float, default=5.0, help="seconds between scans")
@@ -71,7 +113,29 @@ def main(argv=None) -> int:
     yt.add_argument("folder")
     yt.add_argument("--privacy", choices=["private", "unlisted", "public"], default="private")
     args = parser.parse_args(argv)
+    if args.command == "episode":
+        from .episode.check import CheckFatal, check_folder, format_json, format_text
+
+        try:
+            report = check_folder(Path(args.folder), phase=args.phase, strict=args.strict)
+        except CheckFatal as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(format_json(report), ensure_ascii=False, indent=1))
+        else:
+            print(format_text(report))
+        return 2 if report.fatal else (0 if report.ok else 1)
     config = configmod.load(overrides(args))
+
+    if args.command == "visual":
+        from datetime import date
+        from .visual.cli import run as run_visual
+
+        out = (Path(args.out) if args.out else
+               Path(config["paths"]["output"]) / f"{date.today().isoformat()}_visual_{Path(args.script).stem}")
+        return run_visual(Path(args.script), out, config, seconds=args.seconds,
+                          plan_only=args.plan_only, tts=args.tts)
 
     if args.command == "doctor":
         from .doctor import check
@@ -110,6 +174,62 @@ def main(argv=None) -> int:
         errors = sum(1 for level, _ in marks if level == "error")
         print(f"{folder / 'report.md'}: {errors} must-fix, {len(marks) - errors} to review")
         return 1 if errors else 0
+    if args.command == "critic":
+        from .qa import critic as criticmod
+
+        try:
+            json_path, md_path = criticmod.write(Path(args.folder), Path(args.video) if args.video else None,
+                                                  Path(args.vision_json) if args.vision_json else None,
+                                                  args.vision_ollama)
+        except (FileNotFoundError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+            print(f"critic failed: {exc}", file=sys.stderr)
+            return 2
+        print(f"{json_path}\n{md_path}")
+        return 0
+    if args.command == "critic-eval":
+        from .qa import eval as evalmod
+
+        json_path, md_path = evalmod.write(Path(args.report), Path(args.dataset),
+                                           Path(args.out) if args.out else None)
+        print(f"{json_path}\n{md_path}")
+        return 0
+    if args.command == "studio":
+        from .studio.adapters import ExistingPipelineAdapter, OfflineStoryAdapter
+        from .studio.workflow import run as run_studio
+        from .qa import critic as criticmod
+
+        text = Path(args.script).read_text(encoding="utf-8")
+        out = Path(args.out).resolve()
+        if args.backend == "existing":
+            llm_override = {}
+            if args.llm_provider:
+                llm_override["provider"] = args.llm_provider
+            if args.llm_model:
+                llm_override["codex_model"] = args.llm_model
+            config = configmod.load(overrides={"llm": llm_override} if llm_override else None)
+            adapter = ExistingPipelineAdapter(config, allow_llm=args.allow_llm)
+            producer = adapter.run
+        else:
+            adapter = OfflineStoryAdapter()
+            producer = adapter.run
+
+        def run_critic(folder, videos):
+            # The production pipeline keeps intermediate scene/cover clips
+            # under build/. Critic should receive only final episode videos;
+            # intermediate clips are not complete script-aligned deliverables.
+            final_videos = [video for video in videos if video.parent == folder]
+            for video in final_videos:
+                criticmod.write(folder, video=video)
+
+        try:
+            task = run_studio(text, out, producer, run_critic, max_retries=args.max_retries)
+        except Exception as exc:
+            print(f"studio failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps({"status": task.status, "task_id": task.task_id,
+                          "state": str(out / "studio_state.json"),
+                          "artifacts": task.artifacts}, ensure_ascii=False, indent=2))
+        return 0
     if args.command == "watch":
         from .inbox import AlreadyRunning, Lock, Watcher
 

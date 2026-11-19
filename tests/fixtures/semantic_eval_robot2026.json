@@ -1,0 +1,17 @@
+{
+  "name": "robot2026-high-standards-mini",
+  "cases": [
+    {"case": "rough-to-process", "shot_id": 1, "expected": "aligned", "design_expected": "aligned", "note": "粗稿、期待、过程均出现在关键帧"},
+    {"case": "idea-to-reality", "shot_id": 3, "expected": "aligned", "design_expected": "aligned", "note": "想法、工具、现实的图解与旁白一致"},
+    {"case": "refinement", "shot_id": 4, "expected": "aligned", "design_expected": "aligned", "note": "铅笔和打磨块是明确的打磨对象"},
+    {"case": "ai-and-judgment", "shot_id": 5, "expected": "aligned", "design_expected": "aligned", "note": "AI 执行与人的判断分开呈现"},
+    {"case": "zero-to-one", "shot_id": 6, "expected": "aligned", "design_expected": "aligned", "note": "台阶和 0/1/100 标签符合过程表达"},
+    {"case": "creator-reflection", "shot_id": 8, "expected": "aligned", "design_expected": "aligned", "note": "镜子、作品、AI 终端支持创造者反思"}
+  ],
+  "repetition_cases": [
+    {"case": "shot1-sample", "start": 3.312, "meaningless": false, "note": "同一镜头内图解和角色仍在分阶段变化"},
+    {"case": "shot2-sample", "start": 15.3505, "meaningless": false, "note": "门、终端和路径存在动画阶段变化"},
+    {"case": "shot5-sample", "start": 45.52025, "meaningless": false, "note": "执行面板和字幕推进，静态相似度不等于无意义"},
+    {"case": "shot8-sample", "start": 65.0875, "meaningless": false, "note": "结尾镜面/终端构图保持是有意保持"}
+  ]
+}

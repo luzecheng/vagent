@@ -75,6 +75,11 @@ def _run_one(text: str, config: dict, out: Path, stage: str) -> int:
 
 
 def _run(text: str, config: dict, out: Path, log: RunLog, stage: str) -> int:
+    from .run_manifest import update as update_manifest
+
+    (out / "script_zh.txt").write_text(text, encoding="utf-8")
+    update_manifest(out, phase="source-locked", source_text=text, origin=str(out), config=config,
+                    artifacts=[out / "script_zh.txt"])
     script = parse.split(text)
     if not script.sentences:
         raise ValueError("the script is empty after cleaning")
@@ -93,11 +98,17 @@ def _run(text: str, config: dict, out: Path, log: RunLog, stage: str) -> int:
 
     from .script.localize import localize
 
-    zh_script, en_script, changes = localize(script, config, log)
+    zh_adapted, en_script, changes = localize(script, config, log)
+    zh_script = zh_adapted if config.get("script", {}).get("allow_zh_adaptation", False) else script
+    (out / "script_zh_adapted.txt").write_text(zh_adapted.text + "\n", encoding="utf-8")
+    (out / "script_en.txt").write_text(en_script.text + "\n", encoding="utf-8")
     (out / "script_zh_final.md").write_text(_script_md(zh_script, "zh", changes), encoding="utf-8")
     (out / "script_en_final.md").write_text(_script_md(en_script, "en"), encoding="utf-8")
     (out / "build").mkdir(exist_ok=True)
     (out / "build" / "zh_changes.json").write_text(json.dumps(changes, ensure_ascii=False, indent=1), encoding="utf-8")
+    update_manifest(out, phase="scripts-locked", source_text=text, origin=str(out), config=config,
+                    artifacts=[out / "script_zh.txt", out / "script_zh_adapted.txt", out / "script_en.txt",
+                               out / "build/zh_changes.json"])
 
     results = {}
     for lang, lang_script in (("zh", zh_script), ("en", en_script)):
@@ -158,6 +169,17 @@ def _run(text: str, config: dict, out: Path, log: RunLog, stage: str) -> int:
                   "timing": {lang: [{"id": s.id, "start": s.start, "end": s.end, "reveals": s.reveals}
                                     for s in specs[lang]] for lang in specs}}
     (out / "storyboard.json").write_text(json.dumps(storyboard, ensure_ascii=False, indent=1), encoding="utf-8")
+    from .story_logic import write_for_episode as write_scene_logic
+    write_scene_logic(out, storyboard)
+    # SVGs receive a separate semantic contract before any renderer is invoked.
+    # It is inspectable, cacheable, and does not replace the storyboard.
+    from robotfilm.diagram_planner import write_for_episode
+    write_for_episode(out, {lang: results[lang].timeline for lang in ("zh", "en")},
+                      storyboard, full_script=script.text)
+    update_manifest(out, phase="plan-locked", source_text=text, origin=str(out), config=config,
+                    artifacts=[out / "storyboard.json", out / "robot2/review/scene_plan.json", out / "diagram_plan.json",
+                               out / "robot2/review/diagram_plan_zh.json",
+                               out / "robot2/review/diagram_plan_en.json"])
     log.event("plan", f"{len(board.scenes)} scenes, type {board.content_type}, disclaimer "
                       f"{'on' if disclaimer['on'] else 'off'}")
     if stage == "plan":
@@ -232,6 +254,11 @@ def _run(text: str, config: dict, out: Path, log: RunLog, stage: str) -> int:
 
     (out / "build" / "render_stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1, default=str),
                                                      encoding="utf-8")
+    update_manifest(out, phase="render-complete", source_text=text, origin=str(out), config=config,
+                    renderer={"pipeline": "vagent", "fps": fps, "seed": seed, "outro": outro},
+                    artifacts=[out / "storyboard.json", out / "diagram_plan.json", out / "robot2/beats.py",
+                               out / "robot2/frames/道具图_v1.png"],
+                    outputs=[out / filename for _, _, filename, _ in outputs])
 
     # ---------------------------------------------------------------- checks + report
     from .qa import report as qa_report

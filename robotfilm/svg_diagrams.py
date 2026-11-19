@@ -13,6 +13,7 @@ import cairo
 
 from story.stage import GOLD, WHITE, ramp, text
 from vagent.render.icons import strokes
+from .diagram_planner import correct_motif, renderer_plans
 
 INK = (0.96, 0.98, 1.0)
 RED = (1.0, 0.56, 0.30)
@@ -25,6 +26,10 @@ def _shown(value: Any, limit: int = 12) -> str:
 
 def auto_plan(timeline: dict, storyboard: dict | None = None, lang: str = "zh") -> dict[int, dict]:
     """Create a conservative diagram plan from existing shot/storyboard semantics."""
+    # The semantic planner is the primary path.  The older keyword mapper below
+    # remains as a compatibility fallback for incomplete legacy folders.
+    if storyboard and timeline.get("shots") and storyboard.get("shots"):
+        return renderer_plans(timeline, storyboard, lang)
     raw_board = storyboard or {}
     board = {int(s.get("id")): s for s in raw_board.get("shots", []) if s.get("id") is not None}
     scene_board = list(raw_board.get("scenes", []))
@@ -58,7 +63,9 @@ def auto_plan(timeline: dict, storyboard: dict | None = None, lang: str = "zh") 
                            "motif": _semantic_motif(structured.get("motif", "generic"), src, shown_labels, lang),
                            "labels": shown_labels,
                            "color": RED if index % 2 else INK,
-                           "icons": icons[:3], **timing}
+                           "icons": icons[:3],
+                           "phase_starts": structured.get("phase_starts"),
+                           **timing}
             plans[sid] = return_plan
             continue
         narration = str(shot.get("narration", ""))
@@ -156,6 +163,101 @@ def _label(cr, value: str, x: float, y: float, size: float, color, alpha: float)
         text(cr, value, size, x, y, color, a=alpha, weight=1)
 
 
+def _semantic_price_wave(cr, x0: float, y0: float, width: float, height: float,
+                         progress: float, color, alpha: float, unit: float,
+                         labels: list[str]) -> None:
+    """A price line with an explicit price label, not an unqualified trend icon."""
+    base = y0 + height * 0.22
+    points = [(x0, base), (x0 + width * 0.16, base - height * 0.05),
+              (x0 + width * 0.31, base + height * 0.03),
+              (x0 + width * 0.45, base - height * 0.12),
+              (x0 + width * 0.59, base - height * 0.04),
+              (x0 + width * 0.72, base - height * 0.20),
+              (x0 + width * 0.86, base + height * 0.02),
+              (x0 + width, base - height * 0.15)]
+    _partial_line(cr, points, progress, 5 * unit, color, alpha)
+    # The last leg turns orange/red during the panic drop, making the event legible.
+    panic = [(x0 + width * 0.72, base - height * 0.20),
+             (x0 + width * 0.86, base + height * 0.02),
+             (x0 + width, base - height * 0.15)]
+    _partial_line(cr, panic, ramp(progress, 0.58, 0.95), 6 * unit, RED, alpha)
+    _label(cr, labels[0] if labels else "价格波动", x0 + width * 0.08,
+           base + 34 * unit, 27 * unit, GOLD, alpha)
+    if len(labels) > 1:
+        _label(cr, labels[1], x0 + width * 0.67, base + 34 * unit,
+               25 * unit, GOLD, alpha * ramp(progress, 0.55, 0.85))
+
+
+def _semantic_order_queue(cr, x: float, y: float, width: float, height: float,
+                          progress: float, color, alpha: float, unit: float, label: str) -> None:
+    """Orders/queue: a concrete demand cue with no causal arrow to the next concept."""
+    for i in range(3):
+        yy = y + i * height * 0.27
+        p = ramp(progress, i * 0.12, 0.45 + i * 0.12)
+        cr.set_source_rgba(0.02, 0.05, 0.12, alpha * 0.82 * p)
+        cr.rectangle(x, yy, width, height * 0.19)
+        cr.fill()
+        cr.set_source_rgba(*color, alpha * p)
+        cr.set_line_width(2.5 * unit)
+        cr.rectangle(x, yy, width, height * 0.19)
+        cr.stroke()
+        _partial_line(cr, [(x + width * 0.12, yy + height * 0.095),
+                           (x + width * (0.45 + i * 0.10), yy + height * 0.095)],
+                      p, 3 * unit, RED, alpha)
+    _label(cr, label or "需求", x + width * 0.22, y + height * 0.92,
+           27 * unit, GOLD, alpha)
+
+
+def _semantic_inventory(cr, x: float, y: float, width: float, height: float,
+                        progress: float, color, alpha: float, unit: float, label: str) -> None:
+    """Finite inventory: full, dimmed and empty slots communicate scarcity directly."""
+    gap = width * 0.08
+    box_w = (width - gap * 3) / 4
+    for i in range(4):
+        bx = x + i * (box_w + gap)
+        p = ramp(progress, i * 0.10, 0.48 + i * 0.10)
+        cr.set_source_rgba(0.02, 0.05, 0.12, alpha * 0.80 * p)
+        cr.rectangle(bx, y, box_w, height * 0.50)
+        cr.fill()
+        cr.set_source_rgba(*color, alpha * p)
+        cr.set_line_width(2.5 * unit)
+        cr.rectangle(bx, y, box_w, height * 0.50)
+        cr.stroke()
+        if i < 2:
+            cr.set_source_rgba(GOLD[0], GOLD[1], GOLD[2], alpha * GOLD[3] * p)
+            cr.rectangle(bx + box_w * 0.20, y + height * 0.12,
+                         box_w * 0.60, height * 0.25)
+            cr.fill()
+        elif i == 2:
+            _partial_line(cr, [(bx + box_w * 0.25, y + height * 0.25),
+                               (bx + box_w * 0.75, y + height * 0.25)],
+                          p, 3 * unit, RED, alpha)
+    _label(cr, label or "稀缺性", x + width * 0.25, y + height * 0.86,
+           27 * unit, GOLD, alpha)
+
+
+def _semantic_output(cr, x: float, y: float, width: float, height: float,
+                     progress: float, color, alpha: float, unit: float, label: str) -> None:
+    """Visible production/output: input line becomes tangible glowing products."""
+    base = y + height * 0.60
+    _partial_line(cr, [(x, base), (x + width * 0.28, base)], progress,
+                  4 * unit, color, alpha)
+    for i in range(3):
+        bx = x + width * (0.36 + i * 0.20)
+        p = ramp(progress, 0.18 + i * 0.14, 0.62 + i * 0.14)
+        cr.set_source_rgba(GOLD[0], GOLD[1], GOLD[2], alpha * GOLD[3] * 0.85 * p)
+        cr.rectangle(bx, base - height * (0.16 + i * 0.05), width * 0.11,
+                     height * (0.16 + i * 0.05))
+        cr.fill()
+        cr.set_source_rgba(*color, alpha * p)
+        cr.set_line_width(2.5 * unit)
+        cr.rectangle(bx, base - height * (0.16 + i * 0.05), width * 0.11,
+                     height * (0.16 + i * 0.05))
+        cr.stroke()
+    _label(cr, label or "持续创造", x + width * 0.26, y + height * 0.90,
+           27 * unit, GOLD, alpha)
+
+
 def _app_card(cr, cx: float, cy: float, width: float, progress: float, color, alpha: float,
               unit: float, large: bool = False) -> None:
     """Draw a recognizable, intentionally simulated voice-to-text app result."""
@@ -191,20 +293,7 @@ def _app_card(cr, cx: float, cy: float, width: float, progress: float, color, al
 
 def _semantic_motif(raw: str, src: dict, labels: list[str], lang: str) -> str:
     """Correct a visually plausible but semantically wrong generated motif."""
-    motif = str(raw or "flow")
-    if motif != "audio_to_text":
-        return motif
-    source = " ".join([
-        str(src.get("narration_en" if lang == "en" else "narration", "")),
-        str(src.get("visual", "")),
-        str(src.get("quote_en" if lang == "en" else "quote", "")),
-        " ".join(labels),
-    ]).lower()
-    audio_cues = ("录音", "音频", "声音", "麦克风", "audio", "voice", "microphone", "sound")
-    terminal_cues = ("终端", "命令行", "cli", "terminal", "code", "代码", "工具", "tool")
-    if any(cue in source for cue in terminal_cues) and not any(cue in source for cue in audio_cues):
-        return "terminal_to_tool"
-    return motif
+    return correct_motif(raw, src, labels, lang)
 
 
 def draw(film, cr, plan: dict, t: float, start: float, end: float) -> None:
@@ -227,7 +316,45 @@ def draw(film, cr, plan: dict, t: float, start: float, end: float) -> None:
     kind = plan.get("kind", "flow")
     motif = plan.get("motif", "generic")
     cr.save()
-    if motif == "terminal_door":
+    if motif == "price_labeled_wave":
+        _semantic_price_wave(cr, x0, y0, width, film.height * 0.28, reveal,
+                             color, alpha, film.u, labels)
+    elif motif == "value_drivers_sequence":
+        # These are independent evidence cards. They replace the old arrow chain
+        # so demand, scarcity, and output are not falsely presented as a pipeline.
+        phase_starts = plan.get("phase_starts") or [3.67, 5.75, 7.95]
+        phase = 0
+        for idx, phase_start in enumerate(phase_starts[:3]):
+            if local >= float(phase_start):
+                phase = idx
+        phase_progress = ramp(local, float(phase_starts[phase]), float(phase_starts[phase]) + 0.9)
+        card_x = x0 + width * 0.04
+        card_y = y0 - film.height * 0.02
+        if phase == 0:
+            _semantic_order_queue(cr, card_x, card_y, width * 0.88, width * 0.54,
+                                  phase_progress, color, alpha, film.u,
+                                  labels[0] if labels else "需求")
+        elif phase == 1:
+            _semantic_inventory(cr, card_x, card_y, width * 0.88, width * 0.54,
+                                phase_progress, color, alpha, film.u,
+                                labels[1] if len(labels) > 1 else "稀缺性")
+        else:
+            _semantic_output(cr, card_x, card_y, width * 0.88, width * 0.54,
+                             phase_progress, color, alpha, film.u,
+                             labels[2] if len(labels) > 2 else "持续创造")
+    elif motif == "order_queue":
+        _semantic_order_queue(cr, x0 + width * 0.04, y0 - film.height * 0.02,
+                              width * 0.88, width * 0.54, reveal, color, alpha,
+                              film.u, labels[0] if labels else "需求")
+    elif motif == "limited_inventory":
+        _semantic_inventory(cr, x0 + width * 0.04, y0 - film.height * 0.02,
+                            width * 0.88, width * 0.54, reveal, color, alpha,
+                            film.u, labels[0] if labels else "稀缺性")
+    elif motif == "visible_output":
+        _semantic_output(cr, x0 + width * 0.04, y0 - film.height * 0.02,
+                         width * 0.88, width * 0.54, reveal, color, alpha,
+                         film.u, labels[0] if labels else "持续创造")
+    elif motif == "terminal_door":
         door_x, door_y = x0 + width * 0.18, y0 + film.height * 0.05
         p = ramp(reveal, 0.0, 0.65)
         _icon(cr, "door", door_x, door_y, width * 0.34, p, color, alpha)

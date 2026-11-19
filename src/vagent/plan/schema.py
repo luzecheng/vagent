@@ -29,7 +29,8 @@ class DiagramModel(BaseModel):
     """Small semantic contract consumed by the Robot SVG overlay."""
     kind: Literal["flow", "questions", "cycle", "trend"]
     motif: Literal["terminal_door", "computer_workshop", "chat_wall", "audio_to_text", "idea_to_tool",
-                   "terminal_to_tool", "task_prompt", "voice_to_app", "app_result", "generic"] = "generic"
+                   "terminal_to_tool", "task_prompt", "voice_to_app", "app_result", "price_labeled_wave",
+                   "order_queue", "limited_inventory", "visible_output", "value_drivers_sequence", "generic"] = "generic"
     labels: list[str] = Field(min_length=1, max_length=3,
                               description="one to three short labels already grounded in this scene")
     icons: list[str] = Field(default_factory=list, max_length=3,

@@ -69,7 +69,8 @@ def localize(script: Script, config: dict, log=None) -> tuple[Script, Script, li
 
     user = f"Chinese script, one sentence per id:\n{numbered}"
     store = cachemod.Cache(config["paths"]["cache"], "llm/localize")
-    digest = cachemod.key(SYSTEM, user, config["llm"]["model"], 1)
+    digest = cachemod.key(SYSTEM, user, config["llm"].get("provider", "claude_cli"),
+                          config["llm"].get("codex_model", config["llm"].get("model", "")), 1)
     cached = store.get_json(digest)
     if cached is not None:
         result = Localized.model_validate(cached)

@@ -19,6 +19,7 @@ import json
 import math
 import random
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from functools import lru_cache
@@ -42,6 +43,7 @@ from .series_assets import validate as validate_series_assets
 from .walker import STAND, Walker, blend, cutout, load_side_parts, walk_pose
 from .world import HORIZON, WIDE, StoryWorld, World, soft_ellipse
 from .svg_diagrams import auto_plan, draw as draw_svg_diagram
+from .diagram_planner import renderer_plans
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = Path(__file__).parent / "assets"      # the robot as Codex drew it (see tests/robot-figure, robot-puppet)
@@ -66,6 +68,7 @@ LEAF_COLOURS = [(0.86, 0.52, 0.18), (0.93, 0.74, 0.25), (0.62, 0.72, 0.3), (0.8,
 SHADOW = (0.0, 0.0, 0.02)
 SMOKE = (0.85, 0.86, 0.9)
 WARM_LIGHT = (1.0, 0.72, 0.38)     # station glow=True: firelight / lamplight
+RED = (1.0, 0.56, 0.30)
 smooth = lambda k: k * k * (3 - 2 * k)
 
 
@@ -238,24 +241,47 @@ class Film(WordsFilm):
     """One language, one format.  Words (cover, quotes, subtitles, ①②③) come from compose.Film."""
 
     def __init__(self, folder: Path, timeline: dict, W: int, H: int, beats, lang: str, world: str = "robot",
-                 svg_diagrams: bool = False):
+                 svg_diagrams: bool | None = None):
         self.W, self.H, self.portrait = W, H, H > W
         self.u = min(W, H) / 1080
         self.tl, self.shots, self.lang = timeline, timeline["shots"], lang
         self.ep = beats
         self.beats = beats.BEATS
-        self.svg_diagrams = bool(svg_diagrams or getattr(beats, "SVG_DIAGRAMS", False))
+        # None = auto: on by default, but an episode may opt out with SVG_DIAGRAMS = False.
+        # An explicit CLI value (--svg-diagrams / --no-svg-diagrams) always wins.
+        self.svg_diagrams = (bool(getattr(beats, "SVG_DIAGRAMS", True)) if svg_diagrams is None
+                             else bool(svg_diagrams))
         # SVG mode has its own causal visual language.  Episode-specific beats
         # may opt a prop back in with SVG_PROPS when it is genuinely part of
         # the argument; unrelated decorative stations stay out of the frame.
         self.svg_props = set(getattr(beats, "SVG_PROPS", ()))
+        self.prop_roles = dict(getattr(beats, "PROP_ROLES", {}))
+        # Optional semantic integration: selected information is drawn inside an
+        # existing prop and the redundant floating SVG is suppressed for that shot.
+        self.prop_info = dict(getattr(beats, "PROP_INFO", {}))
+        # Reusable episode-level composition policy.  It is intentionally small:
+        # keep important props inside a safe edge margin before camera scaling.
+        self.composition_rules = dict(getattr(beats, "COMPOSITION_RULES", {}) or {})
+        artifact = None
         self.diagram_plans = {}
         if self.svg_diagrams:
             board_path = folder / "storyboard.json"
             board = json.loads(board_path.read_text(encoding="utf-8")) if board_path.is_file() else None
-            self.diagram_plans = auto_plan(timeline, board, lang)
+            artifact_path = folder / "robot2" / "review" / f"diagram_plan_{lang}.json"
+            artifact = None
+            if artifact_path.is_file():
+                try:
+                    artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    artifact = None
+            self.diagram_plans = renderer_plans(timeline, board, lang, artifact) if artifact else auto_plan(timeline, board, lang)
         else:
             board = None
+        self.visual_roles = {
+            int(item["shot_id"]): set(item.get("prop_roles", []))
+            for item in (artifact or {}).get("plans", [])
+            if item.get("enabled", True) and item.get("prop_roles")
+        } if artifact else {}
         self.background_modes = {
             int(s.get("id", i + 1)): self._background_mode(s, self.diagram_plans.get(int(s.get("id", i + 1)), {}), board, lang)
             for i, s in enumerate(timeline.get("shots", []))
@@ -269,7 +295,11 @@ class Film(WordsFilm):
         self.show_quotes = getattr(beats, "QUOTES", False)
         self.show_cover = getattr(beats, "COVER_TITLE", True)
         # robot (default): dark blue-black silhouettes with thin white outlines; story: the 「一笔」 night world
-        self.world = StoryWorld(W, H) if world == "story" else World(W, H, palette="color" if world == "color" else "night")
+        self.actor_specs = dict(getattr(beats, "ACTORS", {}) or {})
+        self.primary_actor = getattr(beats, "PRIMARY_ACTOR", "ben")
+        minimal_world = getattr(beats, "WORLD_DECORATION", "default") == "minimal"
+        self.world = StoryWorld(W, H) if world == "story" else World(
+            W, H, palette="color" if world == "color" else "night", minimal=minimal_world)
         self.walker = Walker(load_side_parts(SIDE_PARTS))
         machine = getattr(beats, "MACHINE", folder / "frames/样帧04_经济机器_v1.png")
         self.props = load_props(folder / "robot2/frames/道具图_v1.png", machine, getattr(beats, "PROPS", PROPS),
@@ -327,6 +357,8 @@ class Film(WordsFilm):
             for action in actions:
                 duration = float(action.get("duration", 0.0))
                 if elapsed <= duration or action is actions[-1]:
+                    if action.get("walk"):
+                        return walk_pose(elapsed + float(action.get("phase", 0.0)))
                     p = resolve(action.get("pose", "stand"))
                     return p(elapsed, duration) if callable(p) else p
                 elapsed -= duration
@@ -372,7 +404,9 @@ class Film(WordsFilm):
             for st in b.get("stations", []):
                 name, fx, height = st[:3]
                 opts = dict(st[3]) if len(st) > 3 else {}
-                h = height * self.u
+                per_shot = getattr(self.ep, "PROP_SCALE_BY_SHOT", {})
+                shot_scale = per_shot.get(sh.get("id"), per_shot.get(str(sh.get("id")), 1.0)) if isinstance(per_shot, dict) else 1.0
+                h = height * self.u * float(getattr(self.ep, "PROP_SCALE", 1.0)) * float(shot_scale)
                 w = h * self.props[name].w / self.props[name].h
                 if "left_at" in opts:            # its left edge reaches the robot's hip at that moment of the shot
                     x = self.trav(sh["start"] + opts["left_at"]) + self.hip_x + w / 2
@@ -381,7 +415,28 @@ class Film(WordsFilm):
                     x = prev["x"] + prev["w"] / 2 + w / 2 - opts.get("overlap", 0) * self.u
                 else:
                     x = arrive + fx * self.W
-                self.stations.append({"name": name, "x": x, "h": h, "w": w, "i": i, **opts})
+                safe_margin = float(self.composition_rules.get("safe_margin", 0.0))
+                if safe_margin > 0:
+                    # Anchors are local to the robot's arrival point, not
+                    # absolute world coordinates.  Clamping against W alone
+                    # would push later-shot props behind the camera.
+                    lo = arrive + self.W * safe_margin + w / 2
+                    hi = arrive + self.W * (1 - safe_margin) - w / 2
+                    if lo <= hi:
+                        x = max(lo, min(hi, x))
+                info = None
+                shot_info = self.prop_info.get(sh.get("id"), self.prop_info.get(str(sh.get("id"))))
+                if isinstance(shot_info, dict) and shot_info.get("station") == name:
+                    info = shot_info
+                if info is None and opts.get("info_label"):
+                    info = {"kind": "prop_label", "label": opts["info_label"]}
+                if "windows" in opts:
+                    opts["windows"] = [
+                        (self.shots[i]["start"] + float(a),
+                         None if b is None else self.shots[i]["start"] + float(b))
+                        for a, b in opts["windows"]
+                    ]
+                self.stations.append({"name": name, "x": x, "h": h, "w": w, "i": i, "info": info, **opts})
         # each prop is there from its shot until the next shot that brings its own props (fading in and out
         # while the robot walks), so the road never piles up with things from earlier shots
         with_props = [k for k, sh in enumerate(self.shots) if self.beat(k).get("stations")]
@@ -391,8 +446,10 @@ class Film(WordsFilm):
             # a station built onto another ("after") is part of the same structure and comes with it: the robot
             # may reach it before its own shot begins (down the far side of stairs it climbed in the last shot)
             base = next((p for p in self.stations if p.get("key") == st["after"]), st) if "after" in st else st
-            st["t_in"] = self.shots[base["i"]]["start"]
+            st["t_in"] = self.shots[base["i"]]["start"] + float(st.get("in_at", 0.0))
             st["t_out"] = self.shots[later[0]]["start"] + 0.9 if later else 1e9
+            if "out_at" in st:
+                st["t_out"] = self.shots[st["i"]]["start"] + float(st["out_at"])
             if "out" in st:                      # gone as the shot with that id begins (earlier or later than usual)
                 k = next(k for k, sh in enumerate(self.shots) if sh["id"] == st["out"])
                 st["t_out"] = self.shots[k]["start"] + 0.9
@@ -563,8 +620,300 @@ class Film(WordsFilm):
     def shot_index(self, shot_id):
         return next(k for k, sh in enumerate(self.shots) if sh["id"] == shot_id)
 
-    def show_station(self, station_name: str) -> bool:
-        return not self.svg_diagrams or station_name in self.svg_props
+    def show_station(self, station_name: str, shot_id: int | None = None) -> bool:
+        if not self.svg_diagrams:
+            return True
+        if station_name in self.svg_props:
+            return True
+        roles = self.visual_roles.get(int(shot_id)) if shot_id is not None else None
+        return bool(roles and self.prop_roles.get(station_name) in roles)
+
+    def _draw_prop_info(self, cr, st, x, base, h, alpha, t):
+        """Draw a small semantic information layer inside an existing prop.
+
+        The station owns the information spatially; no new floating diagram or
+        layout system is introduced.  Coordinates are local to the prop box.
+        """
+        info = st.get("info")
+        if not isinstance(info, dict) or alpha <= 0:
+            return
+        kind = info.get("kind", "")
+        sp = self.props[st["name"]]
+        w = h * sp.w / sp.h
+        left, top = x - w * 0.44, base - h * 0.78
+        box_w, box_h = w * 0.88, h * 0.45
+        cr.save()
+        if kind == "prop_label":
+            # A label is a small prop-mounted nameplate: large enough to read,
+            # but styled like the blue/orange hardware rather than a generic
+            # floating diagram panel.
+            label = str(info.get("label", ""))
+            size = max(10, h * 0.065)
+            pad_x, pad_y = max(10, h * 0.070), max(7, h * 0.045)
+            label_w = size * (0.58 * max(1, len(label)))
+            label_h = size * 1.25
+            small_w = min(box_w * 0.92, label_w + 4 * pad_x)
+            small_h = min(box_h * 0.55, label_h + 4 * pad_y)
+            sx, sy = x - small_w * 0.5, top + box_h * 0.42 - small_h * 0.5
+            # Soft shadow and glow keep the plate integrated with the prop.
+            cr.set_source_rgba(0.0, 0.0, 0.0, 0.45 * alpha)
+            cr.rectangle(sx + 4 * self.u, sy + 4 * self.u, small_w, small_h)
+            cr.fill()
+            cr.set_source_rgba(0.01, 0.035, 0.075, 0.88 * alpha)
+            cr.rectangle(sx, sy, small_w, small_h)
+            cr.fill()
+            cr.set_line_width(max(3.0, 4.0 * self.u))
+            cr.set_source_rgba(*WARM_LIGHT, 0.14 * alpha)
+            cr.rectangle(sx, sy, small_w, small_h)
+            cr.stroke()
+            cr.set_line_width(max(1.0, 1.6 * self.u))
+            cr.set_source_rgba(*WARM_LIGHT, 0.76 * alpha)
+            cr.rectangle(sx, sy, small_w, small_h)
+            cr.stroke()
+            # Two short cyan ticks echo the screens without adding another icon.
+            cr.set_line_width(max(1.0, 1.8 * self.u))
+            cr.set_source_rgba(*ICE, 0.72 * alpha)
+            cr.move_to(sx + 8 * self.u, sy + small_h * 0.28)
+            cr.line_to(sx + 18 * self.u, sy + small_h * 0.28)
+            cr.move_to(sx + small_w - 18 * self.u, sy + small_h * 0.72)
+            cr.line_to(sx + small_w - 8 * self.u, sy + small_h * 0.72)
+            cr.stroke()
+            text(cr, label, size, x, sy + small_h * 0.65, WHITE, a=alpha, weight=1)
+            cr.restore()
+            return
+        cr.set_source_rgba(0.015, 0.035, 0.08, 0.92 * alpha)
+        cr.rectangle(left, top, box_w, box_h)
+        cr.fill()
+        cr.set_line_width(max(1.5, 2.2 * self.u))
+        cr.set_source_rgba(*ICE, 0.85 * alpha)
+        cr.rectangle(left, top, box_w, box_h)
+        cr.stroke()
+        if kind == "code_debug":
+            # The same computer screen changes from a failing build to a fixed build.
+            local = t - self.shots[st["i"]]["start"]
+            events = info.get("events", {})
+            failure_at = float(events.get("code_failure", 0.0))
+            testing_at = float(events.get("testing", failure_at))
+            result_at = float(events.get("result", testing_at))
+            if local < failure_at:
+                state = "running"
+            elif local < testing_at:
+                state = "error"
+            elif local < result_at:
+                state = "testing"
+            else:
+                state = "pass"
+            for row, frac in enumerate((0.62, 0.78, 0.48)):
+                yy = top + box_h * (0.28 + row * 0.19)
+                is_error = state == "error" and row == 1
+                cr.set_source_rgba(*(RED if is_error else ICE), (0.9 if is_error else 0.58) * alpha)
+                cr.rectangle(left + box_w * 0.10, yy, box_w * frac, max(2.0, h * 0.018))
+                cr.fill()
+            if state == "running":
+                text(cr, "RUNNING", max(10, h * 0.065), left + box_w * 0.50,
+                     top + box_h * 0.90, (*ICE, 1), a=alpha, weight=1)
+            elif state == "error":
+                cr.set_source_rgba(*RED, alpha)
+                cr.arc(left + box_w * 0.84, top + box_h * 0.24, h * 0.045,
+                       0, 2 * math.pi)
+                cr.fill()
+                text(cr, "ERROR", max(11, h * 0.075), left + box_w * 0.52,
+                     top + box_h * 0.88, (*RED, 1), a=alpha, weight=1)
+            elif state == "testing":
+                text(cr, "TESTING", max(10, h * 0.065), left + box_w * 0.50,
+                     top + box_h * 0.90, (*WARM_LIGHT, 1), a=alpha, weight=1)
+            else:
+                cr.set_source_rgba(0.35, 1.0, 0.58, alpha)
+                cr.set_line_width(max(2.0, h * 0.025))
+                cr.move_to(left + box_w * 0.78, top + box_h * 0.68)
+                cr.line_to(left + box_w * 0.84, top + box_h * 0.78)
+                cr.line_to(left + box_w * 0.94, top + box_h * 0.54)
+                cr.stroke()
+                text(cr, "TEST PASS", max(10, h * 0.065), left + box_w * 0.48,
+                     top + box_h * 0.90, (0.35, 1.0, 0.58, 1), a=alpha, weight=1)
+        elif kind == "roles":
+            # The whiteboard is the role-assignment surface; cards appear only as
+            # the task calls for them, instead of a second workflow diagram.
+            labels = ("TASK", "PLAN", "CODE")
+            local = t - self.shots[st["i"]]["start"]
+            events = info.get("events", {})
+            starts = (
+                float(events.get("task", 0.0)),
+                float(events.get("planning", 1e9)),
+                float(events.get("coding", 1e9)),
+            )
+            for i, label in enumerate(labels):
+                p = ramp(local, starts[i], starts[i] + 0.65)
+                if p <= 0:
+                    continue
+                bx = left + box_w * (0.08 + i * 0.30)
+                by = top + box_h * 0.16
+                bw = box_w * 0.23
+                cr.set_source_rgba(1.0, 0.72, 0.38, 0.18 * alpha * p)
+                cr.rectangle(bx, by, bw, box_h * 0.58)
+                cr.fill()
+                cr.set_source_rgba(*WARM_LIGHT, 0.9 * alpha * p)
+                cr.set_line_width(max(1.3, 1.8 * self.u))
+                cr.rectangle(bx, by, bw, box_h * 0.58)
+                cr.stroke()
+                text(cr, label, max(10, h * 0.065), bx + bw * 0.5,
+                     by + box_h * 0.38, WHITE, a=alpha * p, weight=1)
+        elif kind in {"overload", "principles", "system", "idea"}:
+            # General event-driven prop information.  The renderer only knows
+            # how to reveal short semantic states; the episode supplies the
+            # event times and labels from its real subtitle timeline.
+            presets = {
+                "overload": (("PLAN", "plan"), ("EXEC", "execute"),
+                             ("CHECK", "inspect"), ("MANAGE", "manage")),
+                "principles": (("TASK", "task"), ("RUN", "run"),
+                               ("RESULT", "principles")),
+                "system": (("GOAL", "goal"), ("EXECUTE", "execute"),
+                           ("FIND", "find"), ("IMPROVE", "improve")),
+                "idea": (("SKILLS", "skills"), ("ORGANIZE", "organize"),
+                         ("REALITY", "reality")),
+            }
+            local = t - self.shots[st["i"]]["start"]
+            events = info.get("events", {})
+            for i, (label, event_name) in enumerate(presets[kind]):
+                start = float(events.get(event_name, 1e9))
+                p = ramp(local, start, start + 0.55)
+                if p <= 0:
+                    continue
+                cols = len(presets[kind])
+                bx = left + box_w * (0.06 + i * (0.90 / cols))
+                bw = box_w * (0.82 / cols)
+                by = top + box_h * 0.18
+                cr.set_source_rgba(1.0, 0.72, 0.38, 0.16 * alpha * p)
+                cr.rectangle(bx, by, bw, box_h * 0.54)
+                cr.fill()
+                cr.set_source_rgba(*WARM_LIGHT, 0.88 * alpha * p)
+                cr.set_line_width(max(1.2, 1.7 * self.u))
+                cr.rectangle(bx, by, bw, box_h * 0.54)
+                cr.stroke()
+                text(cr, label, max(8, h * 0.048), bx + bw * 0.5,
+                     by + box_h * 0.34, WHITE, a=alpha * p, weight=1)
+        elif kind == "comparison":
+            local = t - self.shots[st["i"]]["start"]
+            events = info.get("events", {})
+            first = ramp(local, float(events.get("first", 0.0)), float(events.get("first", 0.0)) + 0.55)
+            second = ramp(local, float(events.get("second", 1e9)), float(events.get("second", 1e9)) + 0.55)
+            for i, (label, p, col) in enumerate((("10 AGENTS", first, ICE), ("2 AGENTS", second, WARM_LIGHT))):
+                bx = left + box_w * (0.10 + i * 0.45)
+                by = top + box_h * 0.68
+                bw = box_w * 0.30
+                cr.set_source_rgba(*col, 0.35 * alpha * p)
+                cr.rectangle(bx, by - box_h * (0.25 if i == 0 else 0.50) * p,
+                             bw, box_h * (0.25 if i == 0 else 0.50) * p)
+                cr.fill()
+                text(cr, label, max(8, h * 0.045), bx + bw * 0.5, top + box_h * 0.90,
+                     (*col, 1), a=alpha * p, weight=1)
+        elif kind == "metrics":
+            local = t - self.shots[st["i"]]["start"]
+            events = info.get("events", {})
+            labels = (("SPEED", "speed"), ("QUALITY", "quality"), ("INTERV", "intervention"))
+            for i, (label, event_name) in enumerate(labels):
+                p = ramp(local, float(events.get(event_name, 1e9)), float(events.get(event_name, 1e9)) + 0.5)
+                bx = left + box_w * (0.07 + i * 0.31)
+                yy = top + box_h * (0.30 + i * 0.16)
+                cr.set_source_rgba(*(WARM_LIGHT if i == 1 else ICE), 0.78 * alpha * p)
+                cr.rectangle(bx, yy, box_w * (0.25 + 0.08 * i) * p, max(2.0, h * 0.025))
+                cr.fill()
+                text(cr, label, max(8, h * 0.043), bx + box_w * 0.15,
+                     yy - h * 0.025, WHITE, a=alpha * p, weight=1)
+        elif kind == "autonomy":
+            local = t - self.shots[st["i"]]["start"]
+            events = info.get("events", {})
+            coord = ramp(local, float(events.get("coordinate", 0.0)), float(events.get("coordinate", 0.0)) + 0.45)
+            more = ramp(local, float(events.get("complete", 1e9)), float(events.get("complete", 1e9)) + 0.55)
+            cr.set_source_rgba(*WARM_LIGHT, 0.85 * alpha * (1 - 0.72 * more))
+            cr.rectangle(left + box_w * 0.10, top + box_h * 0.30, box_w * 0.32, max(3.0, h * 0.025))
+            cr.fill()
+            cr.set_source_rgba(*ICE, 0.85 * alpha * more)
+            cr.rectangle(left + box_w * 0.54, top + box_h * 0.58, box_w * 0.32 * more, max(3.0, h * 0.025))
+            cr.fill()
+            text(cr, "COORD", max(8, h * 0.043), left + box_w * 0.26, top + box_h * 0.24,
+                 (*WARM_LIGHT, 1), a=alpha * coord, weight=1)
+            text(cr, "AUTONOMY", max(8, h * 0.043), left + box_w * 0.70, top + box_h * 0.52,
+                 (*ICE, 1), a=alpha * more, weight=1)
+        cr.restore()
+
+    def _actor_command(self, actor: str, i: int) -> dict:
+        beat = self.beat(i)
+        commands = beat.get("actors", {})
+        command = commands.get(actor, {}) if isinstance(commands, dict) else {}
+        return command if isinstance(command, dict) else {}
+
+    def _actor_pose(self, actor: str, i: int, lt: float):
+        spec = self.actor_specs.get(actor, {})
+        command = self._actor_command(actor, i)
+        actions = command.get("actions", spec.get("actions", []))
+        if isinstance(actions, list) and actions:
+            elapsed = max(0.0, lt)
+            for action in actions:
+                duration = float(action.get("duration", 0.0))
+                if elapsed <= duration or action is actions[-1]:
+                    if action.get("walk"):
+                        return walk_pose(elapsed + float(action.get("phase", 0.0)))
+                    p = resolve(action.get("pose", "stand"))
+                    return p(elapsed, duration) if callable(p) else p
+                elapsed -= duration
+        if command.get("walk", spec.get("walk", False)):
+            return walk_pose(lt + float(command.get("phase", spec.get("phase", 0.0))))
+        p = resolve(command.get("pose", spec.get("pose", "stand")))
+        return p(lt, self.shots[i]["end"] - self.shots[i]["start"]) if callable(p) else p
+
+    def _draw_extra_actors(self, cr, t: float, i: int, travel: float):
+        """Draw declared secondary actors in the same camera/world coordinate system as the lead robot."""
+        if not self.actor_specs:
+            return
+        lt = t - self.shots[i]["start"]
+        base_x = self.trav(t) - self.view_trav(t)
+        for name, spec in self.actor_specs.items():
+            if name == self.primary_actor or not isinstance(spec, dict):
+                continue
+            command = self._actor_command(name, i)
+            if command.get("visible", spec.get("visible", True)) is False:
+                continue
+            offset = command.get("offset", spec.get("offset"))
+            moving = bool(command.get("move", command.get("walk", spec.get("move", spec.get("walk", False)))))
+            if offset is not None:
+                if not isinstance(offset, (int, float)):
+                    continue
+                lead_world = self.trav(t) + self.hip_x
+                if moving:
+                    actor_world_x = lead_world + float(offset) * self.W
+                else:
+                    actor_world_x = (self.trav(self.shots[i]["start"]) + self.hip_x
+                                     + float(offset) * self.W)
+            else:
+                # Backward-compatible absolute frame position: anchor it at shot start,
+                # so a moving camera cannot make a stationary actor slide in place.
+                x = command.get("x", spec.get("x", 0.62))
+                if not isinstance(x, (int, float)):
+                    continue
+                actor_world_x = self.trav(self.shots[i]["start"]) + float(x) * self.W
+            actor_x = actor_world_x - self.view_trav(t)
+            height = self.height * float(command.get("scale", spec.get("scale", 0.86)))
+            ground = self.ground + float(command.get("ground_offset", spec.get("ground_offset", 0.0))) * self.u
+            soft_ellipse(cr, actor_x + height * 0.02, ground + 3 * self.u, height * 0.21,
+                         height * 0.035, SHADOW, 0.6)
+            joints = self.robot(cr, actor_x, ground, self._actor_pose(name, i, lt),
+                                alpha=float(command.get("alpha", spec.get("alpha", 1.0))),
+                                flip=bool(command.get("flip", spec.get("flip", False))), height=height)
+            accent = command.get("accent", spec.get("accent"))
+            if accent and joints and "chest" in joints:
+                cx, cy = joints["chest"]
+                cr.set_source_rgba(*accent, 0.9)
+                cr.arc(cx, cy, height * 0.035, 0, 2 * math.pi)
+                cr.fill()
+            hold = command.get("hold", spec.get("hold"))
+            if joints and hold:
+                name, hh, *since = hold
+                if name in self.props:
+                    k = ramp(lt, since[0], since[0] + 0.25) if since else 1.0
+                    hx, hy = self.hand(joints)
+                    self.props[name].draw(cr, hx + 6 * self.u, hy + hh * self.u * 0.35, hh * self.u, k,
+                                          flip=bool(command.get("flip", spec.get("flip", False))))
 
     def trav(self, t):
         return self.travel[min(len(self.travel) - 1, max(0, int(round(t * FPS))))]
@@ -639,12 +988,27 @@ class Film(WordsFilm):
         cr.translate(ax, ay)
         cr.scale(z, z)
         for st in self.stations:
-            if not self.show_station(st["name"]):
+            if not self.show_station(st["name"], st.get("i")):
                 continue
             x = st["x"] - travel
-            if -self.W * 0.6 < x < self.W * 1.6 and st["t_in"] - 0.01 <= t <= st["t_out"]:
-                a = st.get("alpha", 1.0) * ramp(t, st["t_in"] - 0.01, st["t_in"] + 0.7) * (1 - ramp(t, st["t_out"] - 0.9, st["t_out"]))
-                if st["i"] == 0:
+            windows = st.get("windows")
+            active_window = None
+            if windows:
+                for w0, w1 in windows:
+                    if t >= w0 and (w1 is None or t <= w1):
+                        active_window = (w0, w1)
+                        break
+            visible = ((active_window is not None) if windows else
+                       (st["t_in"] - 0.01 <= t <= st["t_out"]))
+            if -self.W * 0.6 < x < self.W * 1.6 and visible:
+                if active_window is not None:
+                    w0, w1 = active_window
+                    a = st.get("alpha", 1.0) * ramp(t, w0 - 0.01, w0 + 0.25)
+                    if w1 is not None:
+                        a *= 1 - ramp(t, w1 - 0.25, w1)
+                else:
+                    a = st.get("alpha", 1.0) * ramp(t, st["t_in"] - 0.01, st["t_in"] + 0.7) * (1 - ramp(t, st["t_out"] - 0.9, st["t_out"]))
+                if st["i"] == 0 and "in_at" not in st and not windows:
                     a = st.get("alpha", 1.0) * (1 - ramp(t, st["t_out"] - 0.9, st["t_out"]))   # there from the first frame
                 if "taken" in st:                 # picked up by the robot that many seconds into its shot
                     a *= 1 - ramp(t, st["t_in"] + st["taken"], st["t_in"] + st["taken"] + 0.25)
@@ -666,13 +1030,15 @@ class Film(WordsFilm):
                     cr.rotate(0.035 * math.sin(t * 1.3 + x * 0.002) + 0.012 * math.sin(t * 2.9 + 1.0))
                     cr.translate(-x, -base)
                 sp.draw(cr, x, base, h, a, dim, st.get("flip", False))
+                self._draw_prop_info(cr, st, x, base, h, a, t)
                 if st.get("sway"):
                     cr.restore()
                 if st.get("smoke"):               # smoke or steam rising from it and drifting away
                     self._smoke(cr, x, base - h * (st["smoke"] if not isinstance(st["smoke"], bool) else 0.85), h, t,
                                 a * (1 - 0.6 * dim))
-        if self.svg_diagrams:
+        if self.svg_diagrams and s.get("id") not in self.prop_info:
             draw_svg_diagram(self, cr, self.diagram_plans.get(s.get("id"), {}), t, s["start"], s["end"])
+        self._draw_extra_actors(cr, t, i, travel)
         ctx = {"i": i, "t": t, "lt": lt, "dur": s["end"] - s["start"], "walk": b.get("walk", 0.0),
                "voice": s["voice_end"] - s["start"], "lang": self.lang}
         q = self.pose(t)
@@ -901,6 +1267,8 @@ def _render_part(args):
 
 
 def sheet(film, out, cols=6, at=0.7):
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     shots = film.shots
     tw, th = film.W // 4, film.H // 4
     big = cairo.ImageSurface(cairo.FORMAT_ARGB32, tw * cols, th * math.ceil(len(shots) / cols))
@@ -929,10 +1297,46 @@ def main(argv=None):
                     help="color: the user's favourite night in colour (navy sky, big soft lit clouds, green hills; "
                          "the default since 2026-11-11); robot: the original blue-black silhouettes; "
                          "story: the 「一笔」 forested night world")
-    ap.add_argument("--svg-diagrams", action="store_true",
-                    help="draw progressive SVG-style diagrams from storyboard in the Robot world")
+    ap.add_argument("--svg-diagrams", dest="svg_diagrams", action="store_true", default=None,
+                    help="draw progressive SVG-style diagrams from storyboard in the Robot world "
+                         "(default: on unless the episode's beats turn it off)")
+    ap.add_argument("--no-svg-diagrams", dest="svg_diagrams", action="store_false", default=None,
+                    help="debug only: turn the SVG diagram layer off")
     args = ap.parse_args(argv)
     folder = args.folder.resolve()
+    from vagent.episode.check import CheckFatal, check_folder, format_text
+    from vagent.episode.beats_ast import parse as parse_beats
+    from .diagram_planner import write_prop_roles_suggestion
+
+    # Produce a reviewable suggestion before the hard check; never mutate beats.py.
+    try:
+        beats_path = folder / "robot2/beats.py"
+        parsed = parse_beats(beats_path)
+        props = list(parsed.props) if isinstance(parsed.props, (list, tuple)) else []
+        write_prop_roles_suggestion(folder, props)
+    except Exception:
+        # Malformed/dynamic beats are reported by check_folder with normal codes.
+        pass
+
+    langs = ["zh", "en"] if args.lang == "all" else [args.lang]
+    try:
+        report = check_folder(folder, phase="pre-render", strict=True, langs=langs)
+    except CheckFatal as exc:
+        print(exc, file=sys.stderr)
+        raise SystemExit(2)
+    if not report.ok:
+        print(format_text(report), file=sys.stderr)
+        raise SystemExit(2)
+    from vagent.run_manifest import update as update_manifest
+    source_path = folder / "script_zh.txt"
+    source_text = source_path.read_text(encoding="utf-8") if source_path.is_file() else ""
+    common_artifacts = [folder / "storyboard.json", folder / "robot2/beats.py",
+                        folder / "robot2/frames/道具图_v1.png", folder / "robot2/review/diagram_plan_zh.json",
+                        folder / "robot2/review/diagram_plan_en.json"]
+    update_manifest(folder, phase="render-start", source_text=source_text, origin=str(folder),
+                    renderer={"pipeline": "robot_story", "lang": args.lang, "world": args.world,
+                              "svg_diagrams": args.svg_diagrams, "fps": FPS},
+                    artifacts=common_artifacts)
     from vagent.audio.mix import mix
     from vagent.render.engine import embed_artwork
     beats = load_beats(folder)
@@ -970,6 +1374,10 @@ def main(argv=None):
                             "-i", str(final), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a",
                             "192k", "-shortest", "-movflags", "+faststart", str(out)], check=True)
         embed_artwork(out, cover_png)
+        update_manifest(folder, phase="render-complete", source_text=source_text, origin=str(folder),
+                        renderer={"pipeline": "robot_story", "lang": args.lang, "world": args.world,
+                                  "svg_diagrams": args.svg_diagrams, "fps": fps},
+                        artifacts=common_artifacts, outputs=[out])
         print("wrote", out, flush=True)
 
 

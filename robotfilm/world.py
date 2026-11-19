@@ -138,9 +138,10 @@ def _cloud_layer(w: int, h: int, u: float, cc: dict) -> cairo.ImageSurface:
 
 
 class World:
-    def __init__(self, W: int, H: int, seed: int = 19, palette: str = "night"):
+    def __init__(self, W: int, H: int, seed: int = 19, palette: str = "night", minimal: bool = False):
         self.W, self.H = W, H
         self.c = PALETTES[palette]
+        self.minimal = minimal
         self.u = min(W, H) / 1080
         self.horizon = H * HORIZON
         self.s = 1.9 * self.u if H > W else 1.5 * self.u          # same prop scale as the story world
@@ -186,7 +187,7 @@ class World:
         cr.fill()
         with _through(cr, cam, 0.1):
             share = c.get("star_share", 1.0)
-            for n, (x, y, r, ph) in enumerate(self.stars):
+            for n, (x, y, r, ph) in enumerate(self.stars if not self.minimal else self.stars[:36]):
                 sx = (x - travel * 0.03) % (W * 3)
                 if sx < W and (n % 100) < share * 100:
                     a = 0.35 + 0.35 * (0.5 + 0.5 * math.sin(t * 1.7 + ph))
@@ -194,30 +195,33 @@ class World:
                     cr.arc(sx, y, r, 0, 2 * math.pi)
                     cr.set_source_rgba(*c["stars"][n % len(c["stars"])], a)
                     cr.fill()
-            mx, my = W * 0.72, hz * 0.22
-            for k in range(6, 0, -1):
-                cr.arc(mx, my, 34 * u * (1 + k * 0.45), 0, 2 * math.pi)
-                cr.set_source_rgba(*c["moon_glow"], 0.035)
+            if not self.minimal:
+                mx, my = W * 0.72, hz * 0.22
+                for k in range(6, 0, -1):
+                    cr.arc(mx, my, 34 * u * (1 + k * 0.45), 0, 2 * math.pi)
+                    cr.set_source_rgba(*c["moon_glow"], 0.035)
+                    cr.fill()
+                cr.arc(mx, my, 34 * u, 0, 2 * math.pi)
+                cr.set_source_rgba(*c["moon"], 0.95)
                 cr.fill()
-            cr.arc(mx, my, 34 * u, 0, 2 * math.pi)
-            cr.set_source_rgba(*c["moon"], 0.95)
-            cr.fill()
-            if self.clouds is not None:
+            if self.clouds is not None and not self.minimal:
                 self._clouds(cr, travel, t, c["clouds"])
             self._story_state(cr, mode, t)
-        with _through(cr, cam, 0.3):
-            self._layer(cr, self.far, travel, c["far"], c["far_line"], 0.22, pines=False)
-        with _through(cr, cam, 0.55):
-            self._layer(cr, self.near, travel, c["near"], c["near_line"], 0.42, pines=True)
-        if c.get("fireflies"):
+        if not self.minimal:
+            with _through(cr, cam, 0.3):
+                self._layer(cr, self.far, travel, c["far"], c["far_line"], 0.22, pines=False)
+            with _through(cr, cam, 0.55):
+                self._layer(cr, self.near, travel, c["near"], c["near_line"], 0.42, pines=True)
+        if c.get("fireflies") and not self.minimal:
             with _through(cr, cam, 0.75):
                 self._fireflies(cr, travel, t, c["fireflies"])
         with _through(cr, cam, 1.0):
             self._ground(cr, travel)
             if c.get("lamp_pool"):
                 self._lamp_pools(cr, travel, c["lamp_pool"])
-            st = SimpleNamespace(W=W, horizon=hz, s=self.s, cam=SimpleNamespace(travel=travel))
-            self.props.roadside(cr, st, t, 1.0)
+            if not self.minimal:
+                st = SimpleNamespace(W=W, horizon=hz, s=self.s, cam=SimpleNamespace(travel=travel))
+                self.props.roadside(cr, st, t, 1.0)
 
     def _story_state(self, cr, mode: str, t: float) -> None:
         """A restrained semantic layer behind the hills, changing the place with the narration."""

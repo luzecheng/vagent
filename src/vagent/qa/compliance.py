@@ -101,7 +101,8 @@ def llm_review(sentences: list[dict], config: dict, log=None) -> list[Finding]:
                 for item in review.items if item.quote not in texts.get(item.sentence_id, "")]
 
     store = cachemod.Cache(config["paths"]["cache"], "llm/compliance")
-    digest = cachemod.key(REVIEW_SYSTEM, user, config["llm"]["model"])
+    digest = cachemod.key(REVIEW_SYSTEM, user, config["llm"].get("provider", "claude_cli"),
+                          config["llm"].get("codex_model", config["llm"].get("model", "")))
     cached = store.get_json(digest)
     review = Review.model_validate(cached) if cached is not None else structured(Review, REVIEW_SYSTEM, user, config,
                                                                                  log, check)

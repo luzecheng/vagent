@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "provider": {"type": "string"},
+    "status": {"type": "string", "enum": ["ok"]},
+    "message": {"type": "string"}
+  },
+  "required": ["provider", "status", "message"]
+}

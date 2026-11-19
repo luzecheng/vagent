@@ -266,9 +266,12 @@ class Film:
             for sub in self.shots[j]["subs"]:
                 if sub["start"] <= t <= sub["end"]:
                     a = ramp(t, sub["start"], sub["start"] + 0.12) * (1 - ramp(t, sub["end"] - 0.12, sub["end"]))
-                    size = SUB_SIZE["portrait" if portrait else "landscape"] * u
-                    rows, size = fit_rows(cr, sub["text"], size, W * (PW["width"] if portrait else 0.82), keep=keys)
-                    base = H * (PW["sub"] if portrait else 0.895) - (len(rows) - 1) * size * 1.3
+                    default_size = SUB_SIZE["portrait" if portrait else "landscape"]
+                    size = float(getattr(self.ep, "SUBTITLE_SIZE", default_size if portrait else default_size)) * u
+                    width = float(getattr(self.ep, "SUBTITLE_WIDTH", PW["width"] if portrait else 0.82))
+                    y_frac = float(getattr(self.ep, "SUBTITLE_Y", PW["sub"] if portrait else 0.895))
+                    rows, size = fit_rows(cr, sub["text"], size, W * width, keep=keys)
+                    base = H * y_frac - (len(rows) - 1) * size * 1.3
                     if self.subtitle_panel:
                         # Keep subtitles readable over clouds, hills and bright
                         # props while leaving the scene visible through a soft panel.

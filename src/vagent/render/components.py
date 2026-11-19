@@ -210,6 +210,36 @@ class Dialogue(BaseModel):
     lines: list[Speech] = Field(min_length=2, max_length=4)
 
 
+class ArtifactState(BaseModel):
+    """A reusable, renderer-neutral description of one artifact changing form."""
+    identity: str = Field(min_length=1, max_length=40)
+    initial_form: dict
+    target_form: dict
+    transitions: list[dict] = Field(min_length=2, max_length=6)
+
+
+class SemanticFlow(BaseModel):
+    """Generic semantic state-change visual; labels support, but do not carry, meaning."""
+    intent: Literal["constraint_transition", "iteration_loop", "agency_split"]
+    entities: list[str] = Field(min_length=2, max_length=6)
+    relations: list[str] = Field(min_length=1, max_length=4)
+    states: list[dict] = Field(min_length=2, max_length=5)
+    labels: list[str] = Field(min_length=2, max_length=6)
+    artifact_state: ArtifactState | None = None
+
+
+class ContextualDemo(BaseModel):
+    """Large-scale contextual demonstration using generic actor/object positions."""
+    subject: str
+    subject_shape: Literal["generic", "boat", "vehicle", "market"] = "generic"
+    secondary: str = ""
+    obstacle: str = ""
+    destination: str = ""
+    action: Literal["approach", "stop_detour_arrive", "handoff", "work"] = "approach"
+    setting: str = ""
+    labels: list[str] = Field(default_factory=list, max_length=4)
+
+
 # ---------------------------------------------------------------- helpers
 def _area(ctx: Ctx):
     box = ctx.variant.content
@@ -745,6 +775,257 @@ def dialogue(c: Canvas, t: float, p: Dialogue, ctx: Ctx):
         top += bh + gap
 
 
+def _semantic_label(c: Canvas, ctx: Ctx, text: str, x: float, y: float, color, alpha: float = 1.0):
+    fitted = c.fit(text, ctx.theme.font("bold"), 260, 90, 40 * ctx.scale, min_size=24, max_lines=2)
+    return c.text_block(fitted, ctx.theme.font("bold"), x, y - fitted.height / 2, color, "center", alpha)
+
+
+def _artifact_form_value(form: dict, key: str, fallback):
+    value = form.get(key, fallback)
+    return value if isinstance(value, (int, float)) else fallback
+
+
+def _draw_artifact_form(c: Canvas, ctx: Ctx, cx: float, cy: float, form: dict, colour, alpha: float):
+    """Draw one recognizable document while interpolating its composition."""
+    th = ctx.theme
+    width = _artifact_form_value(form, "width", 330)
+    height = _artifact_form_value(form, "height", 220)
+    columns = int(_artifact_form_value(form, "columns", 1))
+    header = _artifact_form_value(form, "header_ratio", 0.22)
+    image_ratio = _artifact_form_value(form, "image_ratio", 0.22)
+    c.rect(cx - width / 2, cy - height / 2, width, height, r=22, fill=th.surface,
+           outline=colour, width=6, alpha=alpha)
+    c.line([(cx - width / 2 + 24, cy - height / 2 + height * header),
+            (cx + width / 2 - 24, cy - height / 2 + height * header)], colour, 5, alpha)
+    inner_top = cy - height / 2 + height * header + 24
+    inner_h = height - height * header - 48
+    if columns >= 2:
+        gap = 24
+        image_w = (width - 48 - gap) * image_ratio
+        text_x = cx - width / 2 + 24 + image_w + gap
+        c.rect(cx - width / 2 + 24, inner_top, image_w, inner_h, r=12,
+               fill=mix(th.surface, colour, 0.18), outline=colour, width=4, alpha=alpha)
+        for i, frac in enumerate((0.22, 0.48, 0.74)):
+            y = inner_top + inner_h * frac
+            c.line([(text_x, y), (cx + width / 2 - 24, y)], th.text if i else colour, 5, alpha)
+    else:
+        # Draft: one crowded column with a small image and long text lines.
+        c.rect(cx - width / 2 + 24, inner_top, width * image_ratio, inner_h * 0.34, r=10,
+               fill=mix(th.surface, colour, 0.18), outline=colour, width=4, alpha=alpha)
+        for i, frac in enumerate((0.48, 0.68, 0.88)):
+            y = inner_top + inner_h * frac
+            c.line([(cx - width / 2 + 24, y), (cx + width / 2 - 24, y)],
+                   th.negative if i == 0 else th.text, 5, alpha)
+
+
+def _artifact_transform(c: Canvas, t: float, p: SemanticFlow, ctx: Ctx):
+    """Morph one artifact's composition; labels are not used as the transition."""
+    x, y, w, h, cx, cy = _area(ctx)
+    th = ctx.theme
+    state = p.artifact_state
+    assert state is not None
+    start = state.initial_form
+    target = state.target_form
+    progress = clamp(t / max(ctx.dur * 0.9, 0.1))
+    # First expose the deficiency, then morph the same outline and internal layout.
+    morph = clamp((progress - 0.38) / 0.34)
+    morph = morph * morph * (3 - 2 * morph)
+    form = {}
+    for key in ("width", "height", "header_ratio", "image_ratio", "columns"):
+        a = _artifact_form_value(start, key, {"width": 330, "height": 220, "header_ratio": 0.22,
+                                              "image_ratio": 0.22, "columns": 1}[key])
+        b = _artifact_form_value(target, key, a)
+        form[key] = a + (b - a) * morph
+    form["columns"] = 2 if morph >= 0.5 else 1
+    _draw_artifact_form(c, ctx, cx, cy, form, mix(th.accent, th.positive, morph), appear(t, 0.0, 0.35))
+    if 0.25 <= progress < 0.48:
+        # This mark points to a structural deficiency, not a replacement object.
+        c.bang(cx + 150, cy - 145, 64, th.negative, appear(t, ctx.dur * 0.25, 0.35))
+    if progress >= 0.78:
+        c.circle(cx + 150, cy - 145, 30, outline=th.positive, width=5,
+                 alpha=appear(t, ctx.dur * 0.78, 0.35))
+        c.line([(cx + 136, cy - 145), (cx + 148, cy - 133), (cx + 169, cy - 160)],
+               th.positive, 5, appear(t, ctx.dur * 0.78, 0.35))
+
+
+def semantic_flow(c: Canvas, t: float, p: SemanticFlow, ctx: Ctx):
+    """Render actual artifact/state transitions from a reusable semantic grammar."""
+    from ..visual.semantic_animation import validate_plan
+    if validate_plan(p.model_dump()):
+        return
+    if p.artifact_state is not None:
+        _artifact_transform(c, t, p, ctx)
+        return
+    x, y, w, h, cx, cy = _area(ctx)
+    th = ctx.theme
+    progress = clamp(t / max(ctx.dur * 0.9, 0.1))
+    k = appear(t, 0.0, 0.35)
+    left, right, base = x + 125, x + w - 125, y + h * 0.54
+
+    def artifact(px, py, colour, alpha=1.0, revision=0.0):
+        """A moving work artifact; its visible marks change after revision."""
+        c.rect(px - 72, py - 52, 144, 104, r=18, fill=th.surface, outline=colour, width=5, alpha=alpha)
+        c.line([(px - 38, py - 18), (px + 38, py - 18)], colour, 5, alpha)
+        c.line([(px - 38, py + 12), (px + 18 + 20 * revision, py + 12)], th.text, 4, alpha)
+        if revision > 0.5:
+            c.line([(px - 38, py + 36), (px + 34, py + 36)], th.positive, 4, alpha)
+
+    def state_badge(text, px, py, colour, alpha):
+        _semantic_label(c, ctx, text, px, py, colour, alpha)
+
+    if p.intent == "constraint_transition":
+        # Three phases: approach, hard stop/pulse, then a curved detour above the obstacle.
+        barrier_x = cx
+        barrier_h = 260
+        c.rect(barrier_x - 28, base - barrier_h / 2, 56, barrier_h, r=18, fill=th.negative,
+               alpha=appear(t, ctx.dur * 0.18, 0.35))
+        c.line([(barrier_x - 9, base - 80), (barrier_x + 9, base - 30),
+                (barrier_x - 9, base + 20), (barrier_x + 9, base + 70)], th.background, 7,
+                appear(t, ctx.dur * 0.18, 0.35))
+        if progress < 0.33:
+            u = progress / 0.33
+            px, py = left + (barrier_x - 105 - left) * u, base
+            artifact(px, py, th.accent, k)
+            c.arrow((left + 95, base), (barrier_x - 105, base), th.accent, 5, 20, k)
+            state_badge(p.labels[0], left, base + 125, th.text, k)
+        elif progress < 0.52:
+            # The artifact stays before the barrier: no line or object passes through it.
+            pulse = 1 + 0.08 * math.sin((progress - 0.33) * 30)
+            artifact(barrier_x - 120, base, th.negative, k, 0.0)
+            c.circle(barrier_x - 120, base, 96 * pulse, outline=th.negative, width=5,
+                     alpha=appear(t, ctx.dur * 0.33, 0.35) * 0.6)
+            state_badge(p.labels[1], barrier_x - 120, base + 125, th.negative, k)
+        else:
+            u = clamp((progress - 0.52) / 0.48)
+            # A two-segment path explicitly goes over the obstacle, with a gap around it.
+            waypoint = (barrier_x, base - barrier_h / 2 - 100)
+            px = barrier_x + (right - barrier_x - 105) * u
+            py = waypoint[1] + (base - 90 - waypoint[1]) * u
+            c.line([(barrier_x - 120, base), (barrier_x - 80, base - 55), waypoint,
+                    (barrier_x + 80, base - 55), (right - 105, base - 90)], th.positive, 6, 0.55)
+            artifact(px, py, th.positive, clamp((progress - 0.52) * 2), 1.0)
+            state_badge(p.labels[-1], right, base - 155, th.positive, clamp((progress - 0.52) * 2))
+    elif p.intent == "iteration_loop":
+        # The packet follows a recurring path: draft -> attempt -> check -> failure
+        # -> revision -> recheck -> improvement. Its marks visibly change on revision.
+        tool_x = cx
+        c.circle(tool_x, base, 82, fill=mix(th.surface, th.accent, 0.2), outline=th.accent, width=5, alpha=k)
+        c.rect(tool_x - 30, base - 14, 60, 28, r=8, fill=th.accent, alpha=k)
+        c.line([(left + 90, base + 145), (tool_x, base + 145), (right - 90, base + 145)], th.muted, 4, 0.5)
+        checkpoints = [0.0, 0.16, 0.30, 0.43, 0.60, 0.76, 0.92]
+        phase = min(6, int(progress * 7))
+        if phase <= 1:
+            px = left + (tool_x - left) * clamp(progress / 0.30)
+            artifact(px, base, th.accent, k)
+            state_badge(p.labels[0], left, base + 125, th.text, k)
+        elif phase == 2:
+            artifact(tool_x, base, th.accent, k)
+            c.circle(tool_x, base, 105, outline=th.accent, width=5, alpha=0.7)
+            state_badge(p.labels[1], tool_x, base - 140, th.accent, k)
+        elif phase == 3:
+            artifact(tool_x + 120, base, th.negative, k)
+            c.bang(tool_x + 120, base - 90, 64, th.negative, k)
+            state_badge(p.labels[1], tool_x + 120, base + 125, th.negative, k)
+        elif phase == 4:
+            u = clamp((progress - 0.43) / 0.17)
+            artifact(tool_x + 120 - 220 * u, base + 75 * math.sin(u * math.pi), th.negative, k, 0.0)
+            state_badge(p.labels[1], left + 75, base + 125, th.negative, k)
+        else:
+            u = clamp((progress - 0.60) / 0.40)
+            px = tool_x + (right - tool_x) * u
+            artifact(px, base, th.positive, k, 1.0)
+            c.arrow((right - 80, base - 100), (left + 80, base - 100), th.muted, 5, 20, clamp((progress - 0.76) * 5))
+            state_badge(p.labels[-1], right, base + 125, th.positive, k)
+        # Check/failure/recheck markers are stateful, not just decorative labels.
+        for i, frac in enumerate(checkpoints[2:]):
+            if progress >= frac:
+                colour = th.negative if i == 1 else (th.positive if i >= 3 else th.muted)
+                c.circle(left + 90 + i * 100, base + 145, 12, fill=colour, alpha=0.9)
+    else:
+        # The artifact itself moves: AI emits a task/result packet, the human
+        # opens and judges it, then a collaborative output is assembled.
+        ai_x, human_x, out_x = left, cx, right
+        c.circle(ai_x, base, 78, fill=mix(th.surface, th.accent, 0.2), outline=th.accent, width=5, alpha=k)
+        c.rect(ai_x - 32, base - 25, 64, 50, r=10, fill=th.accent, alpha=k)
+        c.circle(human_x, base, 82, fill=mix(th.surface, th.positive, 0.2), outline=th.positive, width=5, alpha=k)
+        c.circle(human_x, base - 22, 22, outline=th.positive, width=5, alpha=k)
+        c.line([(human_x - 36, base + 30), (human_x + 36, base + 30)], th.positive, 6, k)
+        done = clamp((progress - 0.68) * 3.1)
+        c.rect(out_x - 78, base - 68, 156, 136, r=20, fill=th.surface, outline=th.positive, width=5, alpha=done)
+        if progress < 0.48:
+            u = clamp(progress / 0.48)
+            artifact(ai_x + (human_x - ai_x) * u, base, th.accent, k)
+            state_badge(p.labels[0], ai_x, base + 135, th.accent, k)
+        elif progress < 0.72:
+            artifact(human_x, base, th.positive, k, 0.35)
+            c.circle(human_x, base, 115, outline=th.positive, width=5, alpha=0.7)
+            state_badge(p.labels[1], human_x, base + 135, th.positive, k)
+        else:
+            u = clamp((progress - 0.72) / 0.28)
+            artifact(human_x + (out_x - human_x) * u, base, th.positive, k, 1.0)
+            state_badge(p.labels[-1], out_x, base - 160, th.positive, done)
+        c.arrow((ai_x + 100, base - 100), (human_x - 105, base - 100), th.accent, 5, 20, clamp(progress * 2))
+        c.arrow((human_x + 105, base - 100), (out_x - 105, base - 100), th.positive, 5, 20, clamp((progress - 0.48) * 2))
+
+
+def contextual_demo(c: Canvas, t: float, p: ContextualDemo, ctx: Ctx):
+    """A scene-scale demonstration; intentionally schematic, not character animation."""
+    x, y, w, h, cx, cy = _area(ctx)
+    th = ctx.theme
+    q = clamp(t / max(ctx.dur * 0.9, 0.1))
+    ground = y + h * 0.68
+    left, right = x + 100, x + w - 100
+    c.line([(x, ground + 28), (x + w, ground + 28)], th.muted, 5, 0.45)
+    # Environment is a large visual anchor; labels are secondary.
+    c.circle(x + w * 0.82, y + h * 0.15, 70, fill=mix(th.background, th.accent, 0.12), alpha=0.7)
+    c.rect(x + w * 0.05, ground - 18, w * 0.9, 36, r=18, fill=mix(th.surface, th.muted, 0.25), alpha=0.8)
+    if p.action == "stop_detour_arrive":
+        barrier_x = cx + 20
+        c.polygon([(barrier_x - 85, ground), (barrier_x - 35, ground - 105),
+                   (barrier_x + 55, ground - 45), (barrier_x + 85, ground)], th.negative, 0.9)
+        c.line([(barrier_x - 62, ground - 54), (barrier_x + 40, ground - 10)], th.background, 7, 0.8)
+        if q < 0.38:
+            px, py = left + (barrier_x - 125 - left) * q / 0.38, ground
+        elif q < 0.58:
+            px, py = barrier_x - 125, ground
+        else:
+            u = clamp((q - 0.58) / 0.42)
+            px, py = barrier_x - 125 + (right - barrier_x + 40) * u, ground - 80 * math.sin(math.pi * u)
+        if p.subject_shape == "boat":
+            c.polygon([(px - 78, py - 58), (px + 78, py - 58), (px + 48, py - 18), (px - 48, py - 18)], th.accent, 0.98)
+            c.line([(px, py - 58), (px, py - 126)], th.accent, 6, 0.98)
+            c.polygon([(px + 4, py - 120), (px + 4, py - 68), (px + 54, py - 92)], th.positive, 0.95)
+        elif p.subject_shape == "market":
+            c.circle(px, py - 78, 72, fill=mix(th.surface, th.accent, 0.18), outline=th.accent, width=5, alpha=0.95)
+            c.line([(px - 38, py - 58), (px - 8, py - 92), (px + 18, py - 74), (px + 45, py - 112)], th.accent, 7, 0.95)
+        else:
+            icons.draw(c, "car" if p.subject_shape == "vehicle" else "box", px, py - 70, 150, th.accent, 1.0)
+        c.line([(barrier_x - 135, ground), (barrier_x - 80, ground - 145),
+                (barrier_x + 40, ground - 145), (right - 80, ground - 80)], th.positive, 7,
+                clamp((q - 0.55) * 3))
+    elif p.action == "handoff":
+        ax, bx, ox = left + 90, cx, right - 90
+        c.circle(ax, ground - 85, 78, fill=mix(th.surface, th.accent, 0.2), outline=th.accent, width=5, alpha=0.95)
+        c.circle(bx, ground - 85, 88, fill=mix(th.surface, th.positive, 0.2), outline=th.positive, width=5, alpha=0.95)
+        c.rect(ox - 90, ground - 155, 180, 140, r=24, fill=th.surface, outline=th.positive, width=5, alpha=0.95)
+        u = clamp(q / 0.75)
+        px = ax + (bx - ax) * u if q < 0.5 else bx + (ox - bx) * clamp((q - 0.5) / 0.5)
+        artifact = th.accent if q < 0.5 else th.positive
+        c.rect(px - 42, ground - 120, 84, 70, r=12, fill=th.surface, outline=artifact, width=5, alpha=1.0)
+        c.line([(ax + 100, ground - 170), (bx - 110, ground - 170)], th.accent, 5, clamp(q * 2))
+        c.line([(bx + 115, ground - 170), (ox - 115, ground - 170)], th.positive, 5, clamp((q - 0.4) * 2))
+    else:
+        px = left + (right - left) * q
+        c.circle(px, ground - 80, 72, fill=mix(th.surface, th.accent, 0.18), outline=th.accent, width=5, alpha=0.95)
+        c.line([(px - 30, ground - 80), (px + 30, ground - 80)], th.accent, 6, 0.9)
+    if p.setting:
+        _semantic_label(c, ctx, p.setting, cx, y + 80, th.muted, 0.9)
+    labels = [v for v in (p.subject, p.obstacle, p.destination) if v]
+    for i, label in enumerate(labels[:3]):
+        _semantic_label(c, ctx, label, left + (right - left) * i / max(1, len(labels) - 1), ground + 95,
+                        th.text if i == 0 else (th.negative if i == 1 else th.positive), 0.95)
+
+
 REGISTRY = {
     "hook": (hook, Hook), "keyword": (keyword, Keyword), "compare_cards": (compare_cards, CompareCards),
     "trend": (trend, Trend), "short_vs_long": (short_vs_long, ShortVsLong), "timeline": (timeline, Timeline),
@@ -753,6 +1034,8 @@ REGISTRY = {
     "question_stack": (question_stack, QuestionStack), "choice_consequence": (choice_consequence, ChoiceConsequence),
     "punchline": (punchline, Punchline), "balance": (balance, Balance), "cycle": (cycle, Cycle),
     "dialogue": (dialogue, Dialogue),
+    "semantic_flow": (semantic_flow, SemanticFlow),
+    "contextual_demo": (contextual_demo, ContextualDemo),
 }
 
 

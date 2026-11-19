@@ -89,7 +89,8 @@ def plan(zh_lines: dict[int, str], en_lines: dict[int, str], timings: dict[int, 
         for i in sorted(zh_lines))
     user = f"# Component catalog\n\n{catalog()}\n\n# Script (id, Chinese timing, zh, en)\n\n{sentences}"
     store = cachemod.Cache(config["paths"]["cache"], "llm/storyboard")
-    digest = cachemod.key(PROMPT_VERSION, SYSTEM, user, config["llm"]["model"])
+    digest = cachemod.key(PROMPT_VERSION, SYSTEM, user, config["llm"].get("provider", "claude_cli"),
+                          config["llm"].get("codex_model", config["llm"].get("model", "")))
     cached = store.get_json(digest)
     if cached is not None:
         board = Storyboard.model_validate(cached)

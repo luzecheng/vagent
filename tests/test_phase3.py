@@ -194,7 +194,7 @@ def test_a_rejected_answer_is_sent_back_for_correction(monkeypatch):
         return next(replies)
 
     monkeypatch.setattr(client, "_call_cli", fake_cli)
-    config = {"llm": {"retries": 3, "model": "m", "timeout_s": 1}}
+    config = {"llm": {"provider": "claude_cli", "retries": 3, "model": "m", "timeout_s": 1}}
     got = client.structured(Answer, "sys", "task", config,
                             validate=lambda a: ["word 'bad' is not allowed"] if "bad" in a.words else [])
     assert got.words == ["keep-me", "good"]
@@ -212,6 +212,50 @@ def test_an_answer_failing_the_schema_is_also_sent_back(monkeypatch):
 
     prompts, replies = [], iter([{"words": ["only-one"]}, {"words": ["only-one", "two"]}])
     monkeypatch.setattr(client, "_call_cli", lambda s, u, *a: prompts.append(u) or next(replies))
-    config = {"llm": {"retries": 3, "model": "m", "timeout_s": 1}}
+    config = {"llm": {"provider": "claude_cli", "retries": 3, "model": "m", "timeout_s": 1}}
     assert client.structured(Answer, "sys", "task", config).words == ["only-one", "two"]
     assert '"only-one"' in prompts[1]
+
+
+def test_codex_provider_uses_same_structured_validation(monkeypatch):
+    from pydantic import BaseModel
+    from vagent.llm import client
+
+    class Answer(BaseModel):
+        provider: str
+
+    calls = []
+    monkeypatch.setattr(client, "_call_codex", lambda *args: calls.append(args) or {"provider": "codex"})
+    got = client.structured(Answer, "sys", "task", {
+        "llm": {"provider": "codex_cli", "model": "ignored", "timeout_s": 1, "retries": 1}
+    })
+    assert got.provider == "codex"
+    assert calls and calls[0][1] == "task"
+
+
+def test_unknown_provider_is_rejected():
+    from pydantic import BaseModel
+    from vagent.llm import client
+
+    class Answer(BaseModel):
+        value: str
+
+    import pytest
+    with pytest.raises(client.LLMError, match="unsupported explicit LLM provider"):
+        client.structured(Answer, "sys", "task", {
+            "llm": {"provider": "silent_fallback", "model": "m", "timeout_s": 1, "retries": 1}
+        })
+
+
+def test_missing_provider_is_rejected_instead_of_defaulting_to_claude():
+    from pydantic import BaseModel
+    from vagent.llm import client
+
+    class Answer(BaseModel):
+        value: str
+
+    import pytest
+    with pytest.raises(client.LLMError, match="must be selected explicitly"):
+        client.structured(Answer, "sys", "task", {
+            "llm": {"model": "m", "timeout_s": 1, "retries": 1}
+        })

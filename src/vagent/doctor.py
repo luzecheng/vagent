@@ -7,7 +7,7 @@ import shutil
 import subprocess
 
 from .config import PROJECT
-from .llm.client import claude_binary
+from .llm.client import claude_binary, codex_binary
 
 FONTS = {
     "Inter": ["~/Library/Fonts/Inter-Regular.otf", "/Library/Fonts/Inter-Regular.otf"],
@@ -45,15 +45,22 @@ def check(config: dict) -> int:
     for font in FONTS:
         found = _font(font)
         item(bool(found), f"font {font}", found or "missing", "brew install --cask font-inter font-noto-sans-cjk-sc")
-    claude = claude_binary()
-    ok = Path(claude).exists()
-    detail = claude
+    provider = config["llm"].get("provider")
+    binary = codex_binary() if provider == "codex_cli" else claude_binary()
+    ok = bool(shutil.which(binary) or Path(binary).exists())
+    detail = binary
     if ok:
         try:
-            detail += "  " + subprocess.run([claude, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+            detail += "  " + subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
-            ok, detail = False, f"{claude} does not run"
-    item(ok, "Claude Code CLI (storyboard LLM)", detail, "install Claude Code and log in, or set VAGENT_CLAUDE_BIN")
+            ok, detail = False, f"{binary} does not run"
+    if provider not in {"claude_cli", "codex_cli"}:
+        ok, detail = False, f"unsupported or missing configured provider: {provider!r}"
+    label = {"claude_cli": "Claude Code CLI (storyboard LLM)",
+             "codex_cli": "Codex CLI (structured LLM)"}.get(provider, "Configured LLM provider")
+    fix = ("install Codex CLI and log in, or set VAGENT_CODEX_BIN" if provider == "codex_cli"
+           else "install Claude Code and log in, or set VAGENT_CLAUDE_BIN")
+    item(ok, label, detail, fix)
     cosy = PROJECT / "engines/cosyvoice/.venv/bin/python"
     used = any(spec.get("provider") == "cosyvoice" for spec in config["tts"].values() if isinstance(spec, dict))
     item(cosy.exists(), "CosyVoice engine" + (" (configured voice)" if used else " (optional)"),

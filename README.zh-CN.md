@@ -4,6 +4,8 @@
 
 给一段中文文稿，在本地生成中文（视频号）和英文（X）两个竖屏成片，外加字幕、封面、发布文案和自动检查报告。**只在本地输出文件，从不上传或发布。**
 
+> **默认且最终形态：机器人版 + SVG 图解**（中文竖屏、英文横屏）。经典版、一笔故事版、白板版是旧风格，只在明确要求时使用。
+
 ## 需要什么
 
 - macOS（安装脚本用 Homebrew；Apple 芯片或 Intel 均可）
@@ -92,6 +94,16 @@ vagent audition                             # 中文音色盲听样本
 vagent doctor                               # 检查依赖、字体、模型、inbox、/make-video 是否就绪
 ```
 
+### 额外的画面规划入口（样片）
+
+```bash
+vagent visual scripts/xxx.txt --out output/visual_x --seconds 25
+```
+
+同一入口输出 `visual_plan.json`（旁白编号、表达意图、组件、内容、动画触发点）和 20–30 秒 `sample.mp4`；
+`visual_plan_bound.json` 记录触发点绑定到实际配音时间后的结果。默认使用 `config/local.yaml` 的音色，
+快速视觉验证可加 `--tts kokoro`。
+
 结果在 `output/YYYY-MM-DD_<slug>/`：
 
 | 文件 | 内容 |
@@ -108,6 +120,18 @@ vagent doctor                               # 检查依赖、字体、模型、i
 | `build/` | 中间文件：配音、时间轴、混音、回听检查等 |
 
 需要你决定的事情（例如稿件超长）会写进 `questions.md`，任务暂停。**从不自动发布。**
+
+### 出片前自检（机器人版）
+
+机器人版在配音和渲染之前，先检查这一期的输入：
+
+```bash
+.venv/bin/vagent episode check output/YYYY-MM-DD_<name> --phase pre-tts
+```
+
+- 退出码 `0`：没有必须修的问题（可能有 🟡 提醒）；`1`：有 🔴 必须修；`2`：文件夹或 `storyboard.json` 读不了。
+- `--json` 给机器读；`--phase pre-render` 在配音后连时间轴和配音文件一起查。
+- 校验器只读，不写文件：检查 storyboard 字段、旁白是否逐字等于原稿、场景名、`beats.py` 的 9 个道具/镜头 id/姿态/道具坐标、时间轴，以及 SVG 图解字段（`diagram_zh` / `diagram_en`）。
 
 ### 画面与声音
 

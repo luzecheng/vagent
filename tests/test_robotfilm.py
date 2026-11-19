@@ -28,7 +28,7 @@ def _film(tmp_path, beats):
         t += d
     mod = types.SimpleNamespace(BEATS=beats, MACHINE=None,
                                 PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"])
-    return Film(tmp_path, {"duration": t, "shots": shots}, 1080, 1920, mod, "zh")
+    return Film(tmp_path, {"duration": t, "shots": shots}, 1080, 1920, mod, "zh", svg_diagrams=False)
 
 
 def test_the_robot_never_climbs_stairs_that_are_not_shown(tmp_path):
@@ -62,7 +62,7 @@ def _talky_film(tmp_path):
         t += d
     mod = types.SimpleNamespace(BEATS={2: dict(walk=1.5)}, MACHINE=None,
                                 PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"])
-    return Film(tmp_path, {"duration": t, "shots": shots}, 1080, 1920, mod, "zh")
+    return Film(tmp_path, {"duration": t, "shots": shots}, 1080, 1920, mod, "zh", svg_diagrams=False)
 
 
 def test_camera_moves_smoothly_and_never_shows_past_the_frame(tmp_path):
@@ -109,7 +109,7 @@ def _lit_film(tmp_path, glow):
     opts = {"glow": (1.0, 0.6, 0.25)} if glow else {}
     mod = types.SimpleNamespace(BEATS={1: dict(stations=[("a", 0.7, 150, opts)])}, MACHINE=None, SOLID_PROPS=True,
                                 PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"])
-    return Film(tmp_path, {"duration": 6.0, "shots": shots}, 1080, 1920, mod, "zh", "color")
+    return Film(tmp_path, {"duration": 6.0, "shots": shots}, 1080, 1920, mod, "zh", "color", svg_diagrams=False)
 
 
 def test_robot_and_props_cast_soft_shadows(tmp_path):
@@ -155,7 +155,7 @@ def _prop_film(tmp_path, opts=None, beat=None):
     b = {"stations": [("a", 0.7, 150, opts or {})], **(beat or {})}
     mod = types.SimpleNamespace(BEATS={1: b}, MACHINE=None, SOLID_PROPS=True,
                                 PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"])
-    return Film(tmp_path, {"duration": 6.0, "shots": shots}, 1080, 1920, mod, "zh", "color")
+    return Film(tmp_path, {"duration": 6.0, "shots": shots}, 1080, 1920, mod, "zh", "color", svg_diagrams=False)
 
 
 def test_swaying_props_move_in_the_wind(tmp_path):
@@ -212,6 +212,26 @@ def test_the_robot_stands_on_the_left_third_line():
     assert rs.ROBOT_X == 0.38
 
 
+def test_secondary_actor_is_rendered_with_independent_pose_and_position(tmp_path):
+    _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
+    _props_sheet(tmp_path / "base/robot2/frames/道具图_v1.png")
+    shots = [{"id": 1, "start": 0.0, "end": 6.0, "voice_end": 5.7, "subs": []}]
+    base = types.SimpleNamespace(BEATS={1: dict(actions=[{"pose": "point", "duration": 4}])}, MACHINE=None,
+                                 PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"])
+    pair = types.SimpleNamespace(BEATS={1: dict(
+        actions=[{"pose": "point", "duration": 4}],
+        actors={"girl": {"x": 0.68, "pose": "wave"}})}, MACHINE=None,
+                                  PROPS=base.PROPS, ACTORS={
+                                      "ben": {"x": 0.38, "scale": 1.0},
+                                      "girl": {"x": 0.68, "scale": 0.86, "flip": True,
+                                               "accent": (0.2, 0.6, 1.0)},
+                                  }, PRIMARY_ACTOR="ben")
+    film = Film(tmp_path, {"duration": 6.0, "shots": shots}, 1080, 1920, pair, "zh", "color", svg_diagrams=False)
+    assert set(film.actor_specs) == {"ben", "girl"}
+    assert np.abs(_frame(film, 3.0) - _frame(Film(tmp_path / "base", {"duration": 6.0, "shots": shots},
+                                                   1080, 1920, base, "zh", "color", svg_diagrams=False), 3.0)).sum() > 1000
+
+
 def test_shot_sizes_change_and_quotes_get_a_close_up(tmp_path):
     film = _talky_film(tmp_path)
     size = [film.camera(s["end"] - 1e-3)[0] for s in film.shots]
@@ -245,7 +265,7 @@ def _shot_film(tmp_path, beat, d=8.0, world="color"):
              {"id": 2, "start": 4.0, "end": 4.0 + d, "voice_end": 3.7 + d, "subs": []}]
     mod = types.SimpleNamespace(BEATS={2: beat}, MACHINE=None, SOLID_PROPS=True,
                                 PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"])
-    return Film(tmp_path, {"duration": 4.0 + d, "shots": shots}, 1080, 1920, mod, "zh", world)
+    return Film(tmp_path, {"duration": 4.0 + d, "shots": shots}, 1080, 1920, mod, "zh", world, svg_diagrams=False)
 
 
 def test_the_robot_walks_into_a_still_frame(tmp_path):
@@ -319,7 +339,7 @@ def test_the_camera_never_zooms_fast_enough_to_make_you_dizzy(tmp_path):
         t += d
     mod = types.SimpleNamespace(BEATS={4: dict(walk=1.2)}, MACHINE=None,
                                 PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"])
-    film = Film(tmp_path, {"duration": t, "shots": shots}, 1080, 1920, mod, "zh")
+    film = Film(tmp_path, {"duration": t, "shots": shots}, 1080, 1920, mod, "zh", svg_diagrams=False)
     zs = [film.zoom(f / FPS) for f in range(int(film.tl["duration"] * FPS))]
     fastest = max(abs(math.log(b / a)) for a, b in zip(zs, zs[1:])) * FPS
     assert fastest < math.log(1.25), f"at most 25 % per second, got {math.exp(fastest) - 1:.0%}"
@@ -372,7 +392,7 @@ def test_robot_films_show_only_subtitles_and_the_title_card(tmp_path):
     assert np.ndarray((1920, 1080, 4), np.uint8, surf.get_data())[..., 3].max() == 0, "no sky words"
     on = _talky_film(tmp_path / "on")
     on.ep.SKY_WORDS = True
-    assert Film(tmp_path / "on", on.tl, 1080, 1920, on.ep, "zh").sky_words, "an episode can still ask for them"
+    assert Film(tmp_path / "on", on.tl, 1080, 1920, on.ep, "zh", svg_diagrams=False).sky_words, "an episode can still ask for them"
 
 
 def _angle_film(tmp_path, angle):
@@ -381,7 +401,7 @@ def _angle_film(tmp_path, angle):
              {"id": 2, "start": 5.0, "end": 10.0, "voice_end": 9.7, "subs": []}]
     mod = types.SimpleNamespace(BEATS={2: dict(angle=angle)} if angle else {}, MACHINE=None, SOLID_PROPS=True,
                                 PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"])
-    return Film(tmp_path, {"duration": 10.0, "shots": shots}, 1080, 1920, mod, "zh", "color")
+    return Film(tmp_path, {"duration": 10.0, "shots": shots}, 1080, 1920, mod, "zh", "color", svg_diagrams=False)
 
 
 def test_angle_drawings_are_all_there():
@@ -422,3 +442,29 @@ def test_angle_changes_dissolve_instead_of_cutting(tmp_path):
     assert max(abs(b - a) for a, b in zip(ks, ks[1:])) < 0.1, "fades over many frames, no hard cut"
     tilts = [film.tilt(f / FPS) for f in range(int(film.tl["duration"] * FPS))]
     assert max(abs(b - a) for a, b in zip(tilts, tilts[1:])) < 0.01 * film.H, "the tilt eases in and out"
+
+
+def test_svg_diagrams_are_on_by_default(tmp_path):
+    _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
+    mod = types.SimpleNamespace(BEATS={}, MACHINE=None, PROPS=list("abcdefghi"))
+    shots = [{"id": 1, "start": 0.0, "end": 4.0, "voice_end": 3.7}]
+    film = Film(tmp_path, {"duration": 4.0, "shots": shots}, 1080, 1920, mod, "zh")
+    assert film.svg_diagrams is True
+
+
+def test_beat_flag_can_turn_svg_off_by_default(tmp_path):
+    _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
+    mod = types.SimpleNamespace(BEATS={}, MACHINE=None, PROPS=list("abcdefghi"), SVG_DIAGRAMS=False)
+    shots = [{"id": 1, "start": 0.0, "end": 4.0, "voice_end": 3.7}]
+    film = Film(tmp_path, {"duration": 4.0, "shots": shots}, 1080, 1920, mod, "zh")
+    assert film.svg_diagrams is False
+
+
+def test_explicit_svg_flag_beats_the_beat_flag(tmp_path):
+    _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
+    shots = [{"id": 1, "start": 0.0, "end": 4.0, "voice_end": 3.7}]
+    off = types.SimpleNamespace(BEATS={}, MACHINE=None, PROPS=list("abcdefghi"), SVG_DIAGRAMS=False)
+    on = types.SimpleNamespace(BEATS={}, MACHINE=None, PROPS=list("abcdefghi"), SVG_DIAGRAMS=True)
+    timeline = {"duration": 4.0, "shots": shots}
+    assert Film(tmp_path, timeline, 1080, 1920, off, "zh", svg_diagrams=True).svg_diagrams is True
+    assert Film(tmp_path, timeline, 1080, 1920, on, "zh", svg_diagrams=False).svg_diagrams is False

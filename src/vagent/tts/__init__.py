@@ -15,5 +15,5 @@ def get_provider(spec: dict, models_dir: str) -> Provider:
     if name == "cosyvoice":
         from .cosyvoice import CosyVoiceProvider
 
-        return CosyVoiceProvider(spec.get("model", "cosyvoice2"))
+        return CosyVoiceProvider(spec.get("model", "cosyvoice2"), log_path=spec.get("log_path"))
     raise ValueError(f"unknown TTS provider: {name}")

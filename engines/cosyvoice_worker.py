@@ -15,6 +15,8 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
+import traceback
 
 os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
@@ -31,6 +33,16 @@ _models = {}
 DEVICE = os.environ.get("VAGENT_COSYVOICE_DEVICE", "cpu")
 
 
+def _log(message: str) -> None:
+    print(f"[cosyvoice-worker] {message}", file=sys.stderr, flush=True)
+
+
+def _failure(phase: str, exc: Exception) -> dict:
+    _log(f"phase={phase} failed: {type(exc).__name__}: {exc}")
+    traceback.print_exc(file=sys.stderr)
+    return {"ok": False, "phase": phase, "error": f"{type(exc).__name__}: {exc}"}
+
+
 def _to_device(engine):
     """CosyVoice only chooses CUDA or CPU; move it onto Apple's GPU when available."""
     if DEVICE == "cpu":
@@ -45,6 +57,8 @@ def _to_device(engine):
 
 def model(kind: str):
     if kind not in _models:
+        started = time.monotonic()
+        _log(f"phase=initialization start kind={kind} device={DEVICE}")
         if kind == "sft":
             from cosyvoice.cli.cosyvoice import CosyVoice
 
@@ -55,26 +69,44 @@ def model(kind: str):
 
             _models[kind] = _to_device(CosyVoice2(str(ROOT / "pretrained_models/CosyVoice2-0.5B"), load_jit=False,
                                                   load_trt=False, fp16=False))
+        _log(f"phase=initialization complete kind={kind} elapsed_s={time.monotonic() - started:.1f}")
     return _models[kind]
 
 
 def synth(request: dict) -> dict:
     kind, _, name = request["voice"].partition(":")
-    engine = model("sft" if kind == "sft" else "cv2")   # cv2 and cv2x share one loaded model
+    model_kind = "sft" if kind == "sft" else "cv2"
+    try:
+        engine = model(model_kind)   # cv2 and cv2x share one loaded model
+    except Exception as exc:
+        return _failure("initialization", exc)
     speed = float(request.get("speed", 1.0))
-    if kind == "sft":
-        chunks = engine.inference_sft(request["text"], name, stream=False, speed=speed)
-    else:
-        prompt_dir = Path(__file__).resolve().parent / "prompts"
-        prompt_wav = str(prompt_dir / f"{name}.wav")
-        if kind == "cv2x":
-            chunks = engine.inference_cross_lingual(request["text"], prompt_wav, stream=False, speed=speed)
+    try:
+        if kind == "sft":
+            _log(f"phase=synthesis start voice={request['voice']}")
+            chunks = engine.inference_sft(request["text"], name, stream=False, speed=speed)
         else:
-            prompt_text = (prompt_dir / f"{name}.txt").read_text(encoding="utf-8").strip()
-            chunks = engine.inference_zero_shot(request["text"], prompt_text, prompt_wav, stream=False, speed=speed)
-    audio = torch.cat([chunk["tts_speech"] for chunk in chunks], dim=1)
-    torchaudio.save(request["out"], audio, engine.sample_rate)
-    return {"ok": True, "sample_rate": engine.sample_rate, "seconds": audio.shape[1] / engine.sample_rate}
+            prompt_dir = Path(__file__).resolve().parent / "prompts"
+            prompt_wav = prompt_dir / f"{name}.wav"
+            if not prompt_wav.exists():
+                raise FileNotFoundError(f"voice prompt not found: {prompt_wav}")
+            if kind == "cv2x":
+                _log(f"phase=synthesis start voice={request['voice']} prompt={prompt_wav}")
+                chunks = engine.inference_cross_lingual(request["text"], str(prompt_wav), stream=False, speed=speed)
+            else:
+                prompt_text_path = prompt_dir / f"{name}.txt"
+                if not prompt_text_path.exists():
+                    raise FileNotFoundError(f"voice prompt text not found: {prompt_text_path}")
+                prompt_text = prompt_text_path.read_text(encoding="utf-8").strip()
+                _log(f"phase=synthesis start voice={request['voice']} prompt={prompt_wav}")
+                chunks = engine.inference_zero_shot(request["text"], prompt_text, str(prompt_wav), stream=False, speed=speed)
+        audio = torch.cat([chunk["tts_speech"] for chunk in chunks], dim=1)
+        torchaudio.save(request["out"], audio, engine.sample_rate)
+        seconds = audio.shape[1] / engine.sample_rate
+        _log(f"phase=synthesis complete voice={request['voice']} seconds={seconds:.2f}")
+        return {"ok": True, "sample_rate": engine.sample_rate, "seconds": seconds, "phase": "synthesis"}
+    except Exception as exc:
+        return _failure("synthesis", exc)
 
 
 def main() -> None:

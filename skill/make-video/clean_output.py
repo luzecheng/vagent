@@ -1,4 +1,4 @@
-"""Tidy finished episode folders: keep one Chinese video, one English video and publish_notes.md at the top of
+"""Tidy finished episode folders: keep the language script texts, one Chinese video, one English video and publish_notes.md at the top of
 each folder; move what the pipeline itself generated (storyboard, voice, frames, covers, logs, check images, extra
 versions) to the Trash.  Any file it does not recognise as generated (a photo the user dropped in, say) is left
 where it is and listed, never thrown away.
@@ -13,6 +13,7 @@ from pathlib import Path
 
 ZH = ["robot2/robot2_portrait.mp4", "robot2_portrait.mp4", "story_portrait.mp4", "zh_shipinhao.mp4", "story_landscape.mp4"]
 EN = ["robot2/robot2_en_landscape.mp4", "robot2_en_landscape.mp4", "story_en_landscape.mp4", "en_x_9x16.mp4", "story_en_portrait.mp4"]
+SCRIPTS = ["script_zh.txt", "script_en.txt"]
 
 
 # what vagent writes into an episode folder (paths relative to it); anything else belongs to the user
@@ -33,12 +34,14 @@ def generated(rel: str) -> bool:
 
 
 def is_episode(d: Path) -> bool:
-    return any((d / c).exists() for c in ZH + EN + ["publish_notes.md"])
+    return any((d / c).exists() for c in ZH + EN + SCRIPTS + ["publish_notes.md"])
 
 
 def clean(d: Path, go: bool) -> None:
     keep = [next((d / c for c in cands if (d / c).exists()), None) for cands in (ZH, EN)]
-    keep = [k for k in keep if k] + ([d / "publish_notes.md"] if (d / "publish_notes.md").exists() else [])
+    keep = [k for k in keep if k]
+    keep += [d / c for c in SCRIPTS if (d / c).exists()]
+    keep += ([d / "publish_notes.md"] if (d / "publish_notes.md").exists() else [])
     names = {k.name for k in keep}
     print(f"{d.name}: 保留 {[k.relative_to(d).as_posix() for k in keep]}")
     if not go:

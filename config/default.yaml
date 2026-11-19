@@ -25,8 +25,10 @@ tts:
 subtitles:
   zh: {max_chars_per_line: 13, max_lines: 2}
   en: {max_chars_per_line: 32, max_lines: 2}
+script:
+  allow_zh_adaptation: false  # source Chinese is rendered by default; adaptations stay reviewable beside it
 llm:
-  provider: claude_cli       # uses the logged-in Claude Code CLI; no API key needed
+  provider: codex_cli        # explicit local CLI provider; uses the user's logged-in Codex CLI
   model: sonnet
   timeout_s: 180
   retries: 3

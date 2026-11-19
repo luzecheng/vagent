@@ -54,7 +54,8 @@ def trim_suggestions(timeline: dict, target_s: float, config: dict, log=None) ->
         return out
 
     store = cachemod.Cache(config["paths"]["cache"], "llm/trim")
-    digest = cachemod.key(TRIM_SYSTEM, user, config["llm"]["model"])
+    digest = cachemod.key(TRIM_SYSTEM, user, config["llm"].get("provider", "claude_cli"),
+                          config["llm"].get("codex_model", config["llm"].get("model", "")))
     cached = store.get_json(digest)
     trim = Trim.model_validate(cached) if cached is not None else structured(Trim, TRIM_SYSTEM, user, config, log, check)
     store.put_json(digest, trim.model_dump())

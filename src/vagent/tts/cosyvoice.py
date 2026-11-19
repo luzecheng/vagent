@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import atexit
 import json
+import os
 from pathlib import Path
+import selectors
 import subprocess
 import tempfile
+import time
+from datetime import datetime
 
 import numpy as np
 import soundfile as sf
@@ -26,9 +30,13 @@ PYTHON = PROJECT / "engines/cosyvoice/.venv/bin/python"
 class CosyVoiceProvider:
     name = "cosyvoice"
 
-    def __init__(self, model: str = "cosyvoice2"):
+    def __init__(self, model: str = "cosyvoice2", timeout_s: float | None = None, log_path: str | Path | None = None):
         self.model = model
         self._proc: subprocess.Popen | None = None
+        self.timeout_s = float(timeout_s if timeout_s is not None else os.environ.get("VAGENT_COSYVOICE_TIMEOUT_S", "45"))
+        configured_log = log_path or os.environ.get("VAGENT_COSYVOICE_LOG")
+        self.log_path = Path(configured_log) if configured_log else PROJECT / "output/cosyvoice_worker.stderr.log"
+        self._stderr_handle = None
 
     def cache_identity(self) -> dict:
         return {"provider": self.name, "model": self.model, "rev": 1}
@@ -38,18 +46,40 @@ class CosyVoiceProvider:
 
     def _worker(self) -> subprocess.Popen:
         if self._proc is None or self._proc.poll() is not None:
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._stderr_handle = self.log_path.open("a", encoding="utf-8", buffering=1)
+            self._stderr_handle.write(f"\n[{datetime.now().isoformat(timespec='seconds')}] start model={self.model}\n")
             self._proc = subprocess.Popen([str(PYTHON), str(WORKER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                          stderr=subprocess.DEVNULL, text=True, bufsize=1)
+                                          stderr=self._stderr_handle, text=True, bufsize=1)
             atexit.register(self.close)
         return self._proc
 
     def close(self) -> None:
         if self._proc and self._proc.poll() is None:
-            self._proc.stdin.close()
+            if self._proc.stdin and not self._proc.stdin.closed:
+                self._proc.stdin.close()
             try:
-                self._proc.wait(timeout=30)
+                # A failed model import must not turn a bounded synthesis into another
+                # unbounded wait while the worker drains its own startup path.
+                self._proc.wait(timeout=min(2.0, max(0.1, self.timeout_s)))
             except subprocess.TimeoutExpired:
                 self._proc.kill()
+                self._proc.wait(timeout=2)
+        if self._stderr_handle:
+            self._stderr_handle.close()
+            self._stderr_handle = None
+
+    def _log_tail(self, lines: int = 20) -> str:
+        try:
+            return "\n".join(self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
+        except OSError:
+            return "(worker stderr log unavailable)"
+
+    def _phase_from_log(self) -> str:
+        text = self._log_tail(80)
+        phases = [line.split("phase=", 1)[1].split()[0]
+                  for line in text.splitlines() if "phase=" in line and "start" in line]
+        return phases[-1] if phases else "unknown"
 
     def synth(self, text: str, lang: str, voice: str, speed: float) -> Speech:
         with tempfile.TemporaryDirectory(prefix="vagent-cv-") as tmp:
@@ -58,9 +88,35 @@ class CosyVoiceProvider:
             proc.stdin.write(json.dumps({"text": text, "voice": voice, "speed": speed, "out": str(out)},
                                         ensure_ascii=False) + "\n")
             proc.stdin.flush()
-            reply = json.loads(proc.stdout.readline() or '{"ok": false, "error": "worker exited"}')
+            started = time.monotonic()
+            selector = selectors.DefaultSelector()
+            try:
+                selector.register(proc.stdout, selectors.EVENT_READ)
+                ready = selector.select(timeout=self.timeout_s)
+            finally:
+                selector.close()
+            if not ready:
+                self.close()
+                phase = self._phase_from_log()
+                raise TimeoutError(
+                    f"CosyVoice timed out during {phase} after {self.timeout_s:.1f}s "
+                    f"model={self.model!r}, voice={voice!r}; worker output was silent; "
+                    f"stderr_log={self.log_path}\n{self._log_tail()}"
+                )
+            raw = proc.stdout.readline()
+            try:
+                reply = json.loads(raw or '{"ok": false, "error": "worker exited"}')
+            except json.JSONDecodeError as exc:
+                self.close()
+                raise RuntimeError(
+                    f"CosyVoice returned invalid worker JSON after {time.monotonic() - started:.1f}s; "
+                    f"stderr_log={self.log_path}\n{self._log_tail()}"
+                ) from exc
             if not reply.get("ok"):
-                raise RuntimeError(f"CosyVoice failed: {reply.get('error')}")
+                phase = reply.get("phase", "unknown")
+                raise RuntimeError(
+                    f"CosyVoice {phase} failed: {reply.get('error')}; stderr_log={self.log_path}\n{self._log_tail()}"
+                )
             audio, rate = sf.read(out, dtype="float32")
         if audio.ndim > 1:
             audio = audio.mean(axis=1)
