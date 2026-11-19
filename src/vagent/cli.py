@@ -100,6 +100,9 @@ def main(argv=None) -> int:
     vis.add_argument("--plan-only", action="store_true", help="only write visual_plan.json")
     vis.add_argument("--tts", choices=["config", "kokoro"], default="config",
                      help="sample voice; kokoro is for quick visual checks")
+    director = sub.add_parser("visual-director", help="write a renderer-backed visual director plan without rendering MP4")
+    director.add_argument("folder")
+    director.add_argument("--lang", choices=["zh", "en", "all"], default="all")
     wat = sub.add_parser("watch", help="make videos for every script dropped into the inbox folder")
     wat.add_argument("--once", action="store_true", help="process what is in the inbox now, then exit")
     wat.add_argument("--interval", type=float, default=5.0, help="seconds between scans")
@@ -136,6 +139,18 @@ def main(argv=None) -> int:
                Path(config["paths"]["output"]) / f"{date.today().isoformat()}_visual_{Path(args.script).stem}")
         return run_visual(Path(args.script), out, config, seconds=args.seconds,
                           plan_only=args.plan_only, tts=args.tts)
+
+    if args.command == "visual-director":
+        from robotfilm.robot_story import load_beats
+        from vagent.visual.director import build_and_write
+
+        folder = Path(args.folder).resolve()
+        beats = load_beats(folder)
+        langs = ("zh", "en") if args.lang == "all" else (args.lang,)
+        for lang in langs:
+            path = build_and_write(folder, beats, lang)
+            print(path)
+        return 0
 
     if args.command == "doctor":
         from .doctor import check

@@ -44,6 +44,7 @@ from .walker import STAND, Walker, blend, cutout, load_side_parts, walk_pose
 from .world import HORIZON, WIDE, StoryWorld, World, soft_ellipse
 from .svg_diagrams import auto_plan, draw as draw_svg_diagram
 from .diagram_planner import renderer_plans
+from vagent.visual.director import build_and_write
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = Path(__file__).parent / "assets"      # the robot as Codex drew it (see tests/robot-figure, robot-puppet)
@@ -262,6 +263,19 @@ class Film(WordsFilm):
         # Reusable episode-level composition policy.  It is intentionally small:
         # keep important props inside a safe edge margin before camera scaling.
         self.composition_rules = dict(getattr(beats, "COMPOSITION_RULES", {}) or {})
+        self.director_shots = {}
+        director_path = folder / "robot2" / "review" / f"visual_director_plan_{lang}.json"
+        if director_path.is_file():
+            try:
+                data = json.loads(director_path.read_text(encoding="utf-8"))
+                self.director_shots = {int(row["shot_id"]): row for row in data.get("plan", {}).get("shots", [])}
+            except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+                self.director_shots = {}
+        if self.director_shots:
+            if self.portrait:
+                self.composition_rules.setdefault("safe_margin", 0.06)
+            else:
+                self.composition_rules.setdefault("safe_margin", 0.04)
         artifact = None
         self.diagram_plans = {}
         if self.svg_diagrams:
@@ -497,7 +511,10 @@ class Film(WordsFilm):
         names, turn = [], 0
         for i, s in enumerate(self.shots):
             b, dur = self.beat(i), s["end"] - s["start"]
-            if b.get("cam") in CAM_SIZES:
+            director = self.director_shots.get(int(s.get("id", i + 1)), {})
+            if director.get("recommended_camera") and not b.get("camera_lock", False):
+                name = director["recommended_camera"]
+            elif b.get("cam") in CAM_SIZES:
                 name = b["cam"]
             elif b.get("angle") == "over_shoulder":   # looks past the robot at the place: must show it whole
                 name = "full"
@@ -1332,7 +1349,9 @@ def main(argv=None):
     source_text = source_path.read_text(encoding="utf-8") if source_path.is_file() else ""
     common_artifacts = [folder / "storyboard.json", folder / "robot2/beats.py",
                         folder / "robot2/frames/道具图_v1.png", folder / "robot2/review/diagram_plan_zh.json",
-                        folder / "robot2/review/diagram_plan_en.json"]
+                        folder / "robot2/review/diagram_plan_en.json",
+                        folder / "robot2/review/visual_director_plan_zh.json",
+                        folder / "robot2/review/visual_director_plan_en.json"]
     update_manifest(folder, phase="render-start", source_text=source_text, origin=str(folder),
                     renderer={"pipeline": "robot_story", "lang": args.lang, "world": args.world,
                               "svg_diagrams": args.svg_diagrams, "fps": FPS},
@@ -1344,6 +1363,9 @@ def main(argv=None):
         tag = "" if lang == "zh" else f"_{lang}"
         name, W, H = FORMATS[lang]
         tl = normalize_timeline(merged_timeline(folder, lang))
+        director_plan_path = build_and_write(folder, beats, lang)
+        if director_plan_path:
+            print("wrote", director_plan_path, flush=True)
         film = Film(folder, tl, W, H, beats, lang, args.world, args.svg_diagrams)
         sheet(film, folder / f"robot2/review/sheet{tag}_{name}.png", at=args.at)
         print("wrote sheet", lang, flush=True)
