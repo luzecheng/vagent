@@ -1,6 +1,6 @@
 ---
 name: make-video
-description: Turn a supplied script into an animated Robot video. Route Chinese scripts to Chinese portrait plus English landscape outputs, and English scripts to English landscape only; preserve the Chinese and English script texts, videos, and publish overview/topics together locally. Also supports the 「一笔」 and classic styles when requested. Use when the user invokes $make-video or asks to make / render / produce a video from a script (文稿做成视频、出片、做视频号视频).
+description: Turn a supplied script into an animated Robot video. Route scripts to phone-native portrait Robot outputs, preserving the Chinese and English script texts, videos, and publish overview/topics together locally. Also supports the 「一笔」 and classic styles when requested. Use when the user invokes $make-video or asks to make / render / produce a video from a script (文稿做成视频、出片、做视频号视频).
 ---
 
 # /make-video
@@ -13,7 +13,7 @@ Classic are legacy: frozen, only used when the user explicitly asks for them. Wh
 
 | Style | When | Output |
 |---|---|---|
-| **Robot** (default, final) | always, unless the user asks otherwise | the white-line robot walks one continuous road through the user's favourite night in colour (navy sky, soft lit clouds, green hills; `robotfilm`, the default world since 2026-11-11), stops at Codex-drawn full-colour props, acts each shot out, and draws the SVG diagram layer by default; Chinese portrait `robot2/robot2_portrait.mp4`, English landscape `robot2/robot2_en_landscape.mp4`, covers. See **2R** |
+| **Robot** (default, final) | always, unless the user asks otherwise | the white-line robot walks one continuous road through the user's favourite night in colour (navy sky, soft lit clouds, green hills; `robotfilm`, the default world since 2026-11-11), stops at Codex-drawn full-colour props, acts each sentence-paced shot out with a steady camera, and draws the SVG diagram layer by default; Chinese and English use phone-native portrait 9:16, with bilingual subtitles on Chinese videos. See **2R** |
 | **Story** (legacy, frozen) | only when the user explicitly asks for 线条人 / 一笔 / 原来的故事版 | line-art story animation; see the short note in **2S**. Do not offer it. |
 | **Classic** (legacy, frozen) | only when the user explicitly asks for 原来的风格 / 信息图 / 经典版 | `zh_shipinhao.mp4`, `en_x_9x16.mp4`, covers, report; see **2C**. Do not offer it. |
 
@@ -40,10 +40,10 @@ own: tell the user the three steps from the README (`git clone https://github.co
 
 ### Default language routing and deliverables
 
-- Detect the source language from the supplied script. If it is Chinese, produce both the Chinese portrait Robot video (1080×1920) and the English landscape Robot video (1920×1080), with the Chinese source, English script, and both videos in the same episode folder. The English version must be a faithful, natural adaptation unless the user supplies an English version.
-- For a Chinese source, the final episode folder must keep these publishable deliverables together: `script_zh.txt`, `script_en.txt`, the Chinese portrait video, the English landscape video, and `publish_notes.md`. `publish_notes.md` must contain a concise publishing overview and a topic/hashtag list for each language. The script text files are the source/adaptation used for the corresponding videos, not a later summary.
-- If it is English, produce only the English landscape Robot video (1920×1080), and keep the English source and video in the same episode folder. Do not create a Chinese version unless the user asks for one.
-- For an English source, keep `script_en.txt`, the English landscape video, and `publish_notes.md` with the English publishing overview and topics.
+- Detect the source language from the supplied script. If it is Chinese, produce both the Chinese portrait Robot video (1080×1920) and the English portrait Robot video (1080×1920), with both language tracks shown as subtitles on both videos. Generate a faithful, natural English adaptation when the user does not supply one. Keep the Chinese source, English script, and both videos in the same episode folder.
+- For a Chinese source, the final episode folder must keep exactly these publishable deliverables together: `script_zh.txt`, `script_en.txt`, the Chinese portrait bilingual video, the English portrait bilingual video, and `publish_notes.md`. `publish_notes.md` must contain, for each language, the key quote(s), theme, concise publishing overview, and topic/hashtag list. The script text files are the source/adaptation used for the corresponding videos, not a later summary.
+- If it is English, produce only the English portrait Robot video (1080×1920), and keep the English source and video in the same episode folder. Do not create a Chinese version unless the user asks for one.
+- For an English source, keep `script_en.txt`, the English portrait video, and `publish_notes.md` with the English publishing overview and topics.
 - These are defaults; an explicit request for one language, another format, or another style overrides them.
 - For multiple `Chapter` sections, keep the chapter files together in one parent folder. Create one video per chapter when the user asks for episodes; if the user asks for one complete long video, concatenate the chapter videos in order and verify that subtitles remain visible after concatenation.
 
@@ -67,6 +67,11 @@ when an English script is available. The renderer records `alignment*.json` with
    `<vagent>/.venv/bin/vagent episode check <folder> --phase pre-tts` and fix every 🔴 before spending time on
    TTS. After it passes, run `<vagent>/.venv/bin/python -m story.render <folder> --stills` in the background:
    it synthesizes the voice and writes the language timelines, `build/voice*.wav`, and QA reports (the slow part).
+   When the local Antigravity CLI (`agy`) is available, run the default read-only semantic review before TTS:
+   `.venv/bin/vagent review <folder> --lang zh --out robot2/review/antigravity_review_zh.json`.
+   For Chinese episodes, review both `zh` and `en` plans when both are present. Apply only confirmed `patches` before continuing;
+   the review command never edits production files or renders video. Stop before rendering when a high-severity semantic or
+   visual finding is returned; report medium/low findings and continue only when they do not contradict the storyboard.
 2. **Props.** Meanwhile have Codex draw one props sheet of nine objects for this episode (3 rows × 3, separate
    islands on black, full natural colour, no text) — copy `robotfilm/examples/彩色道具图提示词.txt` and change only
    the object list. Call `codex exec --skip-git-repo-check -s read-only - < prompt` (no reference image needed), copy the new image from
@@ -87,8 +92,8 @@ when an English script is available. The renderer records `alignment*.json` with
    - beat `hold=(prop, height, from_s)` puts a prop in the robot's hand (pair it with `taken` and a pose that
      bends down first, e.g. `lambda lt, d: BEND if lt < 0.8 else LIFT`); put the prop right in front of the
      robot (station x about 0.44);
-   - the camera chooses shot sizes by itself (full when arriving, quotes close, talk shots take turns
-     medium / full / close; the robot stands on the 38 % line); override with `cam="full"|"medium"|"close"`;
+   - the default camera is a steady full shot; sentence-level cuts do not trigger frequent zooms or angle changes. Set `STEADY_CAMERA = False` only when a specific episode needs deliberate camera movement;
+   - keep the SVG diagram in a narrow upper-right portrait band, with no automatic left/right flipping; show at most two relevant labels and let it fade outside keyword windows;
    - entering and leaving the frame: `enter=True` with a long `walk` (3.5–4 s, only on shots whose narration is
      long enough) makes the camera wait at the mark while the robot walks in from the left; `leave=<s>` makes
      it walk off to the right for the last s of the shot (pair a leave with an enter on the next shot: a cut);
@@ -112,7 +117,7 @@ when an English script is available. The renderer records `alignment*.json` with
      `shrug`, `read`, `bow`, `hold`, `wave` and `work`; old pose dictionaries and callables remain supported.
      `shotlist` warns when a shot is longer than 14 seconds without a timed action sequence, so split it or add
      micro-actions before rendering.
-   - set `SUBTITLE_PANEL = True` for new colour-night episodes. This adds a soft
+   - `SUBTITLE_PANEL = True` is the default for new colour-night episodes. This adds a soft
      translucent subtitle panel while preserving keyword highlighting; old episodes without the flag keep their
      original subtitle pixels for reproducibility.
    - when the story has more than one person, declare `ACTORS = {name: {offset, scale, flip, accent}}` and add
@@ -172,16 +177,16 @@ other = read the last `run.log.jsonl` entry and explain.
 
 ## 3. Tidy the folder (all styles)
 
-The user keeps the language-routed script texts, videos, and `publish_notes.md` in each episode folder (Chinese source: `script_zh.txt` + `script_en.txt` + Chinese/English videos; English source: `script_en.txt` + English video); `publish_notes.md` contains the publishing overview and topics; no
-covers, storyboard, voice, frames, logs or extra versions. The rest is still needed for quick fixes (a misread
-sentence is re-voiced and re-rendered in minutes), so tidy only once the user is done with the episode:
+The final episode folder keeps only the language-routed script texts, the phone-native portrait videos, and
+`publish_notes.md` (Chinese source: `script_zh.txt` + `script_en.txt` + Chinese/English videos; English source:
+`script_en.txt` + English video). `publish_notes.md` contains key quote(s), theme, overview, and topics/hashtags.
+After a successful `$make-video` render and QA, run the cleanup automatically; all other files go to the system Trash.
 
-- when the user says it is fine / final (没问题、定稿、可以了), tidy that episode's folder;
+- if a rerender is needed, restore the episode from Trash or rerun the script; do not leave production artifacts in the final folder;
 - at the start of a new /make-video, tidy every earlier episode folder that still holds extra files.
 
 ```bash
-python3 "<this skill's base directory>/clean_output.py" <vagent>/output            # show what stays
-python3 "<this skill's base directory>/clean_output.py" <vagent>/output --go       # videos to the top, generated files to the Trash; files it does not recognise stay and are listed
+python3 "<this skill's base directory>/clean_output.py" <vagent>/output --go       # keep only publishable deliverables; move all other files to Trash
 ```
 
 Report paths accordingly: after tidying, the videos sit at `<folder>/robot2_portrait.mp4` etc., not in `robot2/`.
