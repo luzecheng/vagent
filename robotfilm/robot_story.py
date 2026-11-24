@@ -1320,6 +1320,8 @@ def main(argv=None):
     ap.add_argument("--no-svg-diagrams", dest="svg_diagrams", action="store_false", default=None,
                     help="debug only: turn the SVG diagram layer off")
     args = ap.parse_args(argv)
+    ap.add_argument("--director-strategy-dispatch", action=argparse.BooleanOptionalAction, default=True,
+                    help="dispatch the local Visual Director strategy to renderers (default: enabled)")
     folder = args.folder.resolve()
     from vagent.episode.check import CheckFatal, check_folder, format_text
     from vagent.episode.beats_ast import parse as parse_beats
