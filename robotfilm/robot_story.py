@@ -263,7 +263,9 @@ class Film(WordsFilm):
         self.ep = beats
         self.beats = beats.BEATS
         self.secondary_timeline = None
-        if lang in {"zh", "en"} and getattr(beats, "BILINGUAL_SUBTITLES", True):
+        # Single-language clean native subtitles by default (no secondary English track on Chinese videos).
+        # Bilingual companion subtitles can still be explicitly opted into via BILINGUAL_SUBTITLES=True on beats.
+        if getattr(beats, "BILINGUAL_SUBTITLES", False):
             secondary_path = folder / ("timeline_en.json" if lang == "zh" else "timeline.json")
             if secondary_path.exists():
                 self.secondary_timeline = json.loads(secondary_path.read_text(encoding="utf-8"))

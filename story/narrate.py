@@ -132,6 +132,7 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
 
     spec = config["tts"][lang]
     speed = float(spec.get("speed", 1.0))
+    instruct = str(spec.get("instruct", "") or "")
     provider = None if draft else get_provider(spec, config["paths"]["models"])
     cache = cachemod.Cache(config["paths"]["cache"], f"tts/{lang}")
     spoken_sentences = []                   # (script text, audio) per sentence, for the listening check
@@ -148,7 +149,8 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
         if draft:
             speech = _draft_speech(text, lang)
         else:
-            speech = _synth_cached(provider, spoken_text(text, lang), lang, spec["voice"], speed, cache)
+            speech = _synth_cached(provider, spoken_text(text, lang), lang, spec["voice"], speed, cache,
+                                    instruct=instruct)
             spoken_sentences.append((text, speech.audio))
         alignment.append({"sentence": n + 1, "exact": speech.exact, "engine": speech.engine,
                           "notes": list(speech.notes)})

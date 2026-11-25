@@ -321,7 +321,7 @@ def shot_at(shots, t):
     return i
 
 
-SUB_SIZE = {"landscape": 60, "portrait": 68}   # subtitle size in px at 1080: large enough to read on a phone
+SUB_SIZE = {"landscape": 52, "portrait": 52}   # subtitle size in px at 1080: refined mobile proportion (was 68)
 # where words go in portrait (视频号), as shares of the frame, shared with the robot film (robotfilm/compose.py):
 # centred a little left of the middle, clear of the buttons on the right; the subtitles high enough to stay
 # clear of the caption bar at the bottom, the gold quote low enough to clear the top bar

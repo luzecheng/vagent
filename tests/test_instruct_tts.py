@@ -72,3 +72,37 @@ def test_synth_cached_uses_instruct_in_cache_key():
         s3 = narration._synth_cached(provider, "你好", "zh", "v1", 1.0, cache, instruct="愤怒")
         assert len(provider.calls) == 2
         assert provider.calls[1]["instruct"] == "愤怒"
+
+
+def test_subtitle_font_size_and_phrasing_config():
+    from story.render import SUB_SIZE
+    from vagent import config as configmod
+
+    # Subtitle size is refined down to 52px for phone portrait (down from 68px)
+    assert SUB_SIZE["portrait"] == 52
+    assert SUB_SIZE["landscape"] == 52
+
+    # Config allows 16 chars per line for Chinese, avoiding premature fragmentation
+    cfg = configmod.load()
+    assert cfg["subtitles"]["zh"]["max_chars_per_line"] == 16
+
+
+def test_film_disables_bilingual_secondary_subtitles_by_default(tmp_path):
+    import json
+    from types import SimpleNamespace
+    from tests.test_robotfilm import _props_sheet
+    from robotfilm.robot_story import Film
+
+    # Create dummy timelines for zh and en in the same folder
+    tl_zh = {"shots": [{"id": 1, "start": 0.0, "end": 2.0, "quote": "", "subs": []}], "duration": 2.0}
+    tl_en = {"shots": [{"id": 1, "start": 0.0, "end": 2.0, "quote": "", "subs": []}], "duration": 2.0}
+    (tmp_path / "timeline.json").write_text(json.dumps(tl_zh), encoding="utf-8")
+    (tmp_path / "timeline_en.json").write_text(json.dumps(tl_en), encoding="utf-8")
+    _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
+
+    # When BILINGUAL_SUBTITLES is not set on beats (default), secondary_timeline MUST be None
+    beats = SimpleNamespace(BEATS={}, MACHINE=None, PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"],
+                            SVG_PROPS=(), PROP_ROLES={}, PROP_INFO={}, COMPOSITION_RULES={})
+    film = Film(tmp_path, tl_zh, 1080, 1920, beats, "zh")
+    assert film.secondary_timeline is None
+

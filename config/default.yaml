@@ -23,7 +23,7 @@ tts:
   # measured speaking rates, used to estimate duration before synthesis
   rate: {zh_chars_per_s: 4.5, en_words_per_s: 2.6}
 subtitles:
-  zh: {max_chars_per_line: 13, max_lines: 2}
+  zh: {max_chars_per_line: 16, max_lines: 2}
   en: {max_chars_per_line: 32, max_lines: 2}
 script:
   allow_zh_adaptation: false  # source Chinese is rendered by default; adaptations stay reviewable beside it
