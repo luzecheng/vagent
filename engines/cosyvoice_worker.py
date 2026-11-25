@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import time
 import traceback
@@ -81,10 +82,29 @@ def synth(request: dict) -> dict:
     except Exception as exc:
         return _failure("initialization", exc)
     speed = float(request.get("speed", 1.0))
+    instruct = request.get("instruct", "")
+    text = request.get("text", "")
+
+    # Parse inline [instruct: ...] or [emotion: ...] tag if present
+    m = re.match(r"^\s*\[(?:instruct|emotion):\s*([^\]]+)\]\s*(.*)$", text, re.DOTALL)
+    if m:
+        instruct = instruct or m.group(1).strip()
+        text = m.group(2).strip()
+
+    if not text.strip():
+        _log("phase=synthesis empty text, emitting silence")
+        silent_audio = torch.zeros((1, int(0.1 * engine.sample_rate)), dtype=torch.float32)
+        torchaudio.save(request["out"], silent_audio, engine.sample_rate)
+        return {"ok": True, "sample_rate": engine.sample_rate, "seconds": 0.1, "phase": "synthesis"}
+
     try:
         if kind == "sft":
-            _log(f"phase=synthesis start voice={request['voice']}")
-            chunks = engine.inference_sft(request["text"], name, stream=False, speed=speed)
+            if instruct:
+                _log(f"phase=synthesis start voice={request['voice']} mode=instruct instruct={instruct}")
+                chunks = engine.inference_instruct(text, name, instruct, stream=False, speed=speed)
+            else:
+                _log(f"phase=synthesis start voice={request['voice']}")
+                chunks = engine.inference_sft(text, name, stream=False, speed=speed)
         else:
             prompt_dir = Path(__file__).resolve().parent / "prompts"
             prompt_wav = prompt_dir / f"{name}.wav"
@@ -92,15 +112,27 @@ def synth(request: dict) -> dict:
                 raise FileNotFoundError(f"voice prompt not found: {prompt_wav}")
             if kind == "cv2x":
                 _log(f"phase=synthesis start voice={request['voice']} prompt={prompt_wav}")
-                chunks = engine.inference_cross_lingual(request["text"], str(prompt_wav), stream=False, speed=speed)
+                chunks = engine.inference_cross_lingual(text, str(prompt_wav), stream=False, speed=speed)
+            elif instruct:
+                if "<|endofprompt|>" not in instruct:
+                    if not instruct.startswith("You are a helpful assistant"):
+                        instruct = f"You are a helpful assistant. {instruct}"
+                    instruct = f"{instruct.strip()}<|endofprompt|>"
+                _log(f"phase=synthesis start voice={request['voice']} prompt={prompt_wav} mode=instruct2 instruct={instruct}")
+                chunks = engine.inference_instruct2(text, instruct, str(prompt_wav), stream=False, speed=speed)
             else:
                 prompt_text_path = prompt_dir / f"{name}.txt"
                 if not prompt_text_path.exists():
                     raise FileNotFoundError(f"voice prompt text not found: {prompt_text_path}")
                 prompt_text = prompt_text_path.read_text(encoding="utf-8").strip()
                 _log(f"phase=synthesis start voice={request['voice']} prompt={prompt_wav}")
-                chunks = engine.inference_zero_shot(request["text"], prompt_text, str(prompt_wav), stream=False, speed=speed)
-        audio = torch.cat([chunk["tts_speech"] for chunk in chunks], dim=1)
+                chunks = engine.inference_zero_shot(text, prompt_text, str(prompt_wav), stream=False, speed=speed)
+        chunks = list(chunks)
+        if not chunks:
+            _log("phase=synthesis no chunks returned, emitting silence")
+            audio = torch.zeros((1, int(0.1 * engine.sample_rate)), dtype=torch.float32)
+        else:
+            audio = torch.cat([chunk["tts_speech"] for chunk in chunks], dim=1)
         torchaudio.save(request["out"], audio, engine.sample_rate)
         seconds = audio.shape[1] / engine.sample_rate
         _log(f"phase=synthesis complete voice={request['voice']} seconds={seconds:.2f}")

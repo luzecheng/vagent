@@ -46,6 +46,7 @@ class Sentence:
     paragraph: int            # 0-based paragraph index
     ends_paragraph: bool = False
     kind: str = "statement"   # statement | question | lead (ends with a colon)
+    instruct: str = ""        # optional speech/emotion instruction (e.g. "用兴奋激动的语气说")
 
     @property
     def pause_kind(self) -> str:
@@ -91,6 +92,7 @@ def split(raw: str) -> Script:
         # One sentence per line is common in scripts; treat each line as its own paragraph-less unit.
         paragraphs = [text]
     sid = 0
+    p_instruct = ""
     for p_index, paragraph in enumerate(paragraphs):
         units: list[str] = []
         lines = [line.strip() for line in paragraph.split("\n") if line.strip()]
@@ -103,11 +105,28 @@ def split(raw: str) -> Script:
         for line in joined:
             parts = re.findall(rf"[^{END}]+[{END}]+|[^{END}]+$", line)
             units.extend(part.strip() for part in parts if part.strip())
-        for u_index, unit in enumerate(units):
+
+        # Extract instruct tags
+        final_units: list[tuple[str, str]] = []
+        current_inst = p_instruct
+        for u in units:
+            m = re.match(r"^\s*\[(?:instruct|emotion):\s*([^\]]+)\]\s*(.*)$", u, re.DOTALL)
+            if m:
+                inst = m.group(1).strip()
+                rem = m.group(2).strip()
+                if not rem:
+                    current_inst = inst
+                    continue
+                final_units.append((rem, inst))
+            else:
+                final_units.append((u, current_inst))
+
+        for u_index, (unit, inst) in enumerate(final_units):
             sid += 1
             kind = "question" if unit.endswith(("？", "?")) else "lead" if unit.endswith(("：", ":")) else "statement"
             script.sentences.append(Sentence(sid, unit, p_index, kind=kind,
-                                             ends_paragraph=(not single_lines and u_index == len(units) - 1)))
+                                             ends_paragraph=(not single_lines and u_index == len(final_units) - 1),
+                                             instruct=inst))
     return script
 
 
@@ -165,6 +184,7 @@ def spoken_text(text: str, lang: str) -> str:
     by letter, years and the digits after a decimal point read one by one, other whole numbers and percentages
     as Chinese numerals (the voice misread digits on its own: "30 天" as "三xi天"). Numbers are read before the
     respellings, so a rule like "8年: 八年" cannot break "2018年". Subtitles keep the author's text."""
+    text = re.sub(r"^\s*\[(?:instruct|emotion):\s*[^\]]+\]\s*", "", text).strip()
     for mark, repl in QUOTES.items():
         text = text.replace(mark, repl)
     text = THOUSANDS_COMMA.sub("", text)   # "25,000" -> "25000": the English voice paused at the comma

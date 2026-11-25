@@ -33,7 +33,7 @@ class CosyVoiceProvider:
     def __init__(self, model: str = "cosyvoice2", timeout_s: float | None = None, log_path: str | Path | None = None):
         self.model = model
         self._proc: subprocess.Popen | None = None
-        self.timeout_s = float(timeout_s if timeout_s is not None else os.environ.get("VAGENT_COSYVOICE_TIMEOUT_S", "45"))
+        self.timeout_s = float(timeout_s if timeout_s is not None else os.environ.get("VAGENT_COSYVOICE_TIMEOUT_S", "120"))
         configured_log = log_path or os.environ.get("VAGENT_COSYVOICE_LOG")
         self.log_path = Path(configured_log) if configured_log else PROJECT / "output/cosyvoice_worker.stderr.log"
         self._stderr_handle = None
@@ -81,12 +81,14 @@ class CosyVoiceProvider:
                   for line in text.splitlines() if "phase=" in line and "start" in line]
         return phases[-1] if phases else "unknown"
 
-    def synth(self, text: str, lang: str, voice: str, speed: float) -> Speech:
+    def synth(self, text: str, lang: str, voice: str, speed: float, instruct: str | None = None) -> Speech:
         with tempfile.TemporaryDirectory(prefix="vagent-cv-") as tmp:
             out = Path(tmp) / "clip.wav"
             proc = self._worker()
-            proc.stdin.write(json.dumps({"text": text, "voice": voice, "speed": speed, "out": str(out)},
-                                        ensure_ascii=False) + "\n")
+            payload = {"text": text, "voice": voice, "speed": speed, "out": str(out)}
+            if instruct:
+                payload["instruct"] = instruct
+            proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
             proc.stdin.flush()
             started = time.monotonic()
             selector = selectors.DefaultSelector()

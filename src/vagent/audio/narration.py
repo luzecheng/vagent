@@ -34,8 +34,12 @@ class Narration:
         return len(self.audio) / SR
 
 
-def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cache: cachemod.Cache) -> Speech:
-    digest = cachemod.key(provider.cache_identity(), lang, voice, round(speed, 3), text)
+def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cache: cachemod.Cache,
+                  instruct: str = "") -> Speech:
+    cache_args = [provider.cache_identity(), lang, voice, round(speed, 3), text]
+    if instruct:
+        cache_args.append(instruct)
+    digest = cachemod.key(*cache_args)
     meta = cache.get_json(digest)
     wav = cache.path(digest, ".wav")
     if meta and wav.exists():
@@ -48,7 +52,10 @@ def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cach
         _align(speech, text, lang)
         _store(cache, digest, speech)
         return speech
-    speech = provider.synth(text, lang, voice, speed)
+    try:
+        speech = provider.synth(text, lang, voice, speed, instruct=instruct)
+    except TypeError:
+        speech = provider.synth(text, lang, voice, speed)
     if not speech.exact:
         _align(speech, text, lang)
     sf.write(wav, speech.audio, SR)
@@ -89,8 +96,11 @@ def _assemble(script: Script, lang: str, spec: dict, config: dict, speed: float,
     pieces = [np.zeros(int(lead * SR), np.float32)]
     cursor = lead
     sentences = []
+    default_instruct = spec.get("instruct", "")
     for sentence in script.sentences:
-        speech = _synth_cached(provider, spoken_text(sentence.text, lang), lang, spec["voice"], speed, cache)
+        instruct = getattr(sentence, "instruct", "") or default_instruct
+        speech = _synth_cached(provider, spoken_text(sentence.text, lang), lang, spec["voice"], speed, cache,
+                               instruct=instruct)
         units = [{"text": u.text, "start": round(cursor + u.start, 3), "end": round(cursor + u.end, 3)}
                  for u in speech.units]
         sentences.append({

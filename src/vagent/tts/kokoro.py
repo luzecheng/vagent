@@ -94,7 +94,7 @@ class KokoroProvider:
     def voices(self) -> list[str]:
         return sorted(self.engine.get_voices())
 
-    def synth(self, text: str, lang: str, voice: str, speed: float) -> Speech:
+    def synth(self, text: str, lang: str, voice: str, speed: float, instruct: str | None = None) -> Speech:
         if lang == "zh":
             return self._synth_zh(text, voice, speed)
         audio, sr, timings = self.engine.create_timed(text, voice=voice, speed=speed, lang="en-us")
