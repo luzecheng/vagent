@@ -118,8 +118,9 @@ when an English script is available. The renderer records `alignment*.json` with
      `breathe` [呼吸仰望], `reach` [探寻], `cross_arms` [抱胸]); old pose dictionaries and callables remain supported.
      `shotlist` warns when a shot is longer than 14 seconds without a timed action sequence, so split it or add
      micro-actions before rendering.
-   - `WORLD = "dusk"` (warm twilight/sunset glow) or `"color"` (navy night) with `WORLD_DECORATION = "default"`
-     ensures full scenic layers (mountains, pine hills, moon crescent, soft clouds) are rendered without being stripped.
+   - The default world is `"color"` (the user's favourite night in colour: navy sky, soft lit clouds, green hills);
+     `WORLD = "dusk"` is an optional warm twilight atmosphere when explicitly requested. Always keep `WORLD_DECORATION = "default"`
+     to ensure full scenic layers (mountains, pine hills, moon crescent, soft clouds) are rendered without being stripped.
    - Manim semantic overlay animations (`MANIM_AUTO = True`, default in code) automatically generate transparent
      dynamic animations (terminal test runs, metric bursts, zero-copy flow) with container containment bounds strictly enforced.
    - The rendering pipeline automatically scales to all CPU cores (adaptive multiprocessing) and uses zero-copy
