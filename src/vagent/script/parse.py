@@ -78,11 +78,48 @@ def clean(raw: str) -> str:
     return text.strip()
 
 
-def split(raw: str) -> Script:
+def split_clauses(text: str, max_chars: int = 24, min_chars: int = 7) -> list[str]:
+    """Split a long Chinese sentence into clause units at commas/semicolons/colons.
+
+    In short-form video pacing, single shots/sentences exceeding 20-25 characters cause
+    visual dragging (> 6-10s per shot) and cluttered subtitles. Splitting long sentences
+    at natural punctuation marks creates punchy 2.5s-4s shots and clean 1-line subtitles.
+    """
+    if len(text) <= max_chars or not HAN.search(text):
+        return [text]
+    parts = re.split(r"([，,；;：:])", text)
+    clauses = []
+    for i in range(0, len(parts), 2):
+        chunk = parts[i]
+        punc = parts[i + 1] if i + 1 < len(parts) else ""
+        if chunk + punc:
+            clauses.append(chunk + punc)
+    if len(clauses) <= 1:
+        return [text]
+    merged = []
+    curr = ""
+    for c in clauses:
+        if not curr:
+            curr = c
+        elif len(curr) < min_chars or len(curr) + len(c) <= max_chars:
+            curr += c
+        else:
+            merged.append(curr)
+            curr = c
+    if curr:
+        if merged and len(curr) < min_chars:
+            merged[-1] += curr
+        else:
+            merged.append(curr)
+    return merged
+
+
+def split(raw: str, split_long_clauses: bool = True, max_clause_chars: int = 24) -> Script:
     """One sentence per terminal punctuation mark; blank lines are paragraph breaks.
 
     A line break ends a sentence too, unless the line ends in a comma or a dash: then the sentence continues on the
     next line and is voiced in one take (voicing the clause alone gives it a final, cut-off cadence).
+    Long Chinese sentences exceeding max_clause_chars are split at natural comma boundaries.
     """
     text = clean(raw)
     script = Script(raw=raw)
@@ -106,7 +143,7 @@ def split(raw: str) -> Script:
             parts = re.findall(rf"[^{END}]+[{END}]+|[^{END}]+$", line)
             units.extend(part.strip() for part in parts if part.strip())
 
-        # Extract instruct tags
+        # Extract instruct tags and split long clauses
         final_units: list[tuple[str, str]] = []
         current_inst = p_instruct
         for u in units:
@@ -117,9 +154,17 @@ def split(raw: str) -> Script:
                 if not rem:
                     current_inst = inst
                     continue
-                final_units.append((rem, inst))
+                text_to_process = rem
+                clause_inst = inst
             else:
-                final_units.append((u, current_inst))
+                text_to_process = u
+                clause_inst = current_inst
+
+            if split_long_clauses and len(text_to_process) > max_clause_chars and HAN.search(text_to_process):
+                for piece in split_clauses(text_to_process, max_chars=max_clause_chars):
+                    final_units.append((piece, clause_inst))
+            else:
+                final_units.append((text_to_process, clause_inst))
 
         for u_index, (unit, inst) in enumerate(final_units):
             sid += 1

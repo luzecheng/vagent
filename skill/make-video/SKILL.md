@@ -62,8 +62,9 @@ when an English script is available. The renderer records `alignment*.json` with
 
 1. **Storyboard and voice.** Write `output/YYYY-MM-DD_<short-name>/storyboard.json`: narration word for word,
    `narration_en`, `highlight` / `highlight_en`, 1–3 `quote` / `quote_en`, cover fields, every shot
-   `"scene": "walk"`, and an explicit `diagram_zh` / `diagram_en` for the SVG layer. Follow the language routing
-   above: Chinese source means render `zh` and `en`; English source means render `en` only. Then run
+   `"scene": "walk"`, and an explicit `diagram_zh` / `diagram_en` for the SVG layer.
+   **Shot rhythm and sentence length**: Each shot's narration must be short and punchy (ideally 10–20 Chinese characters, lasting 2.5s–4.0s). Never assign a long multi-clause sentence (>25 characters, >5s) to one single shot; split at natural commas into separate shots so visual props, poses, and Manim diagrams cut crisply. Long shots make viewers wait on static frames ("每个画面要在那里等讲完才能换") and cause visual dragging.
+   Follow the language routing above: Chinese source means render `zh` and `en`; English source means render `en` only. Then run
    `<vagent>/.venv/bin/vagent episode check <folder> --phase pre-tts` and fix every 🔴 before spending time on
    TTS. After it passes, run `<vagent>/.venv/bin/python -m story.render <folder> --stills` in the background:
    it synthesizes the voice and writes the language timelines, `build/voice*.wav`, and QA reports (the slow part).

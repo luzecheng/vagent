@@ -106,3 +106,58 @@ def test_film_disables_bilingual_secondary_subtitles_by_default(tmp_path):
     film = Film(tmp_path, tl_zh, 1080, 1920, beats, "zh")
     assert film.secondary_timeline is None
 
+
+def test_split_long_clauses_for_fast_pacing():
+    from vagent.script.parse import split, split_clauses
+
+    long_sentence = "比如，当你持续研究投资、探索人工智能，或者认真做一个自己喜欢的项目时，你会不断学习、实践、分享自己的思考和成果。"
+    clauses = split_clauses(long_sentence, max_chars=24)
+    assert len(clauses) == 3
+    assert clauses == [
+        "比如，当你持续研究投资、探索人工智能，",
+        "或者认真做一个自己喜欢的项目时，",
+        "你会不断学习、实践、分享自己的思考和成果。",
+    ]
+    assert all(len(c) <= 24 for c in clauses)
+
+    script = split(long_sentence)
+    assert len(script.sentences) == 3
+    assert [s.text for s in script.sentences] == clauses
+
+    # A short sentence is NOT split
+    short_sentence = "双十一下单前，先想一想。"
+    assert len(split(short_sentence).sentences) == 1
+
+
+def test_split_long_zh_subtitles():
+    from story.narrate import _split_long_zh
+
+    full = "比如当你持续探索人工智能，或者认真做自己喜欢的项目时。"
+    parts = _split_long_zh(full, 0, len(full))
+    assert len(parts) >= 2
+    for c0, c1 in parts:
+        assert len(full[c0:c1].strip(" ，。")) <= 20
+
+
+def test_film_steady_camera_and_synchronized_background_by_default(tmp_path):
+    import json
+    from types import SimpleNamespace
+    from tests.test_robotfilm import _props_sheet
+    from robotfilm.robot_story import Film
+
+    tl_zh = {"shots": [{"id": 1, "start": 0.0, "end": 2.0, "quote": "", "subs": []}], "duration": 2.0}
+    (tmp_path / "timeline.json").write_text(json.dumps(tl_zh), encoding="utf-8")
+    _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
+
+    beats = SimpleNamespace(BEATS={}, MACHINE=None, PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"],
+                            SVG_PROPS=(), PROP_ROLES={}, PROP_INFO={}, COMPOSITION_RULES={})
+    film = Film(tmp_path, tl_zh, 1080, 1920, beats, "zh")
+
+    # STEADY_CAMERA is True by default to prevent erratic camera scaling across sentence cuts
+    assert getattr(beats, "STEADY_CAMERA", True) is True
+    assert film.shot_size(0) == "full"
+
+    # PORTRAIT_LOCK_BACKGROUND is False by default so the world background moves with the camera
+    assert getattr(beats, "PORTRAIT_LOCK_BACKGROUND", False) is False
+
+

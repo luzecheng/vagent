@@ -584,7 +584,7 @@ class Film(WordsFilm):
         The shot before a walk and very short shots don't go close (the camera would have to rush).  A beat can
         choose with cam="full" | "medium" | "close"."""
         n = len(self.shots)
-        steady_camera = bool(getattr(self.ep, "STEADY_CAMERA", False))
+        steady_camera = bool(getattr(self.ep, "STEADY_CAMERA", True))
         walks = [self.beat(i).get("walk", 0.0) > 0 for i in range(n)]
         names, turn = [], 0
         for i, s in enumerate(self.shots):
@@ -1106,10 +1106,9 @@ class Film(WordsFilm):
         mode = self.background_modes.get(s.get("id"), "default")
         dispatch = self.director_dispatch.get(int(s.get("id", i + 1)))
         artifact_focus = bool(dispatch and not dispatch["visibility"]["robot"])
-        # Portrait close-ups belong to the foreground subject. Keep the sky and
-        # ridgelines on a locked camera so a push-in enlarges the Robot/props
-        # without making the whole world breathe in and out.
-        world_cam = WIDE if self.portrait and getattr(self.ep, "PORTRAIT_LOCK_BACKGROUND", True) else cam
+        # Keep world background camera synchronized with the foreground subject
+        # so hills, sky, props and robot footing remain locked to the horizon.
+        world_cam = WIDE if self.portrait and getattr(self.ep, "PORTRAIT_LOCK_BACKGROUND", False) else cam
         self.world.draw(cr, travel, t, world_cam, mode="default" if artifact_focus else mode)
         cr.save()                                 # the camera moves the props, the robot and what it does ...
         z, ax, ay = cam

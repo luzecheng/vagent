@@ -236,6 +236,8 @@ def _subtitles(full, a, b, char_time, last_end, lang="zh"):
             merged.append(c)
     if lang == "en":                        # long English clauses are shown in parts, split between words
         merged = [piece for c in merged for piece in _split_long(full, *c)]
+    elif lang == "zh":
+        merged = [piece for c in merged for piece in _split_long_zh(full, *c)]
     subs = []
     for j, (c0, c1) in enumerate(merged):
         text = full[c0:c1].strip().rstrip(STRIP)
@@ -253,6 +255,20 @@ def _subtitles(full, a, b, char_time, last_end, lang="zh"):
 
 
 MAX_EN = 44   # characters per English subtitle before it is split (two short rows on the portrait frame)
+MAX_ZH = 18   # characters per Chinese subtitle before splitting at natural pauses
+
+
+def _split_long_zh(full: str, c0: int, c1: int) -> list[tuple[int, int]]:
+    """Split [c0, c1) at comma, pause or mid-point if longer than MAX_ZH characters."""
+    chunk = full[c0:c1].strip(STRIP + " ")
+    if len(chunk) <= MAX_ZH:
+        return [(c0, c1)]
+    mid = (c0 + c1) // 2
+    puncs = [k for k in range(c0 + 4, c1 - 4) if full[k] in "，,；;、 "]
+    if puncs:
+        k = min(puncs, key=lambda k: abs(k - mid))
+        return _split_long_zh(full, c0, k + 1) + _split_long_zh(full, k + 1, c1)
+    return [(c0, c1)]
 
 
 def _split_long(full: str, c0: int, c1: int) -> list[tuple[int, int]]:
