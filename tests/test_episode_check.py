@@ -556,7 +556,9 @@ def test_robot_story_checks_pre_render_strictly_then_proceeds(tmp_path, monkeypa
     monkeypatch.setattr(rs, "sheet", lambda film, out, at: None)
 
     class FakeFilm:
-        def __init__(self, folder, timeline, W, H, beats, lang, world, svg_diagrams):
+        renderer_trace = []
+
+        def __init__(self, folder, timeline, W, H, beats, lang, world, svg_diagrams, *args, **kwargs):
             seen["lang"] = lang
             seen["svg_diagrams"] = svg_diagrams
 

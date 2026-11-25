@@ -444,15 +444,15 @@ def test_angle_changes_dissolve_instead_of_cutting(tmp_path):
     assert max(abs(b - a) for a, b in zip(tilts, tilts[1:])) < 0.01 * film.H, "the tilt eases in and out"
 
 
-def test_svg_diagrams_are_on_by_default(tmp_path):
+def test_svg_diagrams_are_retired_by_default(tmp_path):
     _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
     mod = types.SimpleNamespace(BEATS={}, MACHINE=None, PROPS=list("abcdefghi"))
     shots = [{"id": 1, "start": 0.0, "end": 4.0, "voice_end": 3.7}]
     film = Film(tmp_path, {"duration": 4.0, "shots": shots}, 1080, 1920, mod, "zh")
-    assert film.svg_diagrams is True
+    assert film.svg_diagrams is False
 
 
-def test_beat_flag_can_turn_svg_off_by_default(tmp_path):
+def test_legacy_svg_beat_flag_is_ignored(tmp_path):
     _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
     mod = types.SimpleNamespace(BEATS={}, MACHINE=None, PROPS=list("abcdefghi"), SVG_DIAGRAMS=False)
     shots = [{"id": 1, "start": 0.0, "end": 4.0, "voice_end": 3.7}]
@@ -460,11 +460,11 @@ def test_beat_flag_can_turn_svg_off_by_default(tmp_path):
     assert film.svg_diagrams is False
 
 
-def test_explicit_svg_flag_beats_the_beat_flag(tmp_path):
+def test_explicit_svg_flag_cannot_reenable_retired_renderer(tmp_path):
     _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
     shots = [{"id": 1, "start": 0.0, "end": 4.0, "voice_end": 3.7}]
     off = types.SimpleNamespace(BEATS={}, MACHINE=None, PROPS=list("abcdefghi"), SVG_DIAGRAMS=False)
     on = types.SimpleNamespace(BEATS={}, MACHINE=None, PROPS=list("abcdefghi"), SVG_DIAGRAMS=True)
     timeline = {"duration": 4.0, "shots": shots}
-    assert Film(tmp_path, timeline, 1080, 1920, off, "zh", svg_diagrams=True).svg_diagrams is True
+    assert Film(tmp_path, timeline, 1080, 1920, off, "zh", svg_diagrams=True).svg_diagrams is False
     assert Film(tmp_path, timeline, 1080, 1920, on, "zh", svg_diagrams=False).svg_diagrams is False

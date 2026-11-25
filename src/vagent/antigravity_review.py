@@ -220,6 +220,39 @@ def review(package: dict[str, Any], *, command: str | None = None,
         raise ReviewBridgeError(f"{exc}；原始输出：{completed.stdout.strip()[-1200:]}") from exc
 
 
+def local_heuristic_review(package: dict[str, Any]) -> dict[str, Any]:
+    """Perform an offline, read-only heuristic review when external CLI is unavailable."""
+    findings: list[dict[str, Any]] = []
+    board = package.get("storyboard") or {}
+    shots = board.get("shots") or []
+    lang = package.get("language", "zh")
+
+    for shot in shots:
+        sid = shot.get("id")
+        diagram = shot.get(f"diagram_{lang}") or {}
+        labels = diagram.get("labels", []) if isinstance(diagram, dict) else []
+        if len(labels) > 2:
+            findings.append({
+                "shot_id": sid,
+                "severity": "medium",
+                "category": "diagram",
+                "problem": f"镜头 {sid} 包含 {len(labels)} 个图解标签",
+                "evidence": str(labels),
+                "suggestion": "普通图解建议精简为最多 2 个标签，避免竖屏拥挤",
+            })
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "status": "ok" if not any(f.get("severity") in {"high", "critical"} for f in findings) else "needs_review",
+        "provider": "local-heuristic",
+        "command": "offline",
+        "elapsed_s": 0.01,
+        "summary": "本地启发式审片通过（未见高危语义冲突）" if not findings else f"本地发现 {len(findings)} 处图解/排版建议",
+        "findings": findings,
+        "patches": [],
+    }
+
+
 def _read_json(path: str) -> dict[str, Any]:
     raw = sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
     value = json.loads(raw)

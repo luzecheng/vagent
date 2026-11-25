@@ -84,6 +84,15 @@ PALETTES = {
                   far_line=(0.70, 0.74, 0.90), near_line=(0.55, 0.82, 0.66), pine_line=(0.58, 0.86, 0.62),
                   lamp_pool=0.22, fireflies=26, ground_top=(0.07, 0.08, 0.10), ground_low=(0.015, 0.018, 0.03), sheen=(1.0, 0.82, 0.55),
                   grid=(0.80, 0.82, 0.90)),
+    # dusk: warm twilight and sunset glow, violet-indigo sky down to coral amber, golden sheen on ground.
+    "dusk": dict(sky_top=(0.10, 0.08, 0.22), sky_mid=(0.32, 0.18, 0.28), sky_low=(0.46, 0.28, 0.26),
+                 stars=[(1.0, 0.95, 0.85), (1.0, 0.88, 0.75)], star_share=0.15,
+                 moon=(1.0, 0.94, 0.86), moon_glow=(0.95, 0.82, 0.70),
+                 clouds=dict(light=(0.92, 0.82, 0.78), shade=(0.42, 0.30, 0.38), cover=0.45, edge=0.16, seed=7),
+                 far=(0.24, 0.16, 0.26), near=(0.14, 0.12, 0.16), pine=(0.18, 0.16, 0.18),
+                 far_line=(0.82, 0.68, 0.65), near_line=(0.72, 0.60, 0.58), pine_line=(0.75, 0.62, 0.60),
+                 lamp_pool=0.30, fireflies=35, ground_top=(0.10, 0.08, 0.10), ground_low=(0.025, 0.02, 0.03),
+                 sheen=(1.0, 0.78, 0.45), grid=(0.85, 0.75, 0.75)),
 }
 
 

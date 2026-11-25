@@ -59,3 +59,20 @@ def test_episode_package_collects_existing_review_artifacts(tmp_path):
     assert package["storyboard"]["shots"][0]["id"] == 1
     assert package["diagram_plan"] == {"shots": []}
     assert package["language"] == "zh"
+
+
+def test_local_heuristic_review_checks_labels():
+    from vagent.antigravity_review import local_heuristic_review
+    pkg = {
+        "storyboard": {
+            "shots": [
+                {"id": 1, "diagram_zh": {"labels": ["A", "B"]}},
+                {"id": 2, "diagram_zh": {"labels": ["A", "B", "C"]}},
+            ]
+        },
+        "language": "zh",
+    }
+    result = local_heuristic_review(pkg)
+    assert result["provider"] == "local-heuristic"
+    assert len(result["findings"]) == 1
+    assert result["findings"][0]["shot_id"] == 2

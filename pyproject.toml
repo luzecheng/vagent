@@ -18,6 +18,7 @@ test = ["pytest"]
 
 [project.scripts]
 vagent = "vagent.cli:main"
+antigravity-review = "vagent.antigravity_review:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

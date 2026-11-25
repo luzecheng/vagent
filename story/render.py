@@ -1,7 +1,7 @@
 """Render a storyboard into story-style videos: 1920×1080 landscape and 1080×1920 portrait.
 
     .venv/bin/python -m story.render <episode folder or storyboard.json> [--portrait | --only landscape|portrait]
-Default formats: Chinese portrait, English landscape (DEFAULT_FORMATS); --portrait gives both for each.
+Default format: landscape for both languages (DEFAULT_FORMATS); --portrait gives both formats.
                                      [--preview] [--stills]
 
 Steps: narration (vagent TTS, your configured voice) -> shot timeline from the real audio -> audio mix (background music only if config audio.music)
@@ -38,8 +38,10 @@ from . import scenes
 from .stage import GOLD, WHITE, Camera, Stage, circle, lerp, ramp, text, text_runs, text_width
 
 FORMATS = {"landscape": (1920, 1080), "portrait": (1080, 1920)}
-# What each language gets without --portrait / --only: Chinese is for 视频号, watched on phones (portrait);
-# English is for X (landscape).
+# What each language gets without --portrait / --only: the current video standard
+# uses one landscape presentation for both languages. Legacy callers can still
+# request portrait explicitly.
+# Legacy callers can still request portrait explicitly with --portrait/--only.
 DEFAULT_FORMATS = {"zh": ["portrait"], "en": ["landscape"]}
 
 
@@ -511,7 +513,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="story.render", description=__doc__.splitlines()[0])
     ap.add_argument("episode", type=Path)
     ap.add_argument("--portrait", action="store_true",
-                    help="both formats for every language (default: Chinese portrait 1080x1920, English landscape)")
+                    help="both formats for every language (landscape 1920x1080 and portrait 1080x1920)")
     ap.add_argument("--only", choices=list(FORMATS), help="render just this format")
     ap.add_argument("--lang", choices=["zh", "en", "all"], default="all",
                     help="all (default): Chinese, plus English when every shot has narration_en")
@@ -530,8 +532,14 @@ def main(argv=None):
     langs = [lang for lang in langs if lang == "zh" or narration.has_lang(sb, lang)]
     if args.lang == "en" and not langs:
         raise SystemExit("no English version: every shot needs narration_en")
-    for lang in langs:
-        render_language(folder, sb, lang, args)
+    parallel_langs = len(langs) > 1 and not args.draft and os.environ.get("VAGENT_PARALLEL_TTS", "1").lower() not in {"0", "false", "no"}
+    if parallel_langs:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(langs)) as executor:
+            list(executor.map(lambda l: render_language(folder, sb, l, args), langs))
+    else:
+        for lang in langs:
+            render_language(folder, sb, lang, args)
     return 0
 
 

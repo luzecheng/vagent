@@ -38,6 +38,8 @@ class DirectorShot(BaseModel):
     recommended_camera: Literal["full", "medium", "close"]
     composition: dict[str, Any]
     repetition_risk: Literal["low", "medium", "high"]
+    state_model: dict[str, Any] = Field(default_factory=dict)
+    narration_anchors: list[str] = Field(default_factory=list)
     actual_motion: Literal["planned", "unknown"] = "unknown"
 
 
@@ -93,12 +95,71 @@ def _choose(shot: dict[str, Any], beat: dict[str, Any]) -> tuple[str, str, dict[
     return strategy, rationale, s
 
 
+def _state_model(shot: dict[str, Any], signals: dict[str, Any], strategy: str) -> tuple[dict[str, Any], list[str]]:
+    """Extract a conservative entity/state model from narration evidence.
+
+    This is a reusable semantic rule, not a topic-specific scene template.  It
+    records what the narration supports and explicitly records forbidden
+    inferences when a conditional statement could otherwise look conclusive.
+    """
+    if strategy != "object_state":
+        return {}, []
+    text = " ".join((str(shot.get("narration", "")), signals.get("visual", "")))
+    anchors: list[str] = []
+    if re.search(r"价格|资产价格|恐慌|下跌|利率|经济周期|突发事件|price|panic|fall", text, re.I):
+        anchors = [term for term in ("资产价格", "恐慌", "突发事件", "大幅下跌") if term in text]
+        return {
+            "entity": "asset_price",
+            "display": "价格线",
+            "initial_state": "受情绪、利率、周期和事件影响而波动",
+            "change_condition": "旁白提到恐慌或突发冲击",
+            "subsequent_state": "可能大幅下跌",
+            "claim_type": "conditional_fact",
+            "focus": "artifact",
+            "event_anchor_terms": ["恐慌"],
+            "outcome_anchor_terms": ["大幅下跌"],
+            "forbidden_inferences": ["危机已经解决", "价格必然恢复", "投资必然盈利"],
+        }, anchors
+    if re.search(r"需求|稀缺性|生产能力|持续创造|value|demand|scarcity", text, re.I):
+        anchors = [term for term in ("需求", "稀缺性", "持续创造") if term in text]
+        return {
+            "entity": "value_bearing_artifact",
+            "display": "价值承载物",
+            "initial_state": "价值依据尚未展开",
+            "change_condition": "旁白依次说明需求、稀缺性和创造能力",
+            "subsequent_state": "具备可解释的价值支撑",
+            "claim_type": "explanatory",
+            "focus": "artifact",
+            "forbidden_inferences": ["价值必然上升", "所有资产都会升值"],
+        }, anchors
+    if re.search(r"战争|危机|衰退|疫情|动荡|uncertain|war|crisis|recession", text, re.I):
+        anchors = [term for term in ("战争", "危机", "衰退", "动荡") if term in text]
+        return {
+            "entity": "uncertainty_context",
+            "display": "不确定性",
+            "initial_state": "未来不可确定",
+            "change_condition": "历史危机或假设风险被提出",
+            "subsequent_state": "问题保持开放，不渲染解决结论",
+            "claim_type": "hypothetical_question",
+            "focus": "artifact",
+            "forbidden_inferences": ["危机已经解决", "长期投资必然成功"],
+        }, anchors
+    return {
+        "entity": signals.get("entities", ["narrated_artifact"])[0] if signals.get("entities") else "narrated_artifact",
+        "display": "叙事对象",
+        "initial_state": "旁白指定的初始状态",
+        "change_condition": "旁白明确的变化条件",
+        "subsequent_state": "旁白支持的后续状态",
+        "claim_type": "unknown",
+        "focus": "artifact",
+        "forbidden_inferences": ["未被旁白支持的结论"],
+    }, anchors
+
+
 def _camera(strategy: str, previous: str | None, aspect: str) -> str:
-    # In portrait, full is reserved for an explicit spatial demonstration;
-    # otherwise the vertical canvas turns sky/ground into empty padding.
     if aspect == "9:16":
-        return "close" if strategy == "informational_diagram" else "medium"
-    if strategy == "contextual_demonstration":
+        preferred = "close" if strategy == "informational_diagram" else ("full" if strategy == "contextual_demonstration" else "medium")
+    elif strategy == "contextual_demonstration":
         preferred = "full"
     elif strategy == "object_state":
         preferred = "medium"
@@ -120,6 +181,7 @@ def build_plan(board: dict[str, Any], beats: Any, lang: str = "zh") -> VisualDir
         sid = int(shot.get("id", index))
         beat = beat_map.get(sid, beat_map.get(str(sid), {})) or {}
         strategy, rationale, signals = _choose(shot, beat)
+        state_model, narration_anchors = _state_model(shot, signals, strategy)
         entities = signals["entities"]
         primary = entities[0] if entities else (signals["labels"][0] if signals["labels"] else "narration")
         changes = []
@@ -153,6 +215,8 @@ def build_plan(board: dict[str, Any], beats: Any, lang: str = "zh") -> VisualDir
                          "subtitle_zone": "bottom_20_percent", "focus": primary,
                          "max_primary_objects": 1, "max_supporting_objects": 3},
             repetition_risk=risk,
+            state_model=state_model,
+            narration_anchors=narration_anchors,
         ))
         previous_signature, previous_strategy, previous_camera = signature, strategy, camera
     return VisualDirectorPlan(language=lang, aspect=aspect, shots=rows, warnings=warnings)
@@ -165,13 +229,36 @@ def write_plan(path: Path, plan: VisualDirectorPlan, board: dict[str, Any]) -> P
     return path
 
 
+def _attach_timeline_anchors(plan: VisualDirectorPlan, timeline: dict[str, Any] | None) -> None:
+    """Attach local subtitle times to state transitions when the source supports them."""
+    if not timeline:
+        return
+    by_id = {int(s.get("id")): s for s in timeline.get("shots", []) if s.get("id") is not None}
+    for row in plan.shots:
+        state = row.state_model
+        shot = by_id.get(row.shot_id)
+        if not state or not shot:
+            continue
+        subs = shot.get("subs", []) or []
+        start = float(shot.get("start", 0.0))
+        for key, terms in (("event_at", state.get("event_anchor_terms", [])),
+                           ("outcome_at", state.get("outcome_anchor_terms", []))):
+            hit = next((sub for sub in subs if any(term and term in str(sub.get("text", "")) for term in terms)), None)
+            if hit:
+                state[key] = round(max(0.0, float(hit.get("start", start)) - start), 3)
+                state[f"{key}_end"] = round(max(0.0, float(hit.get("end", start)) - start), 3)
+
+
 def build_and_write(folder: Path, beats: Any, lang: str) -> Path | None:
     board_path = folder / "storyboard.json"
     if not board_path.is_file():
         return None
     board = json.loads(board_path.read_text(encoding="utf-8"))
-    return write_plan(folder / "robot2" / "review" / f"visual_director_plan_{lang}.json",
-                      build_plan(board, beats, lang), board)
+    timeline_path = folder / ("timeline_en.json" if lang == "en" else "timeline.json")
+    timeline = json.loads(timeline_path.read_text(encoding="utf-8")) if timeline_path.is_file() else None
+    plan = build_plan(board, beats, lang)
+    _attach_timeline_anchors(plan, timeline)
+    return write_plan(folder / "robot2" / "review" / f"visual_director_plan_{lang}.json", plan, board)
 
 
 def select_strategy(spec: dict[str, Any]) -> dict[str, Any]:

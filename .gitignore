@@ -30,3 +30,9 @@ tests/robot-*/clips/
 tests/robot-*/review/**/*.png
 tests/robot-*/review/*.json
 tests/robot-*/review/*抽帧*/
+
+# Local experiments and prototypes
+three_robot/
+manim_diagrams/
+render_manim_validation.py
+

@@ -73,6 +73,13 @@ def main(argv=None) -> int:
     critic_eval.add_argument("report")
     critic_eval.add_argument("dataset")
     critic_eval.add_argument("--out")
+    agent_review = sub.add_parser("review", help="调用 Antigravity CLI 审查 episode 的分镜与视觉方案")
+    agent_review.add_argument("folder")
+    agent_review.add_argument("--lang", choices=["zh", "en"], default="zh")
+    agent_review.add_argument("--out", help="审查结果 JSON 输出路径")
+    agent_review.add_argument("--command", dest="cli_command", help="Antigravity/Gemini CLI 命令覆盖")
+    agent_review.add_argument("--model", help="模型名覆盖")
+    agent_review.add_argument("--timeout", type=int, default=300)
     studio = sub.add_parser("studio", help="VAgent Studio bounded workflow")
     studio_sub = studio.add_subparsers(dest="studio_command", required=True)
     studio_run = studio_sub.add_parser("run", help="produce an MP4 and critic report")
@@ -116,6 +123,23 @@ def main(argv=None) -> int:
     yt.add_argument("folder")
     yt.add_argument("--privacy", choices=["private", "unlisted", "public"], default="private")
     args = parser.parse_args(argv)
+    if args.command == "review":
+        from .antigravity_review import ReviewBridgeError, episode_package, review as run_agent_review
+
+        try:
+            result = run_agent_review(episode_package(Path(args.folder), args.lang), command=args.cli_command,
+                                      timeout_s=args.timeout, model=args.model)
+        except ReviewBridgeError as exc:
+            print(json.dumps({"schema_version": "antigravity-review-v1", "status": "error",
+                              "error": str(exc)}, ensure_ascii=False, indent=2))
+            return 1
+        text = json.dumps(result, ensure_ascii=False, indent=2) + "\n"
+        if args.out:
+            Path(args.out).write_text(text, encoding="utf-8")
+            print(args.out)
+        else:
+            print(text, end="")
+        return 0 if result["status"] in {"ok", "needs_review"} else 1
     if args.command == "episode":
         from .episode.check import CheckFatal, check_folder, format_json, format_text
 

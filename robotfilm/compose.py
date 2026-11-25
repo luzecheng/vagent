@@ -8,8 +8,7 @@ timeline.json / timeline_en.json and build/voice.wav / voice_en.wav (from `story
 Everything that moves or has to be exact is code: a slow push-in on every still, cross-fades between stills, a
 cross-fade from "frame" to "frame_end" halfway through the voice, drifting ice-blue dust, charts that draw
 themselves (wave, bars, trend, ring), labels, the gold quote, ①②③, subtitles with gold keywords and the cover.
-Chinese: portrait 1080×1920 (the still fills the frame).  English: landscape 1920×1080 (the still's picture band
-is scaled up in the middle of the black frame).  Nothing is uploaded or published.
+Chinese and English: portrait 1080×1920 (the still fills the frame).  Nothing is uploaded or published.
 """
 from __future__ import annotations
 
@@ -32,7 +31,7 @@ from story import narrate as narration
 ICE = (0.55, 0.85, 1.0)
 FADE = 0.35                     # cross-fade between two stills
 ZOOM = 0.045                    # push-in over a shot
-FORMATS = {"zh": ("portrait", 1080, 1920), "en": ("landscape", 1920, 1080)}
+FORMATS = {"zh": ("portrait", 1080, 1920), "en": ("portrait", 1080, 1920)}
 
 
 class Film:
@@ -136,7 +135,7 @@ class Film:
         cr.restore()
 
     def _label(self, cr, s, fx, fy, a, size=44, col=WHITE):
-        """Text placed on the picture: sized with the picture (it is narrower in the landscape frame)."""
+        """Text placed on the picture, sized with the portrait-safe picture area."""
         x, y = self.P(fx, fy)
         text(cr, s, size * self.pic, x, y, col, a=a, weight=cairo.FONT_WEIGHT_BOLD)
 
@@ -219,15 +218,18 @@ class Film:
         cr.set_source(shade)
         cr.paint()
         cx = W * PW["x"] if self.portrait else W / 2
-        rows, size = quote_lines(cr, cover["title"], W * (PW["title_width"] if self.portrait else 0.8),
-                                 (140 if self.portrait else 96) * u)
+        title_width = float(getattr(getattr(self, "ep", None), "COVER_TITLE_WIDTH", PW["title_width"] if self.portrait else 0.8))
+        title_size = float(getattr(getattr(self, "ep", None), "COVER_TITLE_SIZE", 112 if self.portrait else 96))
+        title_top = float(getattr(getattr(self, "ep", None), "COVER_TITLE_TOP", PW["title_top"] if self.portrait else 0.86))
+        rows, size = quote_lines(cr, cover["title"], W * (title_width if self.portrait else 0.8), title_size * u)
         # portrait: where the 「一笔」 film puts it (story/render.py); landscape: below the robot's feet, where
         # subtitles go later
-        top = H * PW["title_top"] if self.portrait else H * 0.86 - len(rows) * size * 1.3
+        top = H * title_top if self.portrait else H * 0.86 - len(rows) * size * 1.3
         for n, row in enumerate(rows):
             text(cr, row, size, cx, top + size * 0.65 + n * size * 1.3, GOLD, a=a, weight=cairo.FONT_WEIGHT_BOLD, glow=a)
         if cover.get("subtitle"):
-            text(cr, cover["subtitle"], (52 if self.portrait else 44) * u, cx, top + len(rows) * size * 1.3 + 40 * u,
+            subtitle_size = float(getattr(getattr(self, "ep", None), "COVER_SUBTITLE_SIZE", 42 if self.portrait else 44))
+            text(cr, cover["subtitle"], subtitle_size * u, cx, top + len(rows) * size * 1.3 + 34 * u,
                  WHITE, a=a * 0.95)
 
     show_cover = True        # the title card over the first seconds
@@ -253,6 +255,11 @@ class Film:
                 text(cr, row, size, W * PW["x"] if portrait else W / 2, y + n * size * 1.3, GOLD, a=a,
                      weight=cairo.FONT_WEIGHT_BOLD, glow=a)
         shot = self.shots[i]
+        # Keep the bilingual layout coupled.  The secondary track must be
+        # placed after the actual primary subtitle panel, not at an unrelated
+        # frame fraction (which made the two languages drift far apart when
+        # the primary subtitle wrapped to two lines).
+        primary_layout = None
         if shot.get("corner"):
             a = ramp(t, shot["start"], shot["start"] + 0.6) * (1 - ramp(t, shot["end"] - 0.4, shot["end"]))
             x, y = (W * PW["corner"][0], H * PW["corner"][1]) if portrait else (110 * u, 110 * u)
@@ -293,10 +300,73 @@ class Film:
                         cr.set_source_rgba(0.01, 0.02, 0.05, 0.62 * a)
                         cr.fill()
                         cr.restore()
+                        primary_panel_bottom = panel_y + panel_h
+                    else:
+                        primary_panel_bottom = base + len(rows) * size * 1.3
+                    primary_layout = {
+                        "last_baseline": base + (len(rows) - 1) * size * 1.3,
+                        "panel_bottom": primary_panel_bottom,
+                    }
                     for n, row in enumerate(rows):
                         parts = [(s, GOLD if gold else WHITE) for s, gold in runs(row, keys)]
                         text_runs(cr, parts, size, W * PW["x"] if portrait else W / 2, base + n * size * 1.3, a=a,
                                   outline=0.14)
+        # Optional bilingual mode for the unified portrait series: the
+        # primary subtitle remains large, while the other language is a
+        # smaller companion line below it. Both tracks are mapped by shot id
+        # and relative shot time, so different language pacing stays aligned.
+        secondary = getattr(self, "secondary_timeline", None)
+        if secondary:
+            primary = self.shots[i]
+            secondary_shot = next((item for item in secondary.get("shots", [])
+                                   if item.get("id") == primary.get("id")), None)
+            if secondary_shot:
+                primary_dur = max(0.01, float(primary["end"]) - float(primary["start"]))
+                secondary_dur = max(0.01, float(secondary_shot["end"]) - float(secondary_shot["start"]))
+                secondary_t = float(secondary_shot["start"]) + (t - float(primary["start"])) * secondary_dur / primary_dur
+                for sub in secondary_shot.get("subs", []):
+                    if not (float(sub["start"]) <= secondary_t <= float(sub["end"])):
+                        continue
+                    a = ramp(secondary_t, float(sub["start"]), float(sub["start"]) + 0.12) * \
+                        (1 - ramp(secondary_t, float(sub["end"]) - 0.12, float(sub["end"])))
+                    if a <= 0:
+                        continue
+                    size = (SUB_SIZE["portrait"] * 0.52 if portrait else SUB_SIZE["landscape"] * 0.58) * u
+                    width = W * (0.78 if portrait else 0.78)
+                    rows, size = fit_rows(cr, sub["text"], size, width, keep=secondary_shot.get("highlight", []))
+                    secondary_scale = 1.18 if portrait else 1.18
+                    if primary_layout:
+                        # Leave only a small visual gutter below the primary
+                        # panel.  This is computed from rendered row count,
+                        # so one-line and two-line subtitles stay equally
+                        # compact.
+                        panel_top = primary_layout["panel_bottom"] + 8 * u
+                        base = panel_top + size + 8 * u
+                    else:
+                        # Fallback for a secondary subtitle whose primary
+                        # counterpart is not currently active.
+                        secondary_y = float(getattr(getattr(self, "ep", None), "SECONDARY_SUBTITLE_Y", 0.84 if portrait else 0.92))
+                        base = H * secondary_y - (len(rows) - 1) * size * secondary_scale
+                    panel_h = len(rows) * size * secondary_scale + 18 * u
+                    cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+                    cr.set_font_size(size)
+                    panel_w = min(W * 0.78, max(cr.text_extents(row).x_advance for row in rows) + 34 * u)
+                    panel_x = W / 2 - panel_w / 2
+                    panel_y = base - size - 8 * u
+                    radius = 10 * u
+                    cr.save()
+                    cr.new_sub_path()
+                    cr.arc(panel_x + panel_w - radius, panel_y + radius, radius, -math.pi / 2, 0)
+                    cr.arc(panel_x + panel_w - radius, panel_y + panel_h - radius, radius, 0, math.pi / 2)
+                    cr.arc(panel_x + radius, panel_y + panel_h - radius, radius, math.pi / 2, math.pi)
+                    cr.arc(panel_x + radius, panel_y + radius, radius, math.pi, 3 * math.pi / 2)
+                    cr.close_path()
+                    cr.set_source_rgba(0.01, 0.02, 0.05, 0.52 * a)
+                    cr.fill()
+                    cr.restore()
+                    for n, row in enumerate(rows):
+                        text_runs(cr, [(row, WHITE)], size, W * (PW["x"] if portrait else 0.5),
+                                  base + n * size * secondary_scale, a=a, outline=0.10)
 
     # ---------- a frame ----------
     def draw(self, cr, t, lang):

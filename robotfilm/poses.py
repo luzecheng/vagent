@@ -25,6 +25,11 @@ POSES = {
     "bow": P(head=24, lean=4),
     "hold": P(ua_f=34, la_f=82, ua_b=26, la_b=78),
     "wave": P(ua_f=155, la_f=170, head=-8),
+    "reflect": P(head=18, ua_f=22, la_f=110, ua_b=15, la_b=70, lean=2),
+    "heart": P(ua_f=18, la_f=138, head=-4, lean=-1),
+    "breathe": P(head=-20, ua_f=-16, la_f=42, ua_b=-18, la_b=38, lean=-2),
+    "reach": P(ua_f=105, la_f=150, head=-10, lean=3),
+    "cross_arms": P(ua_f=20, la_f=102, ua_b=16, la_b=96, head=4),
 }
 
 

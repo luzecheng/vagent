@@ -113,10 +113,17 @@ when an English script is available. The renderer records `alignment*.json` with
      colour-night series. The renderer validates this contract before spending time on a full render.
    - for a long shot, use a timed `actions` list instead of one static pose, for example
      `actions=[{"pose": "think", "duration": 2}, {"pose": "point", "duration": 3},
-     {"pose": "look_up", "duration": 2}]`. Named poses include `stand`, `think`, `look_up`, `point`,
-     `shrug`, `read`, `bow`, `hold`, `wave` and `work`; old pose dictionaries and callables remain supported.
+     {"pose": "look_up", "duration": 2}]`. Named poses include standard poses (`stand`, `think`, `look_up`, `point`,
+     `shrug`, `read`, `bow`, `hold`, `wave`, `work`) and 5 expressive emotional poses (`reflect` [沉思], `heart` [抚心],
+     `breathe` [呼吸仰望], `reach` [探寻], `cross_arms` [抱胸]); old pose dictionaries and callables remain supported.
      `shotlist` warns when a shot is longer than 14 seconds without a timed action sequence, so split it or add
      micro-actions before rendering.
+   - `WORLD = "dusk"` (warm twilight/sunset glow) or `"color"` (navy night) with `WORLD_DECORATION = "default"`
+     ensures full scenic layers (mountains, pine hills, moon crescent, soft clouds) are rendered without being stripped.
+   - Manim semantic overlay animations (`MANIM_AUTO = True`, default in code) automatically generate transparent
+     dynamic animations (terminal test runs, metric bursts, zero-copy flow) with container containment bounds strictly enforced.
+   - The rendering pipeline automatically scales to all CPU cores (adaptive multiprocessing) and uses zero-copy
+     `memoryview` direct streaming into FFmpeg for maximum throughput and zero GC pauses.
    - `SUBTITLE_PANEL = True` is the default for new colour-night episodes. This adds a soft
      translucent subtitle panel while preserving keyword highlighting; old episodes without the flag keep their
      original subtitle pixels for reproducibility.

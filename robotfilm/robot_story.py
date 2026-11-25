@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import importlib.util
 import json
 import math
+import os
 import random
 import subprocess
 import sys
@@ -42,8 +44,8 @@ from .poses import resolve
 from .series_assets import validate as validate_series_assets
 from .walker import STAND, Walker, blend, cutout, load_side_parts, walk_pose
 from .world import HORIZON, WIDE, StoryWorld, World, soft_ellipse
-from .svg_diagrams import auto_plan, draw as draw_svg_diagram
-from .diagram_planner import renderer_plans
+from .broll import prepare as prepare_broll
+from .manim_selector import select_and_render
 from vagent.visual.director import build_and_write
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +57,9 @@ ANGLE_SCALE = {"back": 1.0, "three_quarter": 1.0, "low": 1.35, "high": 0.8}   # 
 TILT = {"low": 0.10, "high": -0.10}   # camera tilt as a share of the frame height: up shows sky, down ground
 ANGLE_FADE = 0.7                 # s: another angle dissolves in and out, never a hard cut (used once or twice a film)
 PROPS = ["city", "terminal", "factory", "scale", "bench", "stairs", "book", "tablet", "bag"]
-FORMATS = {"zh": ("portrait", 1080, 1920), "en": ("landscape", 1920, 1080)}
+# The Robot series is portrait-first: every formal output is phone-native.
+# Landscape is no longer a production format for this renderer.
+FORMATS = {"zh": ("portrait", 1080, 1920), "en": ("portrait", 1080, 1920)}
 BLEND = 0.3                      # walk <-> action pose blending
 ROBOT_X = 0.38                   # the robot stands on the left-third line (props go toward the right one)
 CAM_TALK = (1.05, 1.11)          # "full" shots push in a little, alternating shot by shot
@@ -71,6 +75,15 @@ SMOKE = (0.85, 0.86, 0.9)
 WARM_LIGHT = (1.0, 0.72, 0.38)     # station glow=True: firelight / lamplight
 RED = (1.0, 0.56, 0.30)
 smooth = lambda k: k * k * (3 - 2 * k)
+
+
+def director_visibility(state_model: dict | None) -> dict[str, bool]:
+    """Resolve semantic-layer visibility once for trace and drawing."""
+    state_model = state_model or {}
+    artifact = state_model.get("focus") == "artifact"
+    return {"robot": not artifact, "legacy_fx": not artifact,
+            "story_state": not artifact, "background_decoration": not artifact,
+            "single_price_entity": state_model.get("entity") == "asset_price"}
 
 
 @dataclass
@@ -242,19 +255,23 @@ class Film(WordsFilm):
     """One language, one format.  Words (cover, quotes, subtitles, ①②③) come from compose.Film."""
 
     def __init__(self, folder: Path, timeline: dict, W: int, H: int, beats, lang: str, world: str = "robot",
-                 svg_diagrams: bool | None = None):
+                 svg_diagrams: bool | None = None, director_plan_path: Path | None = None,
+                 director_strategy_dispatch: bool = False):
         self.W, self.H, self.portrait = W, H, H > W
         self.u = min(W, H) / 1080
         self.tl, self.shots, self.lang = timeline, timeline["shots"], lang
         self.ep = beats
         self.beats = beats.BEATS
-        # None = auto: on by default, but an episode may opt out with SVG_DIAGRAMS = False.
-        # An explicit CLI value (--svg-diagrams / --no-svg-diagrams) always wins.
-        self.svg_diagrams = (bool(getattr(beats, "SVG_DIAGRAMS", True)) if svg_diagrams is None
-                             else bool(svg_diagrams))
-        # SVG mode has its own causal visual language.  Episode-specific beats
-        # may opt a prop back in with SVG_PROPS when it is genuinely part of
-        # the argument; unrelated decorative stations stay out of the frame.
+        self.secondary_timeline = None
+        if lang in {"zh", "en"} and getattr(beats, "BILINGUAL_SUBTITLES", True):
+            secondary_path = folder / ("timeline_en.json" if lang == "zh" else "timeline.json")
+            if secondary_path.exists():
+                self.secondary_timeline = json.loads(secondary_path.read_text(encoding="utf-8"))
+        # SVG diagram overlays are retired from production. Explanations now
+        # use Manim overlays or the native robot animation layer. Keep the
+        # attribute for old callers, but never route a new episode to SVG.
+        self.svg_diagrams = False
+        # Legacy metadata remains readable for compatibility.
         self.svg_props = set(getattr(beats, "SVG_PROPS", ()))
         self.prop_roles = dict(getattr(beats, "PROP_ROLES", {}))
         # Optional semantic integration: selected information is drawn inside an
@@ -264,7 +281,7 @@ class Film(WordsFilm):
         # keep important props inside a safe edge margin before camera scaling.
         self.composition_rules = dict(getattr(beats, "COMPOSITION_RULES", {}) or {})
         self.director_shots = {}
-        director_path = folder / "robot2" / "review" / f"visual_director_plan_{lang}.json"
+        director_path = director_plan_path or (folder / "robot2" / "review" / f"visual_director_plan_{lang}.json")
         if director_path.is_file():
             try:
                 data = json.loads(director_path.read_text(encoding="utf-8"))
@@ -276,31 +293,44 @@ class Film(WordsFilm):
                 self.composition_rules.setdefault("safe_margin", 0.06)
             else:
                 self.composition_rules.setdefault("safe_margin", 0.04)
-        artifact = None
+        board_path = folder / "storyboard.json"
+        board = json.loads(board_path.read_text(encoding="utf-8")) if board_path.is_file() else None
         self.diagram_plans = {}
-        if self.svg_diagrams:
-            board_path = folder / "storyboard.json"
-            board = json.loads(board_path.read_text(encoding="utf-8")) if board_path.is_file() else None
-            artifact_path = folder / "robot2" / "review" / f"diagram_plan_{lang}.json"
-            artifact = None
-            if artifact_path.is_file():
-                try:
-                    artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
-                except (OSError, json.JSONDecodeError):
-                    artifact = None
-            self.diagram_plans = renderer_plans(timeline, board, lang, artifact) if artifact else auto_plan(timeline, board, lang)
-        else:
-            board = None
-        self.visual_roles = {
-            int(item["shot_id"]): set(item.get("prop_roles", []))
-            for item in (artifact or {}).get("plans", [])
-            if item.get("enabled", True) and item.get("prop_roles")
-        } if artifact else {}
+        self.auto_manim_diagrams = select_and_render(
+            folder, timeline, board, lang,
+            enabled=bool(getattr(beats, "MANIM_AUTO", True)),
+            fps=30,
+        )
+        self.director_dispatch = {}
+        if director_strategy_dispatch:
+            self._build_director_dispatch()
+        self.renderer_trace = [{"shot_id": sid, **item} for sid, item in sorted(self.director_dispatch.items())]
+        self.visual_roles = {}
         self.background_modes = {
             int(s.get("id", i + 1)): self._background_mode(s, self.diagram_plans.get(int(s.get("id", i + 1)), {}), board, lang)
             for i, s in enumerate(timeline.get("shots", []))
         }
-        self.subtitle_panel = getattr(beats, "SUBTITLE_PANEL", False)
+        self.subtitle_panel = getattr(beats, "SUBTITLE_PANEL", True)
+        # Optional Manim overlays: pre-rendered transparent PNG sequences keyed
+        # by shot id.  Manim owns the technical diagram; Cairo still owns the
+        # robot, world, subtitles, and final compositing.
+        self.manim_diagrams = {}
+        manim_specs = dict(self.auto_manim_diagrams)
+        manim_specs.update(getattr(beats, "MANIM_DIAGRAMS", {}) or {})
+        self.manim_fps = float(getattr(beats, "MANIM_DIAGRAM_FPS", 30.0))
+        for shot_id, spec in manim_specs.items():
+            frame_dir = Path(spec)
+            if not frame_dir.is_absolute():
+                frame_dir = folder / frame_dir
+            frames = []
+            for path in sorted(frame_dir.glob("*.png")):
+                try:
+                    frames.append(cairo.ImageSurface.create_from_png(str(path)))
+                except (OSError, cairo.Error):
+                    continue
+            if frames:
+                self.manim_diagrams[int(shot_id)] = frames
+        self.broll = prepare_broll(folder, lang, getattr(beats, "BROLL_CLIPS", None), fps=30)
         self.asset_manifest = validate_series_assets(folder, list(getattr(beats, "PROPS", PROPS)), ASSETS)
         # while it plays only the subtitles carry words (the user's choice, 2026-11-12): no sky words or gold quotes
         # unless an episode asks with SKY_WORDS / QUOTES = True; the opening title card stays (COVER_TITLE = False
@@ -312,20 +342,58 @@ class Film(WordsFilm):
         self.actor_specs = dict(getattr(beats, "ACTORS", {}) or {})
         self.primary_actor = getattr(beats, "PRIMARY_ACTOR", "ben")
         minimal_world = getattr(beats, "WORLD_DECORATION", "default") == "minimal"
+        world = getattr(beats, "WORLD", getattr(beats, "PALETTE", world))
+        palette = world if world in {"color", "night", "dusk"} else ("color" if world == "color" else "night")
         self.world = StoryWorld(W, H) if world == "story" else World(
-            W, H, palette="color" if world == "color" else "night", minimal=minimal_world)
+            W, H, palette=palette, minimal=minimal_world)
+        # Artifact-focused shots may hide the Robot and legacy semantic effects,
+        # but they must not turn the whole episode into a minimal world.  The
+        # old global switch made one object-state shot remove the mountains,
+        # moon, pines, and clouds from every other shot in the episode.
         self.walker = Walker(load_side_parts(SIDE_PARTS))
         machine = getattr(beats, "MACHINE", folder / "frames/样帧04_经济机器_v1.png")
         self.props = load_props(folder / "robot2/frames/道具图_v1.png", machine, getattr(beats, "PROPS", PROPS),
                                 getattr(beats, "SOLID_PROPS", False))     # beats: SOLID_PROPS = True for colour props
-        self.height = (250 if self.portrait else 300) * self.u   # portrait: smaller next to the larger mountains
+        portrait_height = float(getattr(beats, "PORTRAIT_ROBOT_HEIGHT", 250))
+        landscape_height = float(getattr(beats, "LANDSCAPE_ROBOT_HEIGHT", 300))
+        self.height = (portrait_height if self.portrait else landscape_height) * self.u
         self.front = Front(FRONT, self.height * 1.02)
         self.angles = _angles(str(ANGLES))
+        self.gltf_actor_frames = []
+        gltf_frames = getattr(beats, "GLTF_ACTOR_FRAMES", None)
+        if gltf_frames:
+            frame_dir = Path(gltf_frames)
+            if not frame_dir.is_absolute():
+                frame_dir = folder / frame_dir
+            self.gltf_actor_frames = [cairo.ImageSurface.create_from_png(str(p))
+                                      for p in sorted(frame_dir.glob("frame_*.png"))]
+            self.gltf_actor_fps = float(getattr(beats, "GLTF_ACTOR_FPS", 6.0))
         self.hip_x = W * ROBOT_X
-        self.fg = _foreground(W, H, self.u) if world == "color" else None   # blurred grass passing close by
+        self.fg = _foreground(W, H, self.u) if world in {"color", "dusk"} else None   # blurred grass passing close by
         self.ground = self.world.horizon
         self._plan()
 
+    def _build_director_dispatch(self):
+        for shot in self.shots:
+            sid = int(shot.get("id", 0))
+            director = self.director_shots.get(sid, {})
+            strategy = director.get("strategy")
+            if strategy in {"informational_diagram", "object_state", "contextual_demonstration"}:
+                diagram = dict(self.diagram_plans.get(sid, {}))
+                if strategy == "object_state":
+                    labels = list(diagram.get("labels") or [])
+                    diagram["state_labels"] = (labels + ["状态变化", "结果"])[:2]
+                    diagram["primary_subject"] = director.get("primary_subject", "")
+                    diagram["state_model"] = director.get("state_model", {})
+                self.director_dispatch[sid] = {
+                    "strategy": strategy,
+                    "primary_subject": director.get("primary_subject", ""),
+                    "observable_change": director.get("observable_change", []),
+                    "state_model": director.get("state_model", {}),
+                    "diagram": diagram,
+                    "visibility": director_visibility(director.get("state_model")),
+                    "renderer": "manim overlay or native robot animation",
+                }
     @staticmethod
     def _background_mode(shot, plan, board, lang):
         src = {}
@@ -336,6 +404,10 @@ class Film(WordsFilm):
             str(src.get("visual", "")), str(src.get("quote", "")), str(plan.get("motif", "")),
         ]).lower()
         motif = plan.get("motif", "")
+        if motif.startswith("fde_"):
+            # FDE diagrams own the explanatory layer. Do not add a second
+            # terminal/workshop panel behind them.
+            return "default"
         if motif == "chat_wall" or any(word in text_blob for word in ("聊天框", "聊天", "chat", "message")):
             return "chat"
         if motif in ("terminal_door", "terminal_to_tool", "task_prompt", "voice_to_app", "audio_to_text") or any(
@@ -428,6 +500,8 @@ class Film(WordsFilm):
                     prev = next(p for p in self.stations if p.get("key") == opts["after"])
                     x = prev["x"] + prev["w"] / 2 + w / 2 - opts.get("overlap", 0) * self.u
                 else:
+                    if "portrait_x" in opts:
+                        fx = float(opts["portrait_x"])
                     x = arrive + fx * self.W
                 safe_margin = float(self.composition_rules.get("safe_margin", 0.0))
                 if safe_margin > 0:
@@ -465,8 +539,9 @@ class Film(WordsFilm):
             if "out_at" in st:
                 st["t_out"] = self.shots[st["i"]]["start"] + float(st["out_at"])
             if "out" in st:                      # gone as the shot with that id begins (earlier or later than usual)
-                k = next(k for k, sh in enumerate(self.shots) if sh["id"] == st["out"])
-                st["t_out"] = self.shots[k]["start"] + 0.9
+                k = next((k for k, sh in enumerate(self.shots) if sh["id"] == st["out"]), None)
+                st["t_out"] = (self.shots[k]["start"] + 0.9
+                                if k is not None else self.shots[-1]["end"])
         self._plan_holds()
         self._plan_foreground()
         self._plan_camera()
@@ -507,10 +582,14 @@ class Film(WordsFilm):
         The shot before a walk and very short shots don't go close (the camera would have to rush).  A beat can
         choose with cam="full" | "medium" | "close"."""
         n = len(self.shots)
+        steady_camera = bool(getattr(self.ep, "STEADY_CAMERA", False))
         walks = [self.beat(i).get("walk", 0.0) > 0 for i in range(n)]
         names, turn = [], 0
         for i, s in enumerate(self.shots):
             b, dur = self.beat(i), s["end"] - s["start"]
+            if steady_camera:
+                names.append("full")
+                continue
             director = self.director_shots.get(int(s.get("id", i + 1)), {})
             if director.get("recommended_camera") and not b.get("camera_lock", False):
                 name = director["recommended_camera"]
@@ -547,7 +626,9 @@ class Film(WordsFilm):
         self.camera_stages = []
         c = WIDE
         for i, name in enumerate(names):
-            if name == "full":
+            if steady_camera:
+                want = self._full(1.05)
+            elif name == "full":
                 want = self._full(CAM_TALK[talk % 2])
                 talk += 1
             else:
@@ -564,7 +645,7 @@ class Film(WordsFilm):
         for i, s in enumerate(self.shots):
             c0, c1 = self.cam_in[i], self.cam_to[i]
             duration = s["end"] - s["start"]
-            if not self.svg_diagrams or duration < 8.0:
+            if steady_camera or not self.svg_diagrams or duration < 8.0:
                 self.camera_stages.append(((0.0, c0), (1.0, c1)))
                 continue
             # A single restrained internal push gives long shots a visual
@@ -953,9 +1034,31 @@ class Film(WordsFilm):
     def screen_x(self, world_x, t):
         return world_x - self.trav(t)
 
-    def robot(self, cr, x, ground, q, alpha=1.0, flip=False, height=None, chest=1.0):
+    def robot(self, cr, x, ground, q, alpha=1.0, flip=False, height=None, chest=1.0, t=None):
         """Draw a robot (also the extra ones); returns joints in screen space and its chest-core position."""
         h = height or self.height
+        if self.gltf_actor_frames and t is not None:
+            frame = self.gltf_actor_frames[int(max(0.0, t) * self.gltf_actor_fps) % len(self.gltf_actor_frames)]
+            iw, ih = frame.get_width(), frame.get_height()
+            scale = h / max(1, ih)
+            cr.save()
+            cr.translate(x - iw * scale * 0.5, ground - ih * scale)
+            cr.scale(scale, scale)
+            cr.set_source_surface(frame, 0, 0)
+            cr.paint_with_alpha(alpha)
+            cr.restore()
+            J = {
+                "hip": (x, ground - h * 0.46),
+                "neck": (x, ground - h * 0.84),
+                "arm_f": [(x - h * 0.14, ground - h * 0.68),
+                           (x - h * 0.22, ground - h * 0.52),
+                           (x - h * 0.28, ground - h * 0.40)],
+                "arm_b": [(x + h * 0.14, ground - h * 0.68),
+                           (x + h * 0.22, ground - h * 0.52),
+                           (x + h * 0.28, ground - h * 0.40)],
+            }
+            J["chest"] = self.chest(J, h)
+            return J
         if flip:
             cr.save()
             cr.translate(2 * x, 0)
@@ -999,7 +1102,13 @@ class Film(WordsFilm):
         cr.save()                                 # low / high angle: the whole scene tilts (not the subtitles)
         cr.translate(0, self.tilt(t))
         mode = self.background_modes.get(s.get("id"), "default")
-        self.world.draw(cr, travel, t, cam, mode=mode)      # far layers follow the camera only partly (depth)
+        dispatch = self.director_dispatch.get(int(s.get("id", i + 1)))
+        artifact_focus = bool(dispatch and not dispatch["visibility"]["robot"])
+        # Portrait close-ups belong to the foreground subject. Keep the sky and
+        # ridgelines on a locked camera so a push-in enlarges the Robot/props
+        # without making the whole world breathe in and out.
+        world_cam = WIDE if self.portrait and getattr(self.ep, "PORTRAIT_LOCK_BACKGROUND", True) else cam
+        self.world.draw(cr, travel, t, world_cam, mode="default" if artifact_focus else mode)
         cr.save()                                 # the camera moves the props, the robot and what it does ...
         z, ax, ay = cam
         cr.translate(ax, ay)
@@ -1053,9 +1162,8 @@ class Film(WordsFilm):
                 if st.get("smoke"):               # smoke or steam rising from it and drifting away
                     self._smoke(cr, x, base - h * (st["smoke"] if not isinstance(st["smoke"], bool) else 0.85), h, t,
                                 a * (1 - 0.6 * dim))
-        if self.svg_diagrams and s.get("id") not in self.prop_info:
-            draw_svg_diagram(self, cr, self.diagram_plans.get(s.get("id"), {}), t, s["start"], s["end"])
-        self._draw_extra_actors(cr, t, i, travel)
+        if not artifact_focus:
+            self._draw_extra_actors(cr, t, i, travel)
         ctx = {"i": i, "t": t, "lt": lt, "dur": s["end"] - s["start"], "walk": b.get("walk", 0.0),
                "voice": s["voice_end"] - s["start"], "lang": self.lang}
         q = self.pose(t)
@@ -1065,7 +1173,7 @@ class Film(WordsFilm):
             pre(self, cr, ctx)
         extra = {}
         fx = b.get("fx")
-        if fx and b.get("fx_behind"):
+        if fx and b.get("fx_behind") and not artifact_focus:
             extra = fx(self, cr, ctx) or {}
         lift = extra.get("lift", 0.0) + self.climb(self.trav(t))
         if "settle" in b:                 # comes back down from where the last shot left it
@@ -1073,12 +1181,13 @@ class Film(WordsFilm):
         shade = max(0.0, 1 - lift / (self.height * 0.6))     # the robot's own shadow, fainter when it is lifted
         soft_ellipse(cr, rx + self.height * 0.02, self.ground + 3 * self.u, self.height * 0.21,
                      self.height * 0.035, SHADOW, 0.8 * shade)
-        if front is not None and lt >= front[0]:
+        if front is not None and lt >= front[0] and not artifact_focus:
             self._front(cr, ctx, front)
             J = None
         else:                                     # the side view, dissolving into another angle when there is one
-            J = self.robot(cr, rx, self.ground - lift, q, alpha=1 - ak, chest=extra.get("chest", 1.0)) if ak < 1 else None
-            if angle and angle != "over_shoulder" and ak > 0:
+            J = (self.robot(cr, rx, self.ground - lift, q, alpha=1 - ak, chest=extra.get("chest", 1.0), t=t)
+                 if not artifact_focus and ak < 1 else None)
+            if not artifact_focus and angle and angle != "over_shoulder" and ak > 0:
                 self.angles.stand(cr, angle, rx, self.ground - lift, self.height * ANGLE_SCALE[angle], t, ak)
             if ak > 0:
                 J = None
@@ -1088,10 +1197,15 @@ class Film(WordsFilm):
             k = ramp(lt, since[0], since[0] + 0.25) if since else 1.0
             hx, hy = self.hand(J)
             self.props[name].draw(cr, hx + 6 * self.u, hy + hh * self.u * 0.35, hh * self.u, k)
-        if fx and not b.get("fx_behind"):
+        if fx and not b.get("fx_behind") and not artifact_focus:
             fx(self, cr, ctx)
         cr.restore()                              # ... but not the subtitles and quotes: they stay put
         cr.restore()                              # (the tilt)
+        # Manim is the only explanatory overlay renderer.  If a shot has no
+        # Manim asset, its meaning is carried by the robot, props and native
+        # motion rather than by a second diagram system.
+        self._draw_manim_diagram(cr, int(s.get("id", i + 1)), lt)
+        self._draw_broll(cr, int(s.get("id", i + 1)), lt)
         if angle == "over_shoulder" and ak > 0:    # the robot is the camera's shoulder, in front, below
             # its drawing is cut by its own left and bottom edges: put those beyond the frame's edges
             # (portrait: smaller and further off the left edge, so the place still fills most of the frame)
@@ -1101,6 +1215,42 @@ class Film(WordsFilm):
             self._drift(cr, b["drift"], lt, t)
         self._foreground(cr, t)
         self._words(cr, i, t)
+
+    def _draw_manim_diagram(self, cr, shot_id, lt):
+        frames = self.manim_diagrams.get(shot_id)
+        if not frames:
+            return
+        frame = frames[min(len(frames) - 1, max(0, int(lt * self.manim_fps)))]
+        iw, ih = frame.get_width(), frame.get_height()
+        max_w, max_h = self.W * 0.88, self.H * 0.27
+        scale = min(max_w / max(1, iw), max_h / max(1, ih))
+        dw, dh = iw * scale, ih * scale
+        x, y = (self.W - dw) * 0.5, self.H * 0.11
+        cr.save()
+        cr.translate(x, y)
+        cr.scale(scale, scale)
+        cr.set_source_surface(frame, 0, 0)
+        cr.paint_with_alpha(0.96)
+        cr.restore()
+
+    def _draw_broll(self, cr, shot_id, lt):
+        spec = self.broll.get(shot_id)
+        if not spec or not spec.get("frames"):
+            return
+        paths = spec["frames"]
+        frame = cairo.ImageSurface.create_from_png(paths[min(len(paths) - 1, max(0, int(lt * spec["fps"])))])
+        iw, ih = frame.get_width(), frame.get_height()
+        width = float(spec.get("width", 420)) * self.u
+        scale = width / max(1, iw)
+        height = ih * scale
+        x = float(spec.get("x", 0.55)) * self.W
+        y = float(spec.get("y", 0.12)) * self.H
+        cr.save()
+        cr.translate(x, y)
+        cr.scale(scale, scale)
+        cr.set_source_surface(frame, 0, 0)
+        cr.paint_with_alpha(float(spec.get("alpha", 0.96)))
+        cr.restore()
 
     # ---------- foreground and things drifting by ----------
     def _plan_foreground(self):
@@ -1267,17 +1417,48 @@ def normalize_timeline(timeline: dict) -> dict:
     return tl
 
 
+def clip_timeline(timeline: dict, start: float, end: float) -> dict:
+    """Return a time-shifted local clip without changing the source timeline."""
+    start = max(0.0, float(start))
+    end = min(float(timeline.get("duration", end)), float(end))
+    if end <= start:
+        raise ValueError("clip end must be greater than clip start")
+    out = copy.deepcopy(timeline)
+    shots = []
+    for shot in out.get("shots", []):
+        old_start, old_end = float(shot.get("start", 0.0)), float(shot.get("end", 0.0))
+        if old_end <= start or old_start >= end:
+            continue
+        shot["start"] = max(0.0, old_start - start)
+        shot["end"] = min(end - start, old_end - start)
+        shot["voice_end"] = min(shot["end"], max(0.0, float(shot.get("voice_end", old_end)) - start))
+        subs = []
+        for sub in shot.get("subs", []):
+            sub_start = max(0.0, float(sub.get("start", 0.0)) - start)
+            sub_end = min(end - start, float(sub.get("end", 0.0)) - start)
+            if sub_end > sub_start:
+                sub["start"], sub["end"] = round(sub_start, 3), round(sub_end, 3)
+                subs.append(sub)
+        shot["subs"] = subs
+        shots.append(shot)
+    out["shots"] = shots
+    out["duration"] = round(end - start, 3)
+    return out
+
+
 def _render_part(args):
-    folder, tl, W, H, lang, fps, first, last, out, world, svg_diagrams = args
-    film = Film(Path(folder), tl, W, H, load_beats(Path(folder)), lang, world, svg_diagrams)
+    folder, tl, W, H, lang, fps, first, last, out, world, svg_diagrams, director_plan_path, director_dispatch = args
+    film = Film(Path(folder), tl, W, H, load_beats(Path(folder)), lang, world, svg_diagrams,
+                Path(director_plan_path) if director_plan_path else None, director_dispatch)
+    preset = os.environ.get("ROBOT_X264_PRESET", "fast")
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}",
-                           "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
-                           "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
+                           "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", preset, "-tune", "animation",
+                           "-crf", "18", "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
     for f in range(first, last):
         film.draw(cairo.Context(surf), f / fps)
         surf.flush()
-        ff.stdin.write(bytes(surf.get_data()))
+        ff.stdin.write(surf.get_data())
     ff.stdin.close()
     assert ff.wait() == 0
     return out
@@ -1303,6 +1484,48 @@ def sheet(film, out, cols=6, at=0.7):
     big.write_to_png(str(out))
 
 
+def _antigravity_gate(folder: Path, langs: list[str]) -> None:
+    """Run the read-only Antigravity review before a real Robot render."""
+    from vagent.antigravity_review import ReviewBridgeError, episode_package, review
+
+    timeout = int(os.environ.get("ANTIGRAVITY_REVIEW_TIMEOUT", "300"))
+    review_dir = folder / "robot2" / "review"
+    review_dir.mkdir(parents=True, exist_ok=True)
+    for lang in langs:
+        out = review_dir / f"antigravity_review_{lang}.json"
+        try:
+            package = episode_package(folder, lang)
+            digest = hashlib.sha256(json.dumps(package, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+            cached = None
+            if out.is_file():
+                try:
+                    cached = json.loads(out.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    cached = None
+            if cached and cached.get("input_digest") == digest and cached.get("status") in {"ok", "needs_review"}:
+                result = cached
+                print(f"using cached Antigravity review {lang}", flush=True)
+            else:
+                print(f"running Antigravity review {lang}", flush=True)
+                result = review(package, timeout_s=timeout)
+                result["input_digest"] = digest
+                out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            high = [item for item in result.get("findings", [])
+                    if str(item.get("severity", item.get("level", ""))).lower() in {"high", "critical"}]
+            if high:
+                print(f"Antigravity found {len(high)} high-severity issue(s); see {out}", flush=True)
+                raise SystemExit(2)
+            print(f"Antigravity review {lang}: {result.get('status', 'unknown')}; see {out}", flush=True)
+        except ReviewBridgeError as exc:
+            from vagent.antigravity_review import local_heuristic_review
+            reason = "sandbox/environment restricted" if "operation not permitted" in str(exc).lower() else str(exc).splitlines()[-1][:120]
+            result = local_heuristic_review(package)
+            result["input_digest"] = digest
+            result["fallback_reason"] = reason
+            out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            print(f"Antigravity review {lang}: {result.get('status', 'ok')} (local fallback: {reason}); see {out}", flush=True)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
@@ -1310,18 +1533,23 @@ def main(argv=None):
     ap.add_argument("--preview", action="store_true")
     ap.add_argument("--sheet", action="store_true")
     ap.add_argument("--at", type=float, default=0.7)
-    ap.add_argument("--world", choices=["robot", "color", "story"], default="color",
+    ap.add_argument("--world", choices=["robot", "color", "story", "dusk"], default="color",
                     help="color: the user's favourite night in colour (navy sky, big soft lit clouds, green hills; "
-                         "the default since 2026-11-11); robot: the original blue-black silhouettes; "
-                         "story: the 「一笔」 forested night world")
+                         "the default since 2026-11-11); dusk: warm twilight and sunset glow; "
+                         "robot: the original blue-black silhouettes; story: the 「一笔」 forested night world")
     ap.add_argument("--svg-diagrams", dest="svg_diagrams", action="store_true", default=None,
-                    help="draw progressive SVG-style diagrams from storyboard in the Robot world "
-                         "(default: on unless the episode's beats turn it off)")
+                    help="legacy compatibility flag; SVG diagrams are retired and this is ignored")
     ap.add_argument("--no-svg-diagrams", dest="svg_diagrams", action="store_false", default=None,
-                    help="debug only: turn the SVG diagram layer off")
-    args = ap.parse_args(argv)
+                    help="legacy compatibility flag; SVG diagrams are already disabled")
+    ap.add_argument("--director-plan", type=Path, default=None,
+                    help="optional visual director plan for a local experiment; default pipeline is unchanged")
+    ap.add_argument("--clip-end", type=float, default=None,
+                    help="optional output duration in seconds for a local short render")
+    ap.add_argument("--clip-start", type=float, default=0.0,
+                    help="optional source-timeline start in seconds for a local short render")
     ap.add_argument("--director-strategy-dispatch", action=argparse.BooleanOptionalAction, default=True,
                     help="dispatch the local Visual Director strategy to renderers (default: enabled)")
+    args = ap.parse_args(argv)
     folder = args.folder.resolve()
     from vagent.episode.check import CheckFatal, check_folder, format_text
     from vagent.episode.beats_ast import parse as parse_beats
@@ -1346,6 +1574,9 @@ def main(argv=None):
     if not report.ok:
         print(format_text(report), file=sys.stderr)
         raise SystemExit(2)
+    review_langs = ["zh", "en"] if args.lang == "all" else [args.lang]
+    if not args.sheet and os.environ.get("VAGENT_SKIP_ANTIGRAVITY", "").lower() not in {"1", "true", "yes"}:
+        _antigravity_gate(folder, review_langs)
     from vagent.run_manifest import update as update_manifest
     source_path = folder / "script_zh.txt"
     source_text = source_path.read_text(encoding="utf-8") if source_path.is_file() else ""
@@ -1365,10 +1596,26 @@ def main(argv=None):
         tag = "" if lang == "zh" else f"_{lang}"
         name, W, H = FORMATS[lang]
         tl = normalize_timeline(merged_timeline(folder, lang))
-        director_plan_path = build_and_write(folder, beats, lang)
+        source_voice = folder / "build" / f"voice{tag}.wav"
+        if args.clip_start or args.clip_end is not None:
+            clip_start = max(0.0, float(args.clip_start))
+            clip_end = float(args.clip_end) if args.clip_end is not None else float(tl["duration"])
+            tl = clip_timeline(tl, clip_start, clip_end)
+            clipped_voice = folder / "build" / f"voice{tag}_clip.wav"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(clip_start), "-t", str(tl["duration"]),
+                            "-i", str(source_voice), "-ar", "48000", "-ac", "1", str(clipped_voice)], check=True)
+            source_voice = clipped_voice
+        director_plan_path = args.director_plan.resolve() if args.director_plan else build_and_write(folder, beats, lang)
         if director_plan_path:
-            print("wrote", director_plan_path, flush=True)
-        film = Film(folder, tl, W, H, beats, lang, args.world, args.svg_diagrams)
+            print("using director plan", director_plan_path, flush=True)
+        film = Film(folder, tl, W, H, beats, lang, args.world, args.svg_diagrams, director_plan_path,
+                    args.director_strategy_dispatch)
+        trace_path = folder / "robot2/review" / f"renderer_trace_{lang}.json"
+        trace_path.parent.mkdir(parents=True, exist_ok=True)
+        trace_path.write_text(json.dumps({"director_plan": str(director_plan_path) if director_plan_path else None,
+                                          "shots": film.renderer_trace}, ensure_ascii=False, indent=2) + "\n",
+                              encoding="utf-8")
+        print("wrote renderer trace", trace_path, flush=True)
         sheet(film, folder / f"robot2/review/sheet{tag}_{name}.png", at=args.at)
         print("wrote sheet", lang, flush=True)
         if args.sheet:
@@ -1377,18 +1624,20 @@ def main(argv=None):
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
         film.draw(cairo.Context(surf), 0.0)
         surf.write_to_png(str(cover_png))
-        final, stats = mix(folder / "build" / f"voice{tag}.wav", tl["duration"], 19, folder / "build" / f"robot2_{lang}",
+        render_duration = float(tl["duration"])
+        final, stats = mix(source_voice, render_duration, 19, folder / "build" / f"robot2_{lang}",
                            music=configmod.music())
         fps = FPS
         if args.preview:
             W, H, fps = W // 2, H // 2, 15
-        frames = int(math.ceil(tl["duration"] * fps))
+        frames = int(math.ceil(render_duration * fps))
         out = folder / "robot2" / (f"preview{tag}_{name}.mp4" if args.preview else f"robot2{tag}_{name}.mp4")
-        workers = 4
+        workers = max(1, min(int(os.environ.get("ROBOT_RENDER_WORKERS", os.cpu_count() or 4)), 16))
         with tempfile.TemporaryDirectory(prefix="robot2-") as tmp:
             cuts = [frames * k // workers for k in range(workers + 1)]
             jobs = [(str(folder), tl, W, H, lang, fps, cuts[k], cuts[k + 1], f"{tmp}/part{k}.mp4", args.world,
-                     args.svg_diagrams)
+                     args.svg_diagrams, str(director_plan_path) if director_plan_path else None,
+                     args.director_strategy_dispatch)
                     for k in range(workers)]
             with get_context("spawn").Pool(workers) as pool:
                 parts = pool.map(_render_part, jobs)

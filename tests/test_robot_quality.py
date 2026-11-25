@@ -6,10 +6,14 @@ import pytest
 from robotfilm.poses import POSES, resolve
 from robotfilm.series_assets import validate
 from robotfilm.shotlist import warnings
+from robotfilm.manim_selector import _scene_source, _template_for
 
 
 def test_named_poses_are_reusable_and_unknown_names_fail():
     assert resolve("look_up") == POSES["look_up"]
+    for new_pose in ("reflect", "heart", "breathe", "reach", "cross_arms"):
+        assert new_pose in POSES
+        assert resolve(new_pose) == POSES[new_pose]
     with pytest.raises(ValueError, match="unknown robot pose"):
         resolve("cartwheel")
 
@@ -33,3 +37,24 @@ def test_long_shots_need_split_or_timed_actions():
     assert any("long" in message for message in warnings(rows))
     rows[0]["moves"].append("think / point / look_up")
     assert not any("long" in message for message in warnings(rows))
+
+
+def test_manim_selector_has_technical_templates():
+    assert _template_for({"labels": ["pytest", "PASSED"]}, "136 个单元测试全部绿灯") == "tests_green"
+    assert _template_for({"labels": ["memoryview"]}, "零拷贝推流") == "zero_copy"
+    assert _template_for({"labels": ["CPU"]}, "算力爆发 475%") == "metric_burst"
+    source = _scene_source(["代码", "系统", "结果"], "架构流转", "flow", "architecture_flow")
+    assert "architecture_flow" in source
+
+
+def test_manim_template_containment_and_window_bounds():
+    green_src = _scene_source(["pytest", "136 passed"], "测试绿灯", "flow", "tests_green")
+    assert "to_corner(UL)" not in green_src, "text elements must not use screen corners outside container"
+    assert "bash — pytest" in green_src
+    assert "136 passed" in green_src
+    assert "summary_box" in green_src
+    burst_src = _scene_source(["CPU", "475%"], "算力爆发", "flow", "metric_burst")
+    assert "next_to(axes, DOWN" in burst_src
+    zero_src = _scene_source(["memoryview"], "零拷贝", "flow", "zero_copy")
+    assert "next_to(VGroup" in zero_src
+

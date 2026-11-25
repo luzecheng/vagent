@@ -58,13 +58,19 @@ def auto_plan(timeline: dict, storyboard: dict | None = None, lang: str = "zh") 
         if structured:
             labels = structured.get("labels") or []
             icons = structured.get("icons") or ["message-circle", "tool", "bulb"]
-            shown_labels = [_shown(x) for x in labels[:3]]
+            shown_labels = [_shown(x) for x in labels[:2]]
+            keyword_hits = [sub for sub in subs if any(label and label in str(sub.get("text", "")) for label in shown_labels)]
+            keyword_windows = [[max(0.0, float(sub["start"]) - float(shot.get("start", 0)) - 0.18),
+                                min(float(shot.get("end", 0)) - float(shot.get("start", 0)),
+                                    float(sub["end"]) - float(shot.get("start", 0)) + 0.22)]
+                               for sub in keyword_hits]
             return_plan = {"kind": structured.get("kind", "flow"),
                            "motif": _semantic_motif(structured.get("motif", "generic"), src, shown_labels, lang),
                            "labels": shown_labels,
                            "color": RED if index % 2 else INK,
                            "icons": icons[:3],
                            "phase_starts": structured.get("phase_starts"),
+                           "keyword_windows": keyword_windows,
                            **timing}
             plans[sid] = return_plan
             continue
@@ -100,11 +106,16 @@ def auto_plan(timeline: dict, storyboard: dict | None = None, lang: str = "zh") 
         if not labels:
             quote = src.get("quote_en" if lang == "en" else "quote") or shot.get("quote")
             labels = [quote] if quote else []
-        labels = [_shown(x) for x in labels if str(x).strip()][:3]
+        labels = [_shown(x) for x in labels if str(x).strip()][:2]
         if not labels:
             labels = [_shown(src.get("act") or shot.get("quote") or narration, 12)]
+        keyword_hits = [sub for sub in subs if any(label and label in str(sub.get("text", "")) for label in labels)]
+        keyword_windows = [[max(0.0, float(sub["start"]) - float(shot.get("start", 0)) - 0.18),
+                            min(float(shot.get("end", 0)) - float(shot.get("start", 0)),
+                                float(sub["end"]) - float(shot.get("start", 0)) + 0.22)]
+                           for sub in keyword_hits]
         plans[sid] = {"kind": kind, "motif": motif or "generic", "labels": labels, "color": RED if index % 2 else INK,
-                      "icons": ["message-circle", "tool", "bulb"], **timing}
+                      "icons": ["message-circle", "tool", "bulb"], "keyword_windows": keyword_windows, **timing}
     return plans
 
 
@@ -161,6 +172,74 @@ def _arrow(cr, x1: float, y1: float, x2: float, y2: float, progress: float, colo
 def _label(cr, value: str, x: float, y: float, size: float, color, alpha: float) -> None:
     if value and alpha > 0:
         text(cr, value, size, x, y, color, a=alpha, weight=1)
+
+
+def _diagram_card(cr, x: float, y: float, w: float, h: float, alpha: float, unit: float) -> None:
+    """Give the thin SVG strokes a shared visual home that matches the 3D props."""
+    radius = 18 * unit
+    cr.save()
+    cr.new_sub_path()
+    cr.arc(x + w - radius, y + radius, radius, -math.pi / 2, 0)
+    cr.arc(x + w - radius, y + h - radius, radius, 0, math.pi / 2)
+    cr.arc(x + radius, y + h - radius, radius, math.pi / 2, math.pi)
+    cr.arc(x + radius, y + radius, radius, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+    cr.set_source_rgba(0.015, 0.035, 0.09, alpha * 0.48)
+    cr.fill_preserve()
+    cr.set_line_width(2.2 * unit)
+    cr.set_source_rgba(0.32, 0.82, 1.0, alpha * 0.42)
+    cr.stroke()
+    cr.set_line_width(3.2 * unit)
+    cr.set_source_rgba(1.0, 0.70, 0.30, alpha * 0.62)
+    cr.move_to(x + 26 * unit, y + 14 * unit)
+    cr.line_to(x + 76 * unit, y + 14 * unit)
+    cr.stroke()
+    cr.restore()
+
+
+def _mini_card(cr, x: float, y: float, w: float, h: float, label: str,
+               color, alpha: float, unit: float, active: float = 1.0) -> None:
+    radius = 12 * unit
+    cr.save()
+    cr.new_sub_path()
+    cr.arc(x + w - radius, y + radius, radius, -math.pi / 2, 0)
+    cr.arc(x + w - radius, y + h - radius, radius, 0, math.pi / 2)
+    cr.arc(x + radius, y + h - radius, radius, math.pi / 2, math.pi)
+    cr.arc(x + radius, y + radius, radius, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+    cr.set_source_rgba(*color, alpha * 0.12 * active)
+    cr.fill_preserve()
+    cr.set_line_width(2.2 * unit)
+    cr.set_source_rgba(*color, alpha * (0.72 if active > 0.5 else 0.28))
+    cr.stroke()
+    cr.restore()
+    _label(cr, label, x + w * 0.50, y + h * 0.68, 23 * unit, GOLD, alpha * (0.95 if active > 0.5 else 0.38))
+
+
+def _draw_comparison(cr, x0: float, y0: float, width: float, height: float,
+                     color, alpha: float, unit: float, labels: list[str]) -> None:
+    """Place two concepts side by side; never imply that one becomes the other."""
+    card_w, card_h = width * 0.34, height * 0.52
+    y = y0 - height * 0.12
+    _mini_card(cr, x0 + width * 0.03, y, card_w, card_h, labels[0] if labels else "反应",
+               color, alpha, unit)
+    _mini_card(cr, x0 + width * 0.63, y, card_w, card_h, labels[1] if len(labels) > 1 else "事实",
+               (0.35, 0.86, 1.0), alpha, unit)
+    _label(cr, "≠", x0 + width * 0.50, y + card_h * 0.68, 34 * unit, GOLD, alpha)
+
+
+def _draw_triad(cr, x0: float, y0: float, width: float, height: float,
+                color, alpha: float, unit: float, labels: list[str], focus_index: int | None = None) -> None:
+    """Three parallel slots for a classification or a three-question progression."""
+    labels = (labels + ["", "", ""])[:3]
+    gap = width * 0.045
+    card_w = (width * 0.91 - gap * 2) / 3
+    y = y0 - height * 0.10
+    palette = [(0.35, 0.86, 1.0), (1.0, 0.70, 0.30), (0.92, 0.42, 0.36)]
+    for index, label in enumerate(labels):
+        active = 1.0 if focus_index is None or focus_index == index else 0.28
+        x = x0 + width * 0.045 + index * (card_w + gap)
+        _mini_card(cr, x, y, card_w, height * 0.50, label, palette[index], alpha, unit, active)
 
 
 def _semantic_price_wave(cr, x0: float, y0: float, width: float, height: float,
@@ -296,6 +375,233 @@ def _semantic_motif(raw: str, src: dict, labels: list[str], lang: str) -> str:
     return correct_motif(raw, src, labels, lang)
 
 
+def price_state_phase(local: float, state: dict, duration: float) -> str:
+    """Return the narration-anchored phase used by the price renderer."""
+    event_at = min(duration, max(0.0, float(state.get("event_at", duration * 0.60))))
+    outcome_at = min(duration, max(event_at, float(state.get("outcome_at", duration * 0.82))))
+    if local < event_at:
+        return "volatility"
+    if local < outcome_at:
+        return "shock"
+    return "conditional_drop"
+
+
+def price_state_points(width: float, height: float) -> list[tuple[float, float]]:
+    """Relative price path: pre-shock fluctuation, then one downward move and hold."""
+    return [(0.0, 0.0), (width * 0.20, -height * 0.05),
+            (width * 0.38, height * 0.04), (width * 0.53, -height * 0.09),
+            (width * 0.66, -height * 0.03), (width * 0.78, -height * 0.16),
+            (width * 0.90, height * 0.16), (width, height * 0.16)]
+
+
+def _draw_price_state(film, cr, plan: dict, state: dict, t: float, start: float, end: float) -> None:
+    """Show one price entity moving from volatility into a conditional drop.
+
+    The lower state is deliberately held; there is no recovery checkmark or
+    profit cue because the narration only says an asset *may* fall in panic.
+    """
+    local = max(0.0, min(end - start, t - start))
+    duration = max(0.1, end - start)
+    p = ramp(local / duration, 0.03, 0.92)
+    alpha = ramp(local, 0.15, 0.85)
+    x0 = film.W * (0.52 if film.portrait else 0.58)
+    # Keep the semantic diagram in the upper sky band: the subtitle panel owns
+    # the lower band, while the robot and props own the horizon band.
+    y0 = film.ground - film.height * (0.85 if film.portrait else 0.77)
+    width = film.W * (0.34 if film.portrait else 0.24)
+    height = film.height * (0.25 if film.portrait else 0.32)
+    base = y0 + height * 0.42
+    points = [(x0 + px, base + py) for px, py in price_state_points(width, height)]
+    event_at = min(duration, max(0.0, float(state.get("event_at", duration * 0.60))))
+    outcome_at = min(duration, max(event_at, float(state.get("outcome_at", duration * 0.82))))
+    wave_progress = min(1.0, local / max(event_at, 0.1)) if local < event_at else 1.0
+    drop_progress = ramp(local, outcome_at, min(duration, outcome_at + 0.9))
+    cr.save()
+    # Before the outcome anchor, only the pre-shock price path is drawn.  This
+    # prevents a second, still-rising curve from surviving beside the drop.
+    _partial_line(cr, points[:6], wave_progress, 6 * film.u, INK, alpha)
+    _partial_line(cr, points[5:], drop_progress, 8 * film.u, RED, alpha)
+    phase = price_state_phase(local, state, duration)
+    if phase == "volatility":
+        label = state.get("initial_state", "价格波动")
+        colour = GOLD
+    elif phase == "shock":
+        label = state.get("change_condition", "恐慌冲击")
+        colour = RED
+    else:
+        label = state.get("subsequent_state", "可能下跌")
+        colour = GOLD
+    _label(cr, state.get("display", "价格线"), x0 + width * 0.06, base - height * 0.30,
+           27 * film.u, GOLD, alpha)
+    label_colour = colour if len(colour) == 4 else (*colour, 1.0)
+    _label(cr, label, x0 + width * 0.52, base + height * 0.62,
+           24 * film.u, label_colour, alpha)
+    # The event marker is a warning, not a success icon.
+    if local >= outcome_at:
+        bx, by = points[6]
+        cr.arc(bx, by, 17 * film.u, 0, 2 * math.pi)
+        cr.set_source_rgba(*RED, alpha * drop_progress)
+        cr.set_line_width(4 * film.u)
+        cr.stroke()
+    cr.restore()
+
+
+def _draw_object_state(film, cr, plan: dict, t: float, start: float, end: float) -> None:
+    """Draw one recognizable artifact moving through generic states.
+
+    This is intentionally a small adapter over the existing SVG/Cairo primitives,
+    not a new scene system.  It gives ``object_state`` a real renderer path while
+    keeping the artifact vocabulary supplied by the director plan.
+    """
+    if not plan or end <= start:
+        return
+    local = max(0.0, min(end - start, t - start))
+    duration = end - start
+    progress = local / max(duration, 0.1)
+    reveal_at = float(plan.get("reveal_at", 0.2))
+    alpha = ramp(local, reveal_at, min(duration, reveal_at + 0.7))
+    if alpha <= 0:
+        return
+    # Keep the state artifact inside the portrait safe area even when the
+    # legacy Robot camera is close on the left-side character.
+    x0 = film.W * (0.52 if film.portrait else 0.58)
+    y0 = film.ground - film.height * (0.84 if film.portrait else 0.78)
+    width = film.W * (0.34 if film.portrait else 0.24)
+    color = plan.get("color", INK)
+    state = plan.get("state_model") or {}
+    if state.get("entity") == "asset_price":
+        _draw_price_state(film, cr, plan, state, t, start, end)
+        return
+    labels = list(plan.get("state_labels") or plan.get("labels") or [])
+    labels = (labels + ["状态变化", "结果"])[:3]
+    cx = x0 + width * 0.50
+    cy = y0 + film.height * 0.08
+    # The same artifact remains on screen; its internal structure changes after
+    # the deficiency marker, rather than replacing it with an unrelated icon.
+    p = ramp(progress, 0.04, 0.90)
+    stage = 0 if p < 0.34 else (1 if p < 0.68 else 2)
+    artifact_x = x0 + width * (0.14 + 0.72 * p)
+    artifact_y = cy + 18 * math.sin(p * math.pi) * film.u
+    size = width * 0.18
+    cr.save()
+    cr.set_line_width(4 * film.u)
+    cr.set_source_rgba(*color, alpha)
+    cr.arc(artifact_x, artifact_y, size * 0.56, 0, 2 * math.pi)
+    cr.stroke()
+    if stage == 0:
+        _partial_line(cr, [(artifact_x - size * 0.32, artifact_y - size * 0.10),
+                           (artifact_x + size * 0.25, artifact_y + size * 0.16)],
+                      1.0, 4 * film.u, RED, alpha)
+        _label(cr, labels[0], artifact_x, artifact_y + size * 0.95, 24 * film.u, GOLD, alpha)
+    elif stage == 1:
+        _partial_line(cr, [(artifact_x - size * 0.32, artifact_y - size * 0.18),
+                           (artifact_x + size * 0.30, artifact_y - size * 0.18),
+                           (artifact_x + size * 0.30, artifact_y + size * 0.22)],
+                      1.0, 4 * film.u, RED, alpha)
+        cr.arc(artifact_x, artifact_y, size * 0.75, 0, 2 * math.pi)
+        cr.set_source_rgba(*RED, alpha * 0.75)
+        cr.stroke()
+        _label(cr, labels[1], artifact_x, artifact_y + size * 0.95, 24 * film.u, GOLD, alpha)
+    else:
+        _partial_line(cr, [(artifact_x - size * 0.34, artifact_y),
+                           (artifact_x - size * 0.08, artifact_y + size * 0.24),
+                           (artifact_x + size * 0.38, artifact_y - size * 0.28)],
+                      1.0, 5 * film.u, (0.35, 1.0, 0.58), alpha)
+        _label(cr, labels[2], artifact_x, artifact_y + size * 0.95, 24 * film.u, GOLD, alpha)
+    # A single path documents movement of the same artifact, not a relationship
+    # between unrelated nodes.
+    _partial_line(cr, [(x0 + width * 0.08, cy), (x0 + width * 0.92, cy)],
+                  p, 3 * film.u, color, alpha * 0.45)
+    cr.restore()
+
+
+def draw_strategy(film, cr, plan: dict, strategy: str, t: float, start: float, end: float) -> dict:
+    """Dispatch a director strategy to an existing renderer and return trace data."""
+    if strategy == "informational_diagram":
+        draw(film, cr, plan, t, start, end)
+        return {"strategy": strategy, "renderer": "robotfilm.svg_diagrams.draw",
+                "parameters": {"kind": plan.get("kind"), "motif": plan.get("motif"),
+                               "labels": plan.get("labels", [])}}
+    if strategy == "object_state":
+        _draw_object_state(film, cr, plan, t, start, end)
+        return {"strategy": strategy, "renderer": "robotfilm.svg_diagrams._draw_object_state",
+                "parameters": {"state_labels": plan.get("state_labels", plan.get("labels", [])),
+                               "primary_subject": plan.get("primary_subject", "")}}
+    # The legacy Robot scene has no independent contextual-demo renderer.  Keep
+    # the existing diagram as an explicit, reviewable fallback rather than
+    # silently pretending to have rendered a contextual scene.
+    draw(film, cr, plan, t, start, end)
+    return {"strategy": strategy, "renderer": "robotfilm.svg_diagrams.draw (fallback)",
+            "parameters": {"unsupported": "contextual_demonstration"}}
+
+
+def _draw_fde_semantic(cr, motif: str, x0: float, y0: float, width: float,
+                       height: float, reveal: float, color, alpha: float, unit: float,
+                       labels: list[str]) -> None:
+    """Show the FDE claim as objects and relationships, not decorative motion.
+
+    The phone-safe panel has three visual roles: technical capability, the FDE
+    handoff, and the operating/business result. Labels are deliberately sparse;
+    the icons carry the object identity and the arrows carry the relationship.
+    """
+    labels = (labels + ["业务结果"])[:2]
+    if motif == "fde_loop":
+        cx, cy = x0 + width * 0.50, y0 + height * 0.38
+        radius = min(width * 0.28, height * 0.30)
+        nodes = [(cx, cy - radius, "brain"), (cx + radius, cy, "building-skyscraper"),
+                 (cx, cy + radius, "tools"), (cx - radius, cy, "repeat")]
+        p = ramp(reveal, 0.0, 0.8)
+        for i, ((ax, ay, icon), (bx, by, _)) in enumerate(zip(nodes, nodes[1:] + nodes[:1])):
+            _arrow(cr, ax, ay, bx, by, ramp(p, i * 0.14, 0.55 + i * 0.12), RED, alpha, 3.5 * unit)
+        for i, (nx, ny, icon) in enumerate(nodes):
+            _icon(cr, icon, nx, ny, width * 0.18, ramp(p, i * 0.12, 0.55 + i * 0.12),
+                  color if i != 1 else RED, alpha)
+        _label(cr, labels[0], cx, cy - radius - width * 0.12, 22 * unit, GOLD, alpha)
+        _label(cr, labels[1], cx + radius * 0.72, cy + radius + width * 0.10, 22 * unit, GOLD, alpha)
+        return
+
+    if motif == "fde_compare":
+        left, right = x0 + width * 0.20, x0 + width * 0.80
+        cy = y0 + height * 0.40
+        p = ramp(reveal, 0.0, 0.8)
+        _icon(cr, "tools", left, cy, width * 0.22, p, color, alpha)
+        _icon(cr, "briefcase", right, cy, width * 0.22, p, RED, alpha)
+        _arrow(cr, left + width * 0.14, cy, right - width * 0.14, cy, ramp(p, 0.25, 0.85), RED, alpha, 4 * unit)
+        _icon(cr, "target", x0 + width * 0.50, cy, width * 0.14, ramp(p, 0.55, 1.0), GOLD[:3], alpha)
+        _label(cr, labels[0], left, cy + width * 0.20, 22 * unit, WHITE, alpha)
+        _label(cr, labels[1], right, cy + width * 0.20, 22 * unit, GOLD, alpha)
+        _label(cr, "FDE", x0 + width * 0.50, cy - width * 0.16, 20 * unit, GOLD, alpha)
+        return
+
+    if motif == "fde_gap":
+        left, right = x0 + width * 0.18, x0 + width * 0.82
+        cy = y0 + height * 0.40
+        p = ramp(reveal, 0.0, 0.75)
+        _icon(cr, "brain", left, cy, width * 0.24, p, color, alpha)
+        _icon(cr, "building-skyscraper", right, cy, width * 0.24, ramp(p, 0.18, 0.9), RED, alpha)
+        _arrow(cr, left + width * 0.15, cy, right - width * 0.15, cy, ramp(p, 0.25, 0.65), RED, alpha, 4 * unit)
+        _icon(cr, "tools", x0 + width * 0.50, cy, width * 0.16, ramp(p, 0.40, 0.9), GOLD[:3], alpha)
+        _label(cr, labels[0], left, cy + width * 0.20, 22 * unit, WHITE, alpha)
+        _label(cr, labels[1], right, cy + width * 0.20, 22 * unit, GOLD, alpha)
+        _label(cr, "FDE", x0 + width * 0.50, cy - width * 0.15, 20 * unit, GOLD, alpha)
+        return
+
+    # fde_pipeline / fde_result: capability -> integration -> operating result.
+    xs = [x0 + width * 0.17, x0 + width * 0.50, x0 + width * 0.83]
+    cy = y0 + height * 0.40
+    icons = ("brain", "tools", "target")
+    p = ramp(reveal, 0.0, 0.82)
+    for i, icon in enumerate(icons):
+        _icon(cr, icon, xs[i], cy, width * 0.20, ramp(p, i * 0.18, 0.58 + i * 0.15),
+              color if i < 2 else RED, alpha)
+        if i < 2:
+            _arrow(cr, xs[i] + width * 0.12, cy, xs[i + 1] - width * 0.12, cy,
+                   ramp(p, 0.20 + i * 0.18, 0.68 + i * 0.15), RED, alpha, 3.5 * unit)
+    _label(cr, labels[0], xs[0], cy + width * 0.20, 21 * unit, WHITE, alpha)
+    _label(cr, "FDE", xs[1], cy - width * 0.15, 20 * unit, GOLD, alpha)
+    _label(cr, labels[1], xs[2], cy + width * 0.20, 21 * unit, GOLD, alpha)
+
+
 def draw(film, cr, plan: dict, t: float, start: float, end: float) -> None:
     """Draw one diagram in the sky/world layer of the current Robot shot."""
     if not plan or end <= start:
@@ -306,15 +612,37 @@ def draw(film, cr, plan: dict, t: float, start: float, end: float) -> None:
     reveal = ramp(local, reveal_at, min(reveal_at + 1.0, max(reveal_at + 0.35, hold_until)))
     fade = 1 - ramp(local, max(reveal_at, hold_until - 0.45), hold_until + 0.18)
     alpha = reveal * fade * 0.95
+    keyword_windows = plan.get("keyword_windows") or []
+    if keyword_windows:
+        # The diagram is visible only while a matching subtitle keyword is
+        # being spoken, with a short lead/lag fade instead of a full-shot hold.
+        keyword_alpha = 0.0
+        for window_start, window_end in keyword_windows:
+            keyword_alpha = max(keyword_alpha,
+                                 ramp(local, float(window_start) - 0.12, float(window_start) + 0.10) *
+                                 (1 - ramp(local, float(window_end) - 0.12, float(window_end) + 0.16)))
+        alpha *= keyword_alpha
     if alpha <= 0:
         return
-    x0 = film.W * (0.56 if film.portrait else 0.53)
-    y0 = film.ground - film.height * (0.83 if film.portrait else 0.78)
-    width = film.W * (0.34 if film.portrait else 0.28)
+    # Portrait diagrams are a narrow upper-band companion to the subject, not
+    # a landscape card squeezed into a phone frame.
+    width = film.W * (0.29 if film.portrait else 0.28)
+    # Keep diagrams consistently to the robot's right.  The previous
+    # left/right auto-placement could put the diagram behind the robot when a
+    # prop occupied the right side, which made the layer feel like an overlap.
+    # A narrower landscape card leaves a reliable gap beside the robot.
+    x0 = film.W * (0.60 if film.portrait else 0.58)
+    y0 = film.ground - film.height * (1.05 if film.portrait else 0.83)
+    card_h = film.height * (0.27 if film.portrait else 0.38)
     color = plan.get("color", INK)
     labels = plan.get("labels") or [""]
     kind = plan.get("kind", "flow")
     motif = plan.get("motif", "generic")
+    if motif.startswith("fde_"):
+        _draw_fde_semantic(cr, motif, x0, y0, width, card_h, reveal, color, alpha, film.u, labels)
+        return
+    _diagram_card(cr, x0 - width * 0.06, y0 - film.height * (0.06 if film.portrait else 0.10),
+                  width * 1.06, card_h, alpha, film.u)
     cr.save()
     if motif == "price_labeled_wave":
         _semantic_price_wave(cr, x0, y0, width, film.height * 0.28, reveal,
@@ -479,8 +807,14 @@ def draw(film, cr, plan: dict, t: float, start: float, end: float) -> None:
         _icon(cr, "tool", cx + width * 0.80, cy, width * 0.25, ramp(reveal, 0.55, 1.0), color, alpha)
         _label(cr, labels[0], cx, cy + width * 0.19, 26 * film.u, GOLD, alpha)
         _label(cr, labels[-1], cx + width * 0.80, cy + width * 0.19, 26 * film.u, GOLD, alpha)
+    elif kind == "comparison_split":
+        _draw_comparison(cr, x0, y0, width, film.height * 0.28,
+                         color, alpha, film.u, labels)
+    elif kind in {"question_triad", "triad_sort"}:
+        _draw_triad(cr, x0, y0, width, film.height * 0.30,
+                    color, alpha, film.u, labels, plan.get("focus_index"))
     elif kind == "questions":
-        for i, label in enumerate(labels[:3]):
+        for i, label in enumerate(labels[:2]):
             yy = y0 + i * film.height * 0.11
             p = ramp(reveal, i * 0.18, min(1.0, 0.45 + i * 0.18))
             _icon(cr, "question-mark", x0 + width * 0.18, yy, width * 0.22, p, color, alpha)
@@ -506,7 +840,7 @@ def draw(film, cr, plan: dict, t: float, start: float, end: float) -> None:
         _icon(cr, "trending-up", x0 + width * 0.78, base - film.height * 0.12, width * 0.22, reveal, color, alpha)
         _label(cr, labels[0], x0 + width * 0.16, base + 34 * film.u, 28 * film.u, GOLD, alpha)
     else:
-        count = min(3, max(2, len(labels)))
+        count = min(2, max(1, len(labels)))
         gap = width / max(1, count - 1)
         icons = plan.get("icons") or ["bulb"]
         for i in range(count):

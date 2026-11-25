@@ -43,6 +43,8 @@ class DiagramIntent:
     reason: str = ""
     reveal_at: float = 0.15
     hold_until: float = 0.2
+    keyword_windows: list[list[float]] = field(default_factory=list)
+    focus_index: int | None = None
     layout: dict[str, Any] = field(default_factory=lambda: {
         "x": 0.56, "width": 0.34, "safe_right": 0.94, "label_max_chars": 12,
     })
@@ -64,14 +66,27 @@ _QUESTION = ("为什么", "敢不敢", "能不能", "是否", "是不是", "什�
 def correct_motif(raw: str, src: dict[str, Any], labels: list[str], lang: str = "zh") -> str:
     """Correct a visually plausible but semantically wrong generated motif."""
     motif = str(raw or "generic")
-    if motif != "audio_to_text":
-        return motif
     source = " ".join([
         str(src.get("narration_en" if lang == "en" else "narration", "")),
         str(src.get("visual", "")),
         str(src.get("quote_en" if lang == "en" else "quote", "")),
         " ".join(labels),
     ]).lower()
+    # FDE is a concrete integration story. Route its generic storyboard
+    # diagrams to object/relationship drawings instead of decorative waves.
+    fde_cues = ("fde", "forward deployed", "前沿部署", "技术能力", "业务流程",
+                "技术研发", "产品开发", "业务落地", "真实业务", "业务结果", "银行系统", "贷款审核",
+                "技术越先进", "连接技术", "应用场景")
+    if motif in {"generic", "cycle"} and any(cue in source for cue in fde_cues):
+        if any(cue in source for cue in ("反馈", "循环", "cycle", "feedback")):
+            return "fde_loop"
+        if any(cue in source for cue in ("区别", "传统", "compare", "类比")):
+            return "fde_compare"
+        if any(cue in source for cue in ("价值", "不等于", "gap", "生产力")):
+            return "fde_gap"
+        return "fde_pipeline"
+    if motif != "audio_to_text":
+        return motif
     audio_cues = ("录音", "音频", "声音", "麦克风", "audio", "voice", "microphone", "sound")
     terminal_cues = ("终端", "命令行", "cli", "terminal", "code", "代码", "工具", "tool")
     if any(cue in source for cue in terminal_cues) and not any(cue in source for cue in audio_cues):
@@ -112,14 +127,28 @@ def _intent(shot: dict[str, Any], source: dict[str, Any] | None, index: int, lan
     base = dict(src.get(f"diagram_{lang}") or src.get("diagram")
                 or shot.get(f"diagram_{lang}") or shot.get("diagram") or {})
     labels = [str(x).strip() for x in base.get("labels", []) if str(x).strip()]
-    reveal_at = max(0.15, subs[0]["start"]) if subs else 0.15
-    hold_until = max(0.2, subs[-1]["end"]) if subs else max(0.2, end - start)
+    hits = [sub for sub in subs if any(label and label in sub["text"] for label in labels)]
+    if hits:
+        # Keep the semantic layer aligned to the spoken subtitle window.  A
+        # small visual fade is handled by the renderer; shifting the plan
+        # itself earlier makes diagrams appear before the claim is spoken.
+        keyword_windows = [[max(0.0, sub["start"]), min(end - start, sub["end"])] for sub in hits]
+        reveal_at = max(0.15, keyword_windows[0][0])
+        hold_until = max(0.2, keyword_windows[-1][1])
+    else:
+        keyword_windows = []
+        reveal_at = max(0.15, subs[0]["start"]) if subs else 0.15
+        hold_until = max(0.2, subs[-1]["end"]) if subs else max(0.2, end - start)
     motif = correct_motif(str(base.get("motif") or "generic"),
                           {**src, "narration": narration}, labels, lang)
-    intent = DiagramIntent(sid, start, end, narration, True, labels=labels[:3],
-                           kind=str(base.get("kind") or "flow"), motif=motif,
+    raw_kind = str(base.get("kind") or "flow")
+    label_limit = 3
+    intent = DiagramIntent(sid, start, end, narration, True, labels=labels[:label_limit],
+                           kind=raw_kind, motif=motif,
                            icons=list(base.get("icons") or []),
-                           reveal_at=reveal_at, hold_until=hold_until)
+                           focus_index=(int(base["focus_index"]) if base.get("focus_index") is not None else None),
+                           reveal_at=reveal_at, hold_until=hold_until,
+                           keyword_windows=keyword_windows)
 
     if base and (labels or base.get("kind")):
         intent.concept = labels[0] if labels else "镜头关键词"
@@ -387,16 +416,20 @@ def renderer_plans(timeline: dict[str, Any], storyboard: dict[str, Any] | None,
         if not item.get("enabled", True):
             continue
         labels = item.get("labels") or []
+        kind = item.get("kind", "flow")
+        label_limit = 3
         out[int(item["shot_id"])] = {
-            "kind": item.get("kind", "flow"), "motif": item.get("motif", "generic"),
-            "labels": labels[:3], "icons": (item.get("icons") or [])[:3],
+            "kind": kind, "motif": item.get("motif", "generic"),
+            "labels": labels[:label_limit], "icons": (item.get("icons") or [])[:3],
             "color": (0.96, 0.98, 1.0),
             "reveal_at": float(item.get("reveal_at", 0.15)),
             "hold_until": max(0.2, float(item.get("hold_until",
                         float(item.get("end", 1)) - float(item.get("start", 0))))),
+            "keyword_windows": item.get("keyword_windows") or [],
             "phase_starts": [a["start"] for a in item.get("actions", [])],
             "concept": item.get("concept", ""), "relation": item.get("relation", ""),
             "arrow_policy": item.get("arrow_policy", "none"),
+            "focus_index": item.get("focus_index"),
             "prop_roles": item.get("prop_roles", []),
         }
     return out

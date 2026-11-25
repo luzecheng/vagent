@@ -26,7 +26,7 @@ from .spec import SPEC_VERSION, Storyboard, load_storyboard
 LEVEL_ICON = {"error": "🔴", "warn": "🟡", "info": "ℹ️"}
 LEVEL_ORDER = {"error": 0, "warn": 1, "info": 2}
 PROMOTABLE = {"SCRIPT001"}          # --strict upgrades only warnings that block a re-render
-DIAGRAM_KINDS = {"flow", "questions", "cycle", "trend"}
+DIAGRAM_KINDS = {"flow", "questions", "cycle", "trend", "comparison_split", "question_triad", "triad_sort"}
 # Keep in sync with src/vagent/plan/schema.py DiagramModel.motif
 DIAGRAM_MOTIFS = frozenset({
     "terminal_door", "computer_workshop", "chat_wall", "audio_to_text", "idea_to_tool",
@@ -219,6 +219,11 @@ def _check_storyboard_text(board: Storyboard, report: Report) -> None:
         if not isinstance(shot.params, dict):
             _add(report, "error", "SB006", f"镜头 {shot.id} 的 params 必须是对象", "storyboard.json")
         _check_quote_and_highlight(shot, report)
+        for segment in re.split(r"[，。！？；、\s]+", shot.narration):
+            if len(segment) > 28:
+                _add(report, "warn", "SB010",
+                     f"镜头 {shot.id} 旁白含有较长未断句片段（{len(segment)}字：'{segment[:12]}...'），竖屏字幕可能排版过紧",
+                     "storyboard.json")
 
     english = [bool(shot.narration_en.strip()) for shot in board.shots]
     if any(english) and not all(english):

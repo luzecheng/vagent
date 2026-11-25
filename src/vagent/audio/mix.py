@@ -7,11 +7,12 @@ import re
 import subprocess
 
 import numpy as np
+import os
 import soundfile as sf
 
 from .music import SR, compose, duck_gain
 
-VOICE_LUFS = -16.0
+VOICE_LUFS = float(os.environ.get("VAGENT_VOICE_LUFS", "-16.0"))
 MUSIC_BELOW_VOICE_LU = 14.0  # music sits this far under the voice before ducking
 
 
