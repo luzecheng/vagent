@@ -16,6 +16,7 @@ import argparse
 import copy
 import hashlib
 import importlib.util
+import io
 import json
 import math
 import os
@@ -34,6 +35,7 @@ from PIL import Image
 from scipy import ndimage
 
 from vagent import config as configmod
+from story import narrate as narration
 from story.render import FPS
 from story.stage import GOLD, WHITE, ramp, text
 
@@ -45,7 +47,7 @@ from .series_assets import validate as validate_series_assets
 from .walker import STAND, Walker, blend, cutout, load_side_parts, walk_pose
 from .world import HORIZON, WIDE, StoryWorld, World, soft_ellipse
 from .broll import prepare as prepare_broll
-from .manim_selector import select_and_render
+from .manim_selector import extract_overlay_frame, prepare_sky_overlay, select_and_render
 from vagent.visual.director import build_and_write
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -256,7 +258,8 @@ class Film(WordsFilm):
 
     def __init__(self, folder: Path, timeline: dict, W: int, H: int, beats, lang: str, world: str = "robot",
                  svg_diagrams: bool | None = None, director_plan_path: Path | None = None,
-                 director_strategy_dispatch: bool = False):
+                 director_strategy_dispatch: bool = False, render_sky_overlay_in_cairo: bool = True,
+                 sky_overlay_time_offset: float = 0.0):
         self.W, self.H, self.portrait = W, H, H > W
         self.u = min(W, H) / 1080
         self.tl, self.shots, self.lang = timeline, timeline["shots"], lang
@@ -298,9 +301,18 @@ class Film(WordsFilm):
         board_path = folder / "storyboard.json"
         board = json.loads(board_path.read_text(encoding="utf-8")) if board_path.is_file() else None
         self.diagram_plans = {}
+        self.sky_overlay = prepare_sky_overlay(
+            folder, beats, lang,
+            fps=int(getattr(beats, "MANIM_DIAGRAM_FPS", 30)),
+            timeline=timeline,
+            storyboard=board,
+        )
+        self.render_sky_overlay_in_cairo = bool(render_sky_overlay_in_cairo)
+        self.sky_overlay_time_offset = float(sky_overlay_time_offset)
+        self._sky_overlay_frame_cache = {}
         self.auto_manim_diagrams = select_and_render(
             folder, timeline, board, lang,
-            enabled=bool(getattr(beats, "MANIM_AUTO", True)),
+            enabled=bool(getattr(beats, "MANIM_AUTO", True)) and not bool(self.sky_overlay),
             fps=30,
         )
         self.director_dispatch = {}
@@ -1205,7 +1217,7 @@ class Film(WordsFilm):
         # Manim is the only explanatory overlay renderer.  If a shot has no
         # Manim asset, its meaning is carried by the robot, props and native
         # motion rather than by a second diagram system.
-        self._draw_manim_diagram(cr, int(s.get("id", i + 1)), lt)
+        self._draw_manim_diagram(cr, int(s.get("id", i + 1)), lt, t)
         self._draw_broll(cr, int(s.get("id", i + 1)), lt)
         if angle == "over_shoulder" and ak > 0:    # the robot is the camera's shoulder, in front, below
             # its drawing is cut by its own left and bottom edges: put those beyond the frame's edges
@@ -1217,7 +1229,62 @@ class Film(WordsFilm):
         self._foreground(cr, t)
         self._words(cr, i, t)
 
-    def _draw_manim_diagram(self, cr, shot_id, lt):
+    def _sky_overlay_cover_window(self) -> tuple[float, float]:
+        """Return (fade_in_start_s, fade_in_dur_s) so the opening cover card stays unobstructed."""
+        cover = self.tl.get("cover") or {}
+        if not self.show_cover or not cover.get("title") or not self.shots:
+            return 0.0, 0.0
+        cover_end = float(self.shots[0]["start"]) + float(narration.LEAD_IN)
+        fade_dur = 0.45
+        fade_start = max(0.0, cover_end - fade_dur)
+        return fade_start, fade_dur
+
+    def _sky_overlay_rect(self):
+        spec = self.sky_overlay
+        if not spec:
+            return None
+        _, ref_w, ref_h = FORMATS.get(self.lang, ("portrait", 1080, 1920))
+        sx = self.W / max(1, ref_w)
+        sy = self.H / max(1, ref_h)
+        raw_x, raw_y = spec["x"], spec["y"]
+        x = raw_x * self.W if 0.0 <= raw_x <= 1.0 else raw_x * sx
+        y = raw_y * self.H if 0.0 <= raw_y <= 1.0 else raw_y * sy
+        w = spec["width"] * sx if spec.get("width") is not None else None
+        h = spec["height"] * sy if spec.get("height") is not None else None
+        return x, y, w, h, sx, sy
+
+    def _draw_manim_diagram(self, cr, shot_id, lt, t=None):
+        if self.sky_overlay:
+            if not self.render_sky_overlay_in_cairo:
+                return
+            abs_t = (0.0 if t is None else float(t)) + self.sky_overlay_time_offset
+            fade_start, fade_dur = self._sky_overlay_cover_window()
+            cover_k = ramp(abs_t, fade_start, fade_start + fade_dur) if fade_dur > 0.0 else 1.0
+            if cover_k <= 0.001:
+                return
+            ts = abs_t + float(self.sky_overlay.get("start_offset", 0.0))
+            key = round(max(0.0, ts), 2)
+            surf = self._sky_overlay_frame_cache.get(key)
+            if surf is None:
+                png_bytes = extract_overlay_frame(self.sky_overlay["video"], key)
+                if not png_bytes:
+                    return
+                try:
+                    surf = cairo.ImageSurface.create_from_png(io.BytesIO(png_bytes))
+                except (OSError, cairo.Error):
+                    return
+                self._sky_overlay_frame_cache[key] = surf
+            iw, ih = surf.get_width(), surf.get_height()
+            x, y, w, h, sx, sy = self._sky_overlay_rect()
+            scale_x = (w / max(1, iw)) if w is not None else sx
+            scale_y = (h / max(1, ih)) if h is not None else sy
+            cr.save()
+            cr.translate(x, y)
+            cr.scale(scale_x, scale_y)
+            cr.set_source_surface(surf, 0, 0)
+            cr.paint_with_alpha(float(self.sky_overlay.get("alpha", 1.0)) * cover_k)
+            cr.restore()
+            return
         frames = self.manim_diagrams.get(shot_id)
         if not frames:
             return
@@ -1450,7 +1517,8 @@ def clip_timeline(timeline: dict, start: float, end: float) -> dict:
 def _render_part(args):
     folder, tl, W, H, lang, fps, first, last, out, world, svg_diagrams, director_plan_path, director_dispatch = args
     film = Film(Path(folder), tl, W, H, load_beats(Path(folder)), lang, world, svg_diagrams,
-                Path(director_plan_path) if director_plan_path else None, director_dispatch)
+                Path(director_plan_path) if director_plan_path else None, director_dispatch,
+                render_sky_overlay_in_cairo=False)
     preset = os.environ.get("ROBOT_X264_PRESET", "fast")
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}",
                            "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", preset, "-tune", "animation",
@@ -1598,6 +1666,7 @@ def main(argv=None):
         name, W, H = FORMATS[lang]
         tl = normalize_timeline(merged_timeline(folder, lang))
         source_voice = folder / "build" / f"voice{tag}.wav"
+        clip_start = 0.0
         if args.clip_start or args.clip_end is not None:
             clip_start = max(0.0, float(args.clip_start))
             clip_end = float(args.clip_end) if args.clip_end is not None else float(tl["duration"])
@@ -1610,7 +1679,7 @@ def main(argv=None):
         if director_plan_path:
             print("using director plan", director_plan_path, flush=True)
         film = Film(folder, tl, W, H, beats, lang, args.world, args.svg_diagrams, director_plan_path,
-                    args.director_strategy_dispatch)
+                    args.director_strategy_dispatch, sky_overlay_time_offset=clip_start)
         trace_path = folder / "robot2/review" / f"renderer_trace_{lang}.json"
         trace_path.parent.mkdir(parents=True, exist_ok=True)
         trace_path.write_text(json.dumps({"director_plan": str(director_plan_path) if director_plan_path else None,
@@ -1644,9 +1713,46 @@ def main(argv=None):
                 parts = pool.map(_render_part, jobs)
             listing = Path(tmp) / "parts.txt"
             listing.write_text("".join(f"file '{p}'\n" for p in parts))
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
-                            "-i", str(final), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a",
-                            "192k", "-shortest", "-movflags", "+faststart", str(out)], check=True)
+            if film.sky_overlay:
+                ov = film.sky_overlay
+                _, ref_w, ref_h = FORMATS[lang]
+                sx, sy = W / max(1, ref_w), H / max(1, ref_h)
+                ox = int(round(ov["x"] * W)) if 0.0 <= ov["x"] <= 1.0 else int(round(ov["x"] * sx))
+                oy = int(round(ov["y"] * H)) if 0.0 <= ov["y"] <= 1.0 else int(round(ov["y"] * sy))
+                ov_filters = []
+                if ov.get("width") is not None and ov.get("height") is not None:
+                    ov_filters.append(f"scale={int(round(ov['width'] * sx))}:{int(round(ov['height'] * sy))}")
+                elif abs(sx - 1.0) > 1e-3 or abs(sy - 1.0) > 1e-3:
+                    ov_filters.append(f"scale=iw*{sx:.6f}:ih*{sy:.6f}")
+                alpha = float(ov.get("alpha", 1.0))
+                if alpha < 0.999:
+                    ov_filters.append(f"format=rgba,colorchannelmixer=aa={alpha:.3f}")
+                fade_start, fade_dur = film._sky_overlay_cover_window()
+                if fade_dur > 0.0 and clip_start < fade_start + fade_dur:
+                    rel_st = max(0.0, fade_start - clip_start)
+                    rel_dur = max(0.05, fade_start + fade_dur - max(clip_start, fade_start))
+                    ov_filters.append(f"format=rgba,fade=t=in:st={rel_st:.3f}:d={rel_dur:.3f}:alpha=1")
+                ov_chain = f"[1:v]{','.join(ov_filters)}[ov]" if ov_filters else "[1:v]null[ov]"
+                filter_complex = f"{ov_chain};[0:v][ov]overlay={ox}:{oy}:shortest=1:format=auto[v]"
+                ov_seek = max(0.0, clip_start + float(ov.get("start_offset", 0.0)))
+                ov_cmd = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing)]
+                if ov_seek > 0.0:
+                    ov_cmd.extend(["-ss", f"{ov_seek:.3f}"])
+                preset = os.environ.get("ROBOT_X264_PRESET", "fast")
+                ov_cmd.extend([
+                    "-i", str(ov["video"]),
+                    "-i", str(final),
+                    "-filter_complex", filter_complex,
+                    "-map", "[v]", "-map", "2:a",
+                    "-c:v", "libx264", "-preset", preset, "-tune", "animation",
+                    "-crf", "18", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out),
+                ])
+                subprocess.run(ov_cmd, check=True)
+            else:
+                subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
+                                "-i", str(final), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a",
+                                "192k", "-shortest", "-movflags", "+faststart", str(out)], check=True)
         embed_artwork(out, cover_png)
         update_manifest(folder, phase="render-complete", source_text=source_text, origin=str(folder),
                         renderer={"pipeline": "robot_story", "lang": args.lang, "world": args.world,

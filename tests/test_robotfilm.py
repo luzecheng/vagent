@@ -468,3 +468,35 @@ def test_explicit_svg_flag_cannot_reenable_retired_renderer(tmp_path):
     timeline = {"duration": 4.0, "shots": shots}
     assert Film(tmp_path, timeline, 1080, 1920, off, "zh", svg_diagrams=True).svg_diagrams is False
     assert Film(tmp_path, timeline, 1080, 1920, on, "zh", svg_diagrams=False).svg_diagrams is False
+
+
+def test_sky_overlay_resolves_video_and_disables_legacy_auto_manim(tmp_path):
+    _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
+    fake_mov = tmp_path / "robot2/manim/sky_zh/demo.mov"
+    fake_mov.parent.mkdir(parents=True, exist_ok=True)
+    fake_mov.write_bytes(b"fake-mov")
+    shots = [{"id": 1, "start": 0.0, "end": 4.0, "voice_end": 3.7}]
+    mod = types.SimpleNamespace(
+        BEATS={},
+        MACHINE=None,
+        PROPS=list("abcdefghi"),
+        COVER_TITLE=True,
+        MANIM_AUTO=True,
+        MANIM_SKY_OVERLAY={
+            "zh": {"video": "robot2/manim/sky_zh/demo.mov", "x": 40, "y": 385, "width": 1000, "height": 600},
+        },
+    )
+    tl = {"duration": 4.0, "shots": shots, "cover": {"title": "Cover Title", "subtitle": "Sub"}}
+    film = Film(tmp_path, tl, 1080, 1920, mod, "zh")
+    assert film.sky_overlay is not None
+    assert film.sky_overlay["video"] == fake_mov
+    assert film.auto_manim_diagrams == {}
+    assert film._sky_overlay_rect() == (40.0, 385.0, 1000.0, 600.0, 1.0, 1.0)
+    fade_start, fade_dur = film._sky_overlay_cover_window()
+    assert fade_start > 0.0 and fade_dur > 0.0, "cover window keeps t=0 unobstructed before sky overlay fades in"
+    # Preview half-resolution scales overlay rect proportionally
+    preview = Film(tmp_path, tl, 540, 960, mod, "zh")
+    assert preview._sky_overlay_rect() == (20.0, 192.5, 500.0, 300.0, 0.5, 0.5)
+    # Unconfigured language without storyboard stays None
+    en_film = Film(tmp_path, tl, 1080, 1920, mod, "en")
+    assert en_film.sky_overlay is None

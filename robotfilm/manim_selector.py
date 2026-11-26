@@ -284,3 +284,423 @@ def select_and_render(folder: Path, timeline: dict, storyboard: dict | None, lan
         report["shots"].append(row)
     (cache_root / "selection.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     return selected
+
+
+def _auto_sky_scene_source(shots_data: list[dict], lang: str, duration: float) -> str:
+    payload_json = json.dumps(shots_data, ensure_ascii=False)
+    is_en = lang == "en"
+    return f'''"""Auto-generated below-the-moon continuous Manim sky overlay ({lang})."""
+from __future__ import annotations
+
+import math
+import numpy as np
+from manim import *
+
+config.pixel_width = 1000
+config.pixel_height = 600
+config.frame_width = 10.0
+config.frame_height = 6.0
+config.frame_rate = 30
+config.transparent = True
+
+FONT = "Noto Sans CJK SC"
+IS_EN = {is_en!r}
+DURATION = {float(duration):.3f}
+SHOTS = {payload_json}
+
+C_RED = "#FF5A6E"
+C_MINT = "#34E8B8"
+C_GOLD = "#FFD166"
+C_WHITE = "#F8FAFC"
+C_MUTED = "#B8C7E0"
+C_PANEL = "#091126"
+C_BORDER = "#4E6899"
+
+
+def label_text(text: str, size: float = 28, color=C_WHITE, weight=BOLD, max_w: float | None = None) -> Text:
+    mob = Text(str(text), font=FONT, font_size=size, color=color, weight=weight)
+    if max_w is not None and mob.width > max_w:
+        mob.scale(max_w / mob.width)
+    return mob
+
+
+def pill_badge(
+    text: str,
+    size: float = 24,
+    text_color=C_WHITE,
+    fill_color=C_PANEL,
+    fill_opacity: float = 0.92,
+    stroke_color=C_BORDER,
+    stroke_width: float = 2.2,
+    pad_x: float = 0.24,
+    pad_y: float = 0.13,
+    max_w: float | None = None,
+) -> VGroup:
+    inner_max = (max_w - pad_x * 2) if max_w is not None else None
+    lbl = label_text(text, size=size, color=text_color, weight=BOLD, max_w=inner_max)
+    bg = RoundedRectangle(
+        width=lbl.width + pad_x * 2,
+        height=lbl.height + pad_y * 2,
+        corner_radius=0.14,
+        fill_color=fill_color,
+        fill_opacity=fill_opacity,
+        stroke_color=stroke_color,
+        stroke_width=stroke_width,
+    )
+    lbl.move_to(bg.get_center())
+    return VGroup(bg, lbl)
+
+
+def wrap_line(text: str, limit: int) -> str:
+    s = str(text or "").strip()
+    if len(s) <= limit:
+        return s
+    if IS_EN:
+        words = s.split()
+        lines, cur = [], ""
+        for w in words:
+            cand = f"{{cur}} {{w}}".strip()
+            if len(cand) <= limit or not cur:
+                cur = cand
+            else:
+                lines.append(cur)
+                cur = w
+        if cur:
+            lines.append(cur)
+        return "\\n".join(lines[:2])
+    return s[:limit] + "\\n" + s[limit : limit * 2]
+
+
+class AutoSkyExplain(Scene):
+    def setup(self):
+        self._t = 0.0
+
+    def go(self, *anims, run_time: float = 0.55, rate_func=smooth):
+        rt = max(0.12, float(run_time))
+        self.play(*anims, run_time=rt, rate_func=rate_func)
+        self._t += rt
+
+    def sync_to(self, target_t: float):
+        dt = float(target_t) - self._t
+        if dt > 0.04:
+            self.wait(dt)
+            self._t += dt
+
+    def construct(self):
+        stage = RoundedRectangle(
+            width=9.6,
+            height=5.65,
+            corner_radius=0.30,
+            fill_color=C_PANEL,
+            fill_opacity=0.54,
+            stroke_color=C_BORDER,
+            stroke_opacity=0.45,
+            stroke_width=1.8,
+        )
+        self.go(FadeIn(stage), run_time=0.40)
+
+        active = VGroup()
+        for idx, shot in enumerate(SHOTS):
+            t0 = float(shot["start"])
+            t1 = float(shot["end"])
+            dur = max(1.2, t1 - t0)
+            kind = str(shot.get("kind") or "flow").lower()
+            title = str(shot.get("title") or "").strip()
+            labels = [str(x).strip() for x in (shot.get("labels") or []) if str(x).strip()][:3]
+            if not labels:
+                labels = ["Observe", "Analyze", "Act"] if IS_EN else ["观察", "判断", "行动"]
+            narration = str(shot.get("narration") or "").strip()
+
+            self.sync_to(max(self._t, t0))
+            if len(active) > 0:
+                self.go(FadeOut(active, shift=UP * 0.18), run_time=min(0.35, dur * 0.14))
+                self.remove(active)
+                active = VGroup()
+
+            hdr = pill_badge(
+                title or (f"Point {{idx + 1:02d}}" if IS_EN else f"要点 {{idx + 1:02d}}"),
+                size=28 if not IS_EN else 25,
+                text_color=C_GOLD,
+                fill_color="#1B1609",
+                stroke_color=C_GOLD,
+                stroke_width=2.4,
+                pad_x=0.30,
+                pad_y=0.11,
+                max_w=8.6,
+            ).to_edge(UP, buff=0.36)
+
+            group = VGroup(hdr)
+            self.go(FadeIn(hdr, shift=DOWN * 0.12), run_time=min(0.42, dur * 0.18))
+
+            if kind == "comparison_split" and len(labels) >= 2:
+                left_b = pill_badge(
+                    labels[0], size=30 if not IS_EN else 26, text_color=C_RED,
+                    fill_color="#2D0C16", stroke_color=C_RED, stroke_width=2.8,
+                    pad_x=0.30, pad_y=0.22, max_w=3.7,
+                ).move_to(np.array([-1.95, 0.05, 0.0]))
+                right_b = pill_badge(
+                    labels[1], size=30 if not IS_EN else 26, text_color=C_MINT,
+                    fill_color="#082824", stroke_color=C_MINT, stroke_width=2.8,
+                    pad_x=0.30, pad_y=0.22, max_w=3.7,
+                ).move_to(np.array([1.95, 0.05, 0.0]))
+                sep_sym = label_text("⊥" if ("dim" in title.lower() or "维度" in title) else "≠", size=50, color=C_GOLD).move_to(np.array([0.0, 0.05, 0.0]))
+
+                self.go(
+                    FadeIn(left_b, shift=RIGHT * 0.2),
+                    FadeIn(right_b, shift=LEFT * 0.2),
+                    run_time=min(0.55, dur * 0.20),
+                )
+                self.go(
+                    left_b.animate.move_to(np.array([-2.42, 0.05, 0.0])),
+                    right_b.animate.move_to(np.array([2.42, 0.05, 0.0])),
+                    FadeIn(sep_sym, scale=1.5),
+                    run_time=min(0.60, dur * 0.22),
+                )
+                group.add(left_b, right_b, sep_sym)
+                if len(labels) >= 3:
+                    foot = pill_badge(
+                        labels[2], size=24 if not IS_EN else 22, text_color=C_WHITE,
+                        fill_color="#0D1C3A", stroke_color=C_MINT, stroke_width=2.4,
+                        pad_x=0.32, pad_y=0.13, max_w=7.8,
+                    ).to_edge(DOWN, buff=0.45)
+                    self.go(FadeIn(foot, shift=UP * 0.16), run_time=min(0.45, dur * 0.16))
+                    group.add(foot)
+
+            elif kind == "question_triad" and len(labels) >= 2:
+                card_l = RoundedRectangle(width=4.0, height=2.25, corner_radius=0.20, fill_color="#082421", fill_opacity=0.88, stroke_color=C_MINT, stroke_width=2.6).move_to(np.array([-2.20, -0.05, 0.0]))
+                card_r = RoundedRectangle(width=4.0, height=2.25, corner_radius=0.20, fill_color="#2A0D16", fill_opacity=0.88, stroke_color=C_RED, stroke_width=2.6).move_to(np.array([2.20, -0.05, 0.0]))
+                t_l = label_text(wrap_line(labels[0], 14 if IS_EN else 8), size=28 if not IS_EN else 24, color=C_MINT, max_w=3.4).move_to(card_l)
+                t_r = label_text(wrap_line(labels[1], 14 if IS_EN else 8), size=28 if not IS_EN else 24, color=C_RED, max_w=3.4).move_to(card_r)
+                self.go(FadeIn(card_l, shift=RIGHT * 0.2), FadeIn(t_l), run_time=min(0.55, dur * 0.22))
+                self.go(FadeIn(card_r, shift=LEFT * 0.2), FadeIn(t_r), run_time=min(0.55, dur * 0.22))
+                group.add(card_l, card_r, t_l, t_r)
+                if len(labels) >= 3:
+                    foot = pill_badge(labels[2], size=23, text_color=C_GOLD, fill_color="#201806", stroke_color=C_GOLD, stroke_width=2.2, max_w=7.8).to_edge(DOWN, buff=0.38)
+                    self.go(FadeIn(foot, shift=UP * 0.14), run_time=min(0.40, dur * 0.15))
+                    group.add(foot)
+
+            elif kind == "cycle" and len(labels) >= 2:
+                wing_l = RoundedRectangle(width=3.85, height=2.35, corner_radius=0.22, fill_color="#2A1219", fill_opacity=0.88, stroke_color=C_GOLD, stroke_width=2.8).move_to(np.array([-2.30, -0.25, 0.0]))
+                wing_r = RoundedRectangle(width=3.85, height=2.35, corner_radius=0.22, fill_color="#092623", fill_opacity=0.88, stroke_color=C_MINT, stroke_width=2.8).move_to(np.array([2.30, -0.25, 0.0]))
+                wl_t = label_text(wrap_line(labels[0], 14 if IS_EN else 8), size=30 if not IS_EN else 25, color=C_GOLD, max_w=3.3).move_to(wing_l)
+                wr_t = label_text(wrap_line(labels[1], 14 if IS_EN else 8), size=30 if not IS_EN else 25, color=C_MINT, max_w=3.3).move_to(wing_r)
+                core = VGroup(
+                    Circle(radius=0.36, color=C_GOLD, stroke_width=3.0, fill_color="#1A1506", fill_opacity=0.96),
+                    label_text("+", size=34, color=C_GOLD),
+                ).move_to(np.array([0.0, -0.25, 0.0]))
+                self.go(FadeIn(wing_l, shift=RIGHT * 0.25), FadeIn(wl_t), run_time=min(0.55, dur * 0.22))
+                self.go(FadeIn(wing_r, shift=LEFT * 0.25), FadeIn(wr_t), FadeIn(core, scale=0.6), run_time=min(0.60, dur * 0.24))
+                group.add(wing_l, wing_r, wl_t, wr_t, core)
+                if len(labels) >= 3:
+                    foot = pill_badge(labels[2], size=24, text_color=C_WHITE, fill_color="#0D1C3A", stroke_color=C_GOLD, stroke_width=2.4, max_w=7.8).to_edge(DOWN, buff=0.36)
+                    self.go(FadeIn(foot, shift=UP * 0.14), run_time=min(0.40, dur * 0.15))
+                    group.add(foot)
+
+            else:
+                # Flow / multi-step luminous track with animated light pulse
+                n = len(labels)
+                xs = np.linspace(-3.0, 3.0, n) if n > 1 else [0.0]
+                palette = [C_RED, C_GOLD, C_MINT]
+                fills = ["#2A0E17", "#261E08", "#082824"]
+                nodes = []
+                arrows = []
+                for i_n, lab in enumerate(labels):
+                    col = palette[i_n % len(palette)]
+                    fl = fills[i_n % len(fills)]
+                    box = pill_badge(
+                        lab, size=27 if not IS_EN else 23, text_color=C_WHITE,
+                        fill_color=fl, stroke_color=col, stroke_width=2.6,
+                        pad_x=0.26, pad_y=0.22, max_w=2.65 if n == 3 else 3.8,
+                    ).move_to(np.array([xs[i_n], -0.10, 0.0]))
+                    nodes.append(box)
+                for i_n, box in enumerate(nodes):
+                    self.go(FadeIn(box, scale=0.90), run_time=min(0.36, dur * 0.14))
+                    group.add(box)
+                    if i_n + 1 < len(nodes):
+                        arr = Arrow(box.get_right() + RIGHT * 0.06, nodes[i_n + 1].get_left() + LEFT * 0.06, color=C_GOLD, stroke_width=3.6, buff=0, max_tip_length_to_length_ratio=0.25)
+                        self.go(GrowArrow(arr), run_time=min(0.28, dur * 0.10))
+                        arrows.append(arr)
+                        group.add(arr)
+                if len(nodes) >= 2:
+                    pulse_dot = Dot(nodes[0].get_bottom() + DOWN * 0.35, radius=0.10, color=C_MINT)
+                    rail = Line(nodes[0].get_bottom() + DOWN * 0.35, nodes[-1].get_bottom() + DOWN * 0.35, color=C_MINT, stroke_width=2.4, stroke_opacity=0.65)
+                    self.go(Create(rail), FadeIn(pulse_dot), run_time=min(0.35, dur * 0.12))
+                    self.go(pulse_dot.animate.move_to(nodes[-1].get_bottom() + DOWN * 0.35), run_time=min(0.75, dur * 0.24))
+                    group.add(rail, pulse_dot)
+
+            # Concise key-takeaway footer when narration differs from title and space permits
+            if narration and len(labels) < 3:
+                excerpt = wrap_line(narration, 38 if IS_EN else 20)
+                sub_lbl = label_text(excerpt, size=20 if IS_EN else 22, color=C_MUTED, weight=NORMAL, max_w=8.6).to_edge(DOWN, buff=0.38)
+                self.go(FadeIn(sub_lbl, shift=UP * 0.10), run_time=min(0.35, dur * 0.12))
+                group.add(sub_lbl)
+
+            active = group
+            self.sync_to(max(self._t, t1 - 0.38))
+
+        self.sync_to(DURATION)
+'''
+
+
+def _render_sky_script(script_path: Path, scene: str, cache_dir: Path, target_fps: int) -> Path | None:
+    manim = _manim_bin()
+    if not manim or not script_path.is_file():
+        return None
+    digest = hashlib.sha256(
+        script_path.read_bytes()
+        + f"|{scene}|{target_fps}".encode("utf-8")
+    ).hexdigest()[:12]
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cached_mov = cache_dir / f"{scene}_{digest}.mov"
+    if cached_mov.is_file() and cached_mov.stat().st_size > 0:
+        return cached_mov
+    media_dir = cache_dir / f"_media_{digest}"
+    command = [
+        manim,
+        "render",
+        "--transparent",
+        "--format=mov",
+        "--fps",
+        str(target_fps),
+        "--media_dir",
+        str(media_dir),
+        str(script_path),
+        scene,
+    ]
+    subprocess.run(command, check=True, timeout=600)
+    rendered = sorted(
+        p for p in media_dir.rglob(f"{scene}.mov")
+        if "partial_movie_files" not in p.parts
+    )
+    if not rendered:
+        return None
+    shutil.copy2(rendered[-1], cached_mov)
+    return cached_mov
+
+
+def prepare_sky_overlay(
+    folder: Path,
+    beats,
+    lang: str,
+    fps: int = 30,
+    timeline: dict | None = None,
+    storyboard: dict | None = None,
+) -> dict | None:
+    """Resolve and cache a continuous transparent Manim sky overlay for an episode.
+
+    Resolution order:
+    1. Explicit ``MANIM_SKY_OVERLAY`` in ``robot2/beats.py`` (language-keyed or single dict).
+    2. Automatic below-the-moon frosted-sky generator when ``MANIM_AUTO`` / ``MANIM_SKY_AUTO``
+       is enabled and ``storyboard`` (or shot diagrams) is present, supporting both ``zh`` and ``en``.
+    """
+    raw = getattr(beats, "MANIM_SKY_OVERLAY", None)
+    spec = None
+    explicit_disabled = False
+    if isinstance(raw, dict) and raw:
+        if lang in raw and isinstance(raw[lang], dict):
+            spec = dict(raw[lang])
+        elif "default" in raw and isinstance(raw["default"], dict):
+            spec = dict(raw["default"])
+        elif "script" in raw or "video" in raw:
+            spec = dict(raw)
+        if spec and spec.get("enabled") is False:
+            explicit_disabled = True
+            spec = None
+    if explicit_disabled:
+        return None
+
+    target_fps = int((spec or {}).get("fps", fps) or fps)
+    cache_dir = folder / "robot2" / "manim" / f"sky_{lang}"
+    video_path: Path | None = None
+
+    if spec and spec.get("video"):
+        cand = Path(spec["video"])
+        if not cand.is_absolute():
+            cand = folder / cand
+        if cand.is_file():
+            video_path = cand
+    elif spec and spec.get("script"):
+        script_path = Path(spec["script"])
+        if not script_path.is_absolute():
+            script_path = folder / script_path
+        scene = str(spec.get("scene") or "SkyExplainFull")
+        video_path = _render_sky_script(script_path, scene, cache_dir, target_fps)
+    elif (
+        bool(getattr(beats, "MANIM_SKY_AUTO", getattr(beats, "MANIM_AUTO", True)))
+        and timeline
+        and timeline.get("shots")
+    ):
+        tl_shots = timeline.get("shots") or []
+        sb_shots = {int(s.get("id", i + 1)): s for i, s in enumerate((storyboard or {}).get("shots", []))}
+        has_diagrams = bool(sb_shots) or any(s.get(f"diagram_{lang}") or s.get("diagram") for s in tl_shots)
+        if has_diagrams:
+            shots_data = []
+            for idx, s in enumerate(tl_shots):
+                sid = int(s.get("id", idx + 1))
+                src = sb_shots.get(sid, s)
+                diag = _diagram_for(src, lang) or _diagram_for(s, lang)
+                nar = str(src.get("narration_en" if lang == "en" else "narration") or s.get("narration") or "")
+                shots_data.append({
+                    "id": sid,
+                    "start": float(s.get("start", 0.0)),
+                    "end": float(s.get("end", 0.0)),
+                    "kind": str(diag.get("kind") or "flow"),
+                    "title": str(diag.get("title") or ""),
+                    "labels": [str(x) for x in (diag.get("labels") or [])][:3],
+                    "narration": nar,
+                })
+            duration = float(timeline.get("duration") or (shots_data[-1]["end"] if shots_data else 0.0))
+            if duration > 0.5:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                auto_script = cache_dir / f"auto_sky_{lang}.py"
+                auto_script.write_text(_auto_sky_scene_source(shots_data, lang, duration), encoding="utf-8")
+                try:
+                    video_path = _render_sky_script(auto_script, "AutoSkyExplain", cache_dir, target_fps)
+                except (OSError, subprocess.SubprocessError):
+                    video_path = None
+
+    if not video_path or not video_path.is_file():
+        return None
+
+    spec = spec or {}
+    return {
+        "video": video_path,
+        "x": float(spec.get("x", 40)),
+        "y": float(spec.get("y", 385)),
+        "width": float(spec["width"]) if spec.get("width") is not None else 1000.0,
+        "height": float(spec["height"]) if spec.get("height") is not None else 600.0,
+        "alpha": float(spec.get("alpha", 1.0)),
+        "fps": float(target_fps),
+        "start_offset": float(spec.get("start_offset", 0.0)),
+    }
+
+
+def extract_overlay_frame(video_path: Path, timestamp: float) -> bytes | None:
+    """Extract a single RGBA PNG frame from a transparent overlay video at ``timestamp``."""
+    t = max(0.0, float(timestamp))
+    try:
+        res = subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-ss",
+                f"{t:.3f}",
+                "-i",
+                str(video_path),
+                "-vframes",
+                "1",
+                "-f",
+                "image2pipe",
+                "-vcodec",
+                "png",
+                "-",
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+        )
+        return res.stdout if res.stdout else None
+    except (OSError, subprocess.SubprocessError):
+        return None

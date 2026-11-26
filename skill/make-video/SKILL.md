@@ -8,12 +8,12 @@ description: Turn a supplied script into an animated Robot video. Route scripts 
 Produce videos from one Chinese script with the local vagent tool. Everything stays on this computer:
 never upload, post or publish anything, and never send the videos anywhere.
 
-There are three styles. **Robot + SVG diagrams is the default and final form** (2026-11-16). Story and
+There are three styles. **Robot + Below-the-Moon Manim Sky Stage is the default and final form** (2026-11-26). Story and
 Classic are legacy: frozen, only used when the user explicitly asks for them. Whiteboard has no code.
 
 | Style | When | Output |
 |---|---|---|
-| **Robot** (default, final) | always, unless the user asks otherwise | the white-line robot walks one continuous road through the user's favourite night in colour (navy sky, soft lit clouds, green hills; `robotfilm`, the default world since 2026-11-11), stops at Codex-drawn full-colour props, acts each sentence-paced shot out with a steady camera, and draws the SVG diagram layer by default; Chinese and English use phone-native portrait 9:16, with clean single-language native subtitles (Chinese on Chinese videos, English on English videos; bilingual subtitles are disabled by default to maintain natural phrasing and refined font sizing). See **2R** |
+| **Robot** (default, final) | always, unless the user asks otherwise | the white-line robot walks one continuous road through the user's favourite night in colour (navy sky, soft lit clouds, green hills; `robotfilm`, the default world since 2026-11-11), stops at Codex-drawn full-colour props, acts each sentence-paced shot out with a steady camera, and presents a **continuous below-the-moon transparent Manim sky stage** (`1000×600` at `x=40, y=385`, frosted midnight glass panel, high-contrast semantic colors coral/mint/gold, bold legible Chinese/English typography) synced to the full timeline for both Chinese and English portrait 9:16 videos, while preserving the opening golden cover title (`COVER_TITLE = True`, crossfading cleanly into the sky stage after `LEAD_IN`) and clean single-language native subtitles. See **2R** |
 | **Story** (legacy, frozen) | only when the user explicitly asks for 线条人 / 一笔 / 原来的故事版 | line-art story animation; see the short note in **2S**. Do not offer it. |
 | **Classic** (legacy, frozen) | only when the user explicitly asks for 原来的风格 / 信息图 / 经典版 | `zh_shipinhao.mp4`, `en_x_9x16.mp4`, covers, report; see **2C**. Do not offer it. |
 
@@ -122,8 +122,10 @@ when an English script is available. The renderer records `alignment*.json` with
    - The default world is `"color"` (the user's favourite night in colour: navy sky, soft lit clouds, green hills);
      `WORLD = "dusk"` is an optional warm twilight atmosphere when explicitly requested. Always keep `WORLD_DECORATION = "default"`
      to ensure full scenic layers (mountains, pine hills, moon crescent, soft clouds) are rendered without being stripped.
-   - Manim semantic overlay animations (`MANIM_AUTO = True`, default in code) automatically generate transparent
-     dynamic animations (terminal test runs, metric bursts, zero-copy flow) with container containment bounds strictly enforced.
+   - **Below-the-Moon Continuous Manim Sky Stage (default for BOTH `zh` and `en`)**:
+     - By default (`MANIM_AUTO = True`), `robotfilm.manim_selector.prepare_sky_overlay()` automatically generates and caches a full-length transparent `1000×600` Manim sky animation (`AutoSkyExplain`) placed cleanly below the moon (`x=40, y=385`, above the hills/robot) for both Chinese and English videos, synced to `timeline*.json` and `storyboard.json`.
+     - For flagship episodes, write bespoke narrative Manim sky scenes (`robot2/manim_sky_zh.py` and `robot2/manim_sky_en.py`, `1000×600`, `frame_width=10.0, frame_height=6.0`, `30fps`, `transparent=True`, frosted midnight glass stage `#091126` @ 0.54 opacity, semantic coral `#FF5A6E` / mint `#34E8B8` / gold `#FFD166` palette, `Noto Sans CJK SC` bold typography, synced via `sync_to(t)` to exact `timeline*.json` timestamps) and wire them in `beats.py` via `MANIM_SKY_OVERLAY = {"zh": {...}, "en": {...}}`.
+     - **Always keep `COVER_TITLE = True`** (default): `robot_story.py` keeps the opening golden cover title + subtitle completely unobstructed on `cover*_portrait.png` (and the embedded MP4 artwork), then smoothly crossfades into the Manim sky stage right as narration begins after `LEAD_IN` — never disable `COVER_TITLE`.
    - The rendering pipeline automatically scales to all CPU cores (adaptive multiprocessing) and uses zero-copy
      `memoryview` direct streaming into FFmpeg for maximum throughput and zero GC pauses.
    - `SUBTITLE_PANEL = True` is the default for new colour-night episodes. This adds a soft
