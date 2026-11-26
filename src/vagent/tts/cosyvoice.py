@@ -30,16 +30,19 @@ PYTHON = PROJECT / "engines/cosyvoice/.venv/bin/python"
 class CosyVoiceProvider:
     name = "cosyvoice"
 
-    def __init__(self, model: str = "cosyvoice2", timeout_s: float | None = None, log_path: str | Path | None = None):
+    def __init__(self, model: str = "cosyvoice2", timeout_s: float | None = None,
+                 log_path: str | Path | None = None, seed: int | None = None):
         self.model = model
         self._proc: subprocess.Popen | None = None
         self.timeout_s = float(timeout_s if timeout_s is not None else os.environ.get("VAGENT_COSYVOICE_TIMEOUT_S", "120"))
         configured_log = log_path or os.environ.get("VAGENT_COSYVOICE_LOG")
         self.log_path = Path(configured_log) if configured_log else PROJECT / "output/cosyvoice_worker.stderr.log"
         self._stderr_handle = None
+        raw_seed = seed if seed is not None else os.environ.get("VAGENT_COSYVOICE_SEED", "42")
+        self.seed = int(raw_seed) if str(raw_seed).strip() else 42
 
     def cache_identity(self) -> dict:
-        return {"provider": self.name, "model": self.model, "rev": 1}
+        return {"provider": self.name, "model": self.model, "seed": self.seed, "rev": 2}
 
     def available(self) -> bool:
         return PYTHON.exists() and WORKER.exists()
@@ -85,7 +88,7 @@ class CosyVoiceProvider:
         with tempfile.TemporaryDirectory(prefix="vagent-cv-") as tmp:
             out = Path(tmp) / "clip.wav"
             proc = self._worker()
-            payload = {"text": text, "voice": voice, "speed": speed, "out": str(out)}
+            payload = {"text": text, "voice": voice, "speed": speed, "seed": self.seed, "out": str(out)}
             if instruct:
                 payload["instruct"] = instruct
             proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")

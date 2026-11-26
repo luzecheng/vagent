@@ -123,24 +123,25 @@ def _sprite(rgb, mask=None, inside=0.62):
 
 
 def load_props(sheet: Path, machine: Path | None, names=PROPS, solid_props: bool = False) -> dict[str, Sprite]:
-    a = np.asarray(Image.open(sheet).convert("RGB")).astype(np.float32)
-    lum = a.max(2)
-    # props drawn close together merge through their glow: try tighter cut-outs until each prop is one island
-    for thr, grow in ((22, 6), (40, 3), (40, 1), (60, 1)):
-        solid = ndimage.binary_fill_holes(ndimage.binary_closing(lum > thr, iterations=4))
-        lab, _ = ndimage.label(ndimage.binary_dilation(solid, iterations=grow))
-        boxes = [(sl, i) for i, sl in enumerate(ndimage.find_objects(lab), 1)
-                 if (sl[0].stop - sl[0].start) * (sl[1].stop - sl[1].start) > 2000]
-        if len(boxes) == len(names):
-            break
-    if len(boxes) != len(names):
-        raise ValueError(f"props sheet: found {len(boxes)} props, expected {len(names)}")
-    H = a.shape[0]
-    row = lambda sl: min(2, int((sl[0].start + sl[0].stop) / 2 / (H / 3)))
-    boxes.sort(key=lambda b: (row(b[0]), b[0][1].start))
     out = {}
-    for name, (sl, i) in zip(names, boxes):
-        out[name] = _sprite(a, lab == i, 1.0 if solid_props else 0.62)
+    if names:
+        a = np.asarray(Image.open(sheet).convert("RGB")).astype(np.float32)
+        lum = a.max(2)
+        # props drawn close together merge through their glow: try tighter cut-outs until each prop is one island
+        for thr, grow in ((22, 6), (40, 3), (40, 1), (60, 1)):
+            solid = ndimage.binary_fill_holes(ndimage.binary_closing(lum > thr, iterations=4))
+            lab, _ = ndimage.label(ndimage.binary_dilation(solid, iterations=grow))
+            boxes = [(sl, i) for i, sl in enumerate(ndimage.find_objects(lab), 1)
+                     if (sl[0].stop - sl[0].start) * (sl[1].stop - sl[1].start) > 2000]
+            if len(boxes) == len(names):
+                break
+        if len(boxes) != len(names):
+            raise ValueError(f"props sheet: found {len(boxes)} props, expected {len(names)}")
+        H = a.shape[0]
+        row = lambda sl: min(2, int((sl[0].start + sl[0].stop) / 2 / (H / 3)))
+        boxes.sort(key=lambda b: (row(b[0]), b[0][1].start))
+        for name, (sl, i) in zip(names, boxes):
+            out[name] = _sprite(a, lab == i, 1.0 if solid_props else 0.62)
     if machine is None:
         return out
     b = np.asarray(Image.open(machine).convert("RGB")).astype(np.float32)
@@ -345,7 +346,8 @@ class Film(WordsFilm):
             if frames:
                 self.manim_diagrams[int(shot_id)] = frames
         self.broll = prepare_broll(folder, lang, getattr(beats, "BROLL_CLIPS", None), fps=30)
-        self.asset_manifest = validate_series_assets(folder, list(getattr(beats, "PROPS", PROPS)), ASSETS)
+        prop_names = list(getattr(beats, "PROPS", ()))
+        self.asset_manifest = validate_series_assets(folder, prop_names, ASSETS)
         # while it plays only the subtitles carry words (the user's choice, 2026-11-12): no sky words or gold quotes
         # unless an episode asks with SKY_WORDS / QUOTES = True; the opening title card stays (COVER_TITLE = False
         # to drop it)
@@ -365,9 +367,9 @@ class Film(WordsFilm):
         # old global switch made one object-state shot remove the mountains,
         # moon, pines, and clouds from every other shot in the episode.
         self.walker = Walker(load_side_parts(SIDE_PARTS))
-        machine = getattr(beats, "MACHINE", folder / "frames/样帧04_经济机器_v1.png")
-        self.props = load_props(folder / "robot2/frames/道具图_v1.png", machine, getattr(beats, "PROPS", PROPS),
-                                getattr(beats, "SOLID_PROPS", False))     # beats: SOLID_PROPS = True for colour props
+        machine = getattr(beats, "MACHINE", None)
+        self.props = load_props(folder / "robot2/frames/道具图_v1.png", machine, prop_names,
+                                getattr(beats, "SOLID_PROPS", False)) if (prop_names or machine is not None) else {}
         portrait_height = float(getattr(beats, "PORTRAIT_ROBOT_HEIGHT", 250))
         landscape_height = float(getattr(beats, "LANDSCAPE_ROBOT_HEIGHT", 300))
         self.height = (portrait_height if self.portrait else landscape_height) * self.u

@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import random
 import re
 import sys
 import time
@@ -25,6 +26,7 @@ ROOT = Path(__file__).resolve().parent / "cosyvoice"
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "third_party/Matcha-TTS"))
 
+import numpy as np  # noqa: E402
 import torch  # noqa: E402
 import torchaudio  # noqa: E402
 
@@ -32,6 +34,21 @@ _models = {}
 # CPU by default: on Apple-silicon MPS this model produced corrupted audio (verified 2026-10-25:
 # full-scale noise from CosyVoice2, garbled words from the SFT model). MPS stays opt-in for testing.
 DEVICE = os.environ.get("VAGENT_COSYVOICE_DEVICE", "cpu")
+DEFAULT_SEED = int(os.environ.get("VAGENT_COSYVOICE_SEED", "42"))
+
+
+def _seed_all(seed: int) -> None:
+    """Fix all RNG states before each synthesis so voice timbre/prosody stay consistent."""
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    if hasattr(torch, "mps") and hasattr(torch.mps, "manual_seed"):
+        try:
+            torch.mps.manual_seed(seed)
+        except Exception:
+            pass
 
 
 def _log(message: str) -> None:
@@ -84,6 +101,8 @@ def synth(request: dict) -> dict:
     speed = float(request.get("speed", 1.0))
     instruct = request.get("instruct", "")
     text = request.get("text", "")
+    raw_seed = request.get("seed", DEFAULT_SEED)
+    seed = int(raw_seed) if raw_seed is not None else None
 
     # Parse inline [instruct: ...] or [emotion: ...] tag if present
     m = re.match(r"^\s*\[(?:instruct|emotion):\s*([^\]]+)\]\s*(.*)$", text, re.DOTALL)
@@ -97,13 +116,16 @@ def synth(request: dict) -> dict:
         torchaudio.save(request["out"], silent_audio, engine.sample_rate)
         return {"ok": True, "sample_rate": engine.sample_rate, "seconds": 0.1, "phase": "synthesis"}
 
+    if seed is not None:
+        _seed_all(seed)
+
     try:
         if kind == "sft":
             if instruct:
-                _log(f"phase=synthesis start voice={request['voice']} mode=instruct instruct={instruct}")
+                _log(f"phase=synthesis start voice={request['voice']} seed={seed} mode=instruct instruct={instruct}")
                 chunks = engine.inference_instruct(text, name, instruct, stream=False, speed=speed)
             else:
-                _log(f"phase=synthesis start voice={request['voice']}")
+                _log(f"phase=synthesis start voice={request['voice']} seed={seed}")
                 chunks = engine.inference_sft(text, name, stream=False, speed=speed)
         else:
             prompt_dir = Path(__file__).resolve().parent / "prompts"
@@ -111,21 +133,21 @@ def synth(request: dict) -> dict:
             if not prompt_wav.exists():
                 raise FileNotFoundError(f"voice prompt not found: {prompt_wav}")
             if kind == "cv2x":
-                _log(f"phase=synthesis start voice={request['voice']} prompt={prompt_wav}")
+                _log(f"phase=synthesis start voice={request['voice']} seed={seed} prompt={prompt_wav}")
                 chunks = engine.inference_cross_lingual(text, str(prompt_wav), stream=False, speed=speed)
             elif instruct:
                 if "<|endofprompt|>" not in instruct:
                     if not instruct.startswith("You are a helpful assistant"):
                         instruct = f"You are a helpful assistant. {instruct}"
                     instruct = f"{instruct.strip()}<|endofprompt|>"
-                _log(f"phase=synthesis start voice={request['voice']} prompt={prompt_wav} mode=instruct2 instruct={instruct}")
+                _log(f"phase=synthesis start voice={request['voice']} seed={seed} prompt={prompt_wav} mode=instruct2 instruct={instruct}")
                 chunks = engine.inference_instruct2(text, instruct, str(prompt_wav), stream=False, speed=speed)
             else:
                 prompt_text_path = prompt_dir / f"{name}.txt"
                 if not prompt_text_path.exists():
                     raise FileNotFoundError(f"voice prompt text not found: {prompt_text_path}")
                 prompt_text = prompt_text_path.read_text(encoding="utf-8").strip()
-                _log(f"phase=synthesis start voice={request['voice']} prompt={prompt_wav}")
+                _log(f"phase=synthesis start voice={request['voice']} seed={seed} prompt={prompt_wav}")
                 chunks = engine.inference_zero_shot(text, prompt_text, str(prompt_wav), stream=False, speed=speed)
         chunks = list(chunks)
         if not chunks:

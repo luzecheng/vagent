@@ -649,6 +649,21 @@ def prepare_sky_overlay(
                     "labels": [str(x) for x in (diag.get("labels") or [])][:3],
                     "narration": nar,
                 })
+            # A single idea may span several short narration shots. Keep its
+            # diagram on screen across those cuts instead of fading it out
+            # and rebuilding an identical card for every shot.
+            merged: list[dict] = []
+            for item in shots_data:
+                signature = (item["kind"], item["title"], tuple(item["labels"]))
+                if merged and signature == (
+                    merged[-1]["kind"], merged[-1]["title"], tuple(merged[-1]["labels"])
+                ):
+                    merged[-1]["end"] = item["end"]
+                    if item.get("narration"):
+                        merged[-1]["narration"] = item["narration"]
+                else:
+                    merged.append(dict(item))
+            shots_data = merged
             duration = float(timeline.get("duration") or (shots_data[-1]["end"] if shots_data else 0.0))
             if duration > 0.5:
                 cache_dir.mkdir(parents=True, exist_ok=True)

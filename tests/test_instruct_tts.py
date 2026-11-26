@@ -161,3 +161,19 @@ def test_film_steady_camera_and_synchronized_background_by_default(tmp_path):
     assert getattr(beats, "PORTRAIT_LOCK_BACKGROUND", False) is False
 
 
+def test_cosyvoice_provider_carries_fixed_seed_into_cache_identity():
+    from vagent.tts import get_provider
+    from vagent.tts.cosyvoice import CosyVoiceProvider
+
+    default_provider = get_provider({"provider": "cosyvoice", "model": "cosyvoice2"}, "models")
+    assert isinstance(default_provider, CosyVoiceProvider)
+    assert default_provider.seed == 42
+    assert default_provider.cache_identity()["seed"] == 42
+
+    custom_provider = get_provider({"provider": "cosyvoice", "model": "cosyvoice2", "seed": 777}, "models")
+    assert custom_provider.seed == 777
+    assert custom_provider.cache_identity()["seed"] == 777
+    assert custom_provider.cache_identity() != default_provider.cache_identity()
+
+
+

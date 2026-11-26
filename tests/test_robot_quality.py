@@ -32,6 +32,51 @@ def test_series_assets_require_nine_unique_props_and_sheet(tmp_path):
         validate(folder, list("abcdefgh"), assets)
 
 
+def test_prop_free_episode_passes_series_assets_film_and_checker(tmp_path):
+    import json
+    from vagent.episode.check import check_folder
+    from robotfilm.robot_story import Film
+
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    for name in ("side_parts.png", "front_00_stand.png", "front_01_hand_up.png", "front_03_arm_shoulder.png"):
+        (assets / name).touch()
+    ep = tmp_path / "prop_free_ep"
+    (ep / "robot2").mkdir(parents=True)
+
+    # Empty PROPS does not require 道具图_v1.png
+    manifest = validate(ep, [], assets)
+    assert manifest == {"style": "robot-night-v1", "prop_names": [], "prop_sheet": None}
+
+    # Film initializes cleanly with PROPS = [] and no props sheet
+    tl = {"shots": [{"id": 1, "start": 0.0, "end": 2.0, "quote": "", "subs": []}], "duration": 2.0}
+    (ep / "timeline.json").write_text(json.dumps(tl), encoding="utf-8")
+    beats = types.SimpleNamespace(BEATS={1: {"walk": 1.0, "pose": "think"}}, PROPS=[], MACHINE=None,
+                                  MANIM_AUTO=False, SVG_DIAGRAMS=False)
+    film = Film(ep, tl, 1080, 1920, beats, "zh")
+    assert film.props == {}
+    assert film.asset_manifest["prop_sheet"] is None
+
+    # episode check passes with PROPS = [] and no 道具图_v1.png
+    (ep / "script_zh.txt").write_text("测试第一句。", encoding="utf-8")
+    board = {
+        "title": "测试",
+        "cover_title": "测试",
+        "cover_subtitle": "副标题",
+        "shots": [{"id": 1, "scene": "walk", "narration": "测试第一句。", "visual": "robot walks"}],
+    }
+    (ep / "storyboard.json").write_text(json.dumps(board, ensure_ascii=False), encoding="utf-8")
+    (ep / "robot2/beats.py").write_text(
+        "PROPS = []\nSOLID_PROPS = False\nMACHINE = None\nMANIM_AUTO = False\n"
+        "BEATS = {1: {'walk': 1.0, 'pose': 'think'}}\n",
+        encoding="utf-8",
+    )
+    report = check_folder(ep, phase="pre-render")
+    codes = {i.code for i in report.issues if i.level == "error"}
+    assert "BEATS002" not in codes
+    assert "ASSET001" not in codes
+
+
 def test_long_shots_need_split_or_timed_actions():
     rows = [{"id": 1, "dur": 18.0, "moves": ["walks"]}]
     assert any("long" in message for message in warnings(rows))

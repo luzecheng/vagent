@@ -376,8 +376,9 @@ def _check_beats(folder: Path, board: Storyboard, beats_path: Path, report: Repo
     props = parsed.props
     if parsed.props_dynamic:
         static_props: list[str] = []
-    elif props is None:
-        _add(report, "error", "BEATS002", "beats.py 没有声明 PROPS", where)
+    elif props is None or len(props) == 0:
+        # Prop-free episodes (PROPS = [] or omitted) are the standard mode for
+        # below-the-moon Manim sky stage videos; no 9-grid props sheet is needed.
         static_props = []
     elif any(prop is DYNAMIC for prop in props):
         _add(report, "warn", "BEATS009", "PROPS 里有动态项，名称检查跳过", where)
@@ -388,7 +389,7 @@ def _check_beats(folder: Path, board: Storyboard, beats_path: Path, report: Repo
                 or len(set(static_props)) != len(static_props)
                 or any(not prop.strip() for prop in static_props)):
             _add(report, "error", "BEATS002",
-                 f"PROPS 必须是 {_prop_count()} 个唯一字符串；现在是 {len(props)} 个", where)
+                 f"PROPS 要么留空 []（无道具模式），要么是 {_prop_count()} 个唯一字符串；现在是 {len(props)} 个", where)
 
     shot_ids = {shot.id for shot in board.shots}
     if parsed.beat_key_error:
@@ -410,8 +411,8 @@ def _check_beats(folder: Path, board: Storyboard, beats_path: Path, report: Repo
     _check_prop_roles(folder, parsed, static_props, report)
     _check_scene_logic(folder, board, parsed, report)
 
-    if not (folder / "robot2/frames/道具图_v1.png").exists():
-        _add(report, "error", "ASSET001", "有 beats.py，但缺少 robot2/frames/道具图_v1.png", "robot2/frames/")
+    if static_props and not (folder / "robot2/frames/道具图_v1.png").exists():
+        _add(report, "error", "ASSET001", "beats.py 声明了 PROPS，但缺少 robot2/frames/道具图_v1.png", "robot2/frames/")
     missing = _missing_robot_assets(configmod.PROJECT)
     if missing is None:
         _add(report, "warn", "BEATS009", "无法导入 robotfilm.series_assets，跳过素材检查", where)
