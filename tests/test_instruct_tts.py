@@ -224,5 +224,137 @@ def test_synth_cached_asr_auto_retries_bad_seed_and_picks_clean_take(monkeypatch
         assert speech2.notes == speech.notes
 
 
+def test_polyphone_guard_respells_danli_without_touching_subtitles():
+    assert parse.spoken_text("如果按照单利计算，30年后，你将拥有4万元；", "zh") == "如果按照丹利计算，三十年后，你将拥有四万元；"
+    assert parse.spoken_text("按期还款，还清本金", "zh") == "按期环款，环清本金"
+
+
+def test_phonetic_asr_catches_single_polyphone_error_and_ignores_homophones():
+    from vagent.qa.asr import phonetic_error_rate, phonetic_mismatches
+
+    # Real polyphone bug: 单[dan] misread as 善[shan] in a 19-char sentence (only ~10% char diff,
+    # below the old 15% CER threshold, yet MUST be flagged as a phonetic mismatch!)
+    diffs = phonetic_mismatches(
+        "如果按照单利计算，三十年后，你将拥有四万元；",
+        "如果按照善例计算30年后你将拥有4万元",
+        "zh",
+    )
+    assert len(diffs) == 1
+    assert diffs[0]["ref_py"] == "dan"
+    assert diffs[0]["hyp"] == "善"
+    assert diffs[0]["hyp_py"] == "shan"
+
+    # Also catches an arbitrary unlisted polyphone misread in a long sentence
+    diffs2 = phonetic_mismatches(
+        "长期坚持学习，就像把时间存进一家永远复利的银行。",
+        "长期坚持学习就像把时间存进一家永远复利的银航",
+        "zh",
+    )
+    assert diffs2 == []  # 银航[yin hang] == 银行[yin hang] (homophone, 0 error)
+    diffs3 = phonetic_mismatches(
+        "长期坚持学习，就像把时间存进一家永远复利的银行。",
+        "长期坚持学习就像把时间存进一家永远复利的银星",
+        "zh",
+    )
+    assert len(diffs3) == 1
+    assert diffs3[0]["ref_py"] == "hang"
+    assert diffs3[0]["hyp_py"] == "xing"
+
+    # Homophone / respelling pass: 丹利[dan li] vs 单例[dan li] -> 0 phonetic mismatches!
+    assert phonetic_mismatches(
+        "如果按照丹利计算，三十年后，你将拥有四万元；",
+        "如果按照单例计算30年后你将拥有4万元",
+        "zh",
+    ) == []
+    assert phonetic_error_rate(
+        "举个例子，假设你有1万元，每年收益率为10%。",
+        "举个例子假设你有1万元每年收益率为10%",
+        "zh",
+    ) == 0.0
+
+
+def test_short_zh_question_grounds_cosyvoice_to_zero_shot():
+    class FakeCV:
+        name = "cosyvoice"
+
+    # Short opening question (<= 10 Han chars) drops instruct2 so CosyVoice2 keeps prompt prosody
+    eff, grounded = narration._effective_instruct(FakeCV(), "什么是复利？", "zh", "cv2:me", "请用沉稳且富有感染力的语调表达")
+    assert eff == ""
+    assert grounded is True
+
+    # Normal longer statement keeps instruct2 intact
+    eff2, grounded2 = narration._effective_instruct(
+        FakeCV(),
+        "复利，就是让过去积累的成果，成为下一次增长的基础。",
+        "zh",
+        "cv2:me",
+        "请用沉稳且富有感染力的语调表达",
+    )
+    assert eff2 == "请用沉稳且富有感染力的语调表达"
+    assert grounded2 is False
+
+
+def test_pitch_drift_detector_flags_upward_floating_tail_and_passes_grounded_voice():
+    from vagent.qa.audio_check import measure_f0_stats, pitch_drift_report
+
+    t = np.arange(int(1.2 * SR), dtype=np.float32) / SR
+    # Grounded 128 Hz sine-like voiced signal
+    steady = (0.2 * np.sin(2 * np.pi * 128.0 * t)).astype(np.float32)
+    steady_rep = pitch_drift_report(steady, SR, ref_f0_hz=128.0)
+    assert steady_rep["drift_score"] == 0.0
+    assert measure_f0_stats(steady, SR)["median_hz"] == pytest.approx(128.0, abs=3.0)
+
+    # Floating tail: starts at 128 Hz, floats up to 180 Hz in final third (+5.9 semitones)
+    freq = np.where(t < 0.8, 128.0, 180.0)
+    phase = 2 * np.pi * np.cumsum(freq) / SR
+    floating = (0.2 * np.sin(phase)).astype(np.float32)
+    float_rep = pitch_drift_report(floating, SR, ref_f0_hz=128.0)
+    assert float_rep["drift_score"] > 0.0
+    assert "tail_lift" in float_rep["reason"]
+
+
+def test_synth_cached_auto_retries_on_pitch_drift_with_zeroshot_fallback(monkeypatch):
+    class PitchDriftingCV:
+        name = "cosyvoice"
+
+        def __init__(self, seed=42):
+            self.seed = seed
+            self.calls = []
+
+        def cache_identity(self):
+            return {"provider": "cosyvoice", "model": "cosyvoice2", "seed": self.seed, "rev": 2}
+
+        def synth(self, text: str, lang: str, voice: str, speed: float,
+                  instruct: str | None = None, seed: int | None = None) -> Speech:
+            eff_seed = self.seed if seed is None else seed
+            self.calls.append((eff_seed, instruct or ""))
+            t = np.arange(int(1.2 * SR), dtype=np.float32) / SR
+            if instruct:
+                # Instruct2 floats upward at tail (185 Hz)
+                freq = np.where(t < 0.8, 128.0, 185.0)
+                audio = (0.2 * np.sin(2 * np.pi * np.cumsum(freq) / SR)).astype(np.float32)
+            else:
+                # Zero-shot stays grounded at 130 Hz
+                audio = (0.2 * np.sin(2 * np.pi * 130.0 * t)).astype(np.float32)
+            return Speech(audio, [Unit(text, 0.0, 1.2)], False, engine=f"cosyvoice:{voice}")
+
+    monkeypatch.setattr(narration, "_asr_error_rate", lambda audio, text, lang: (0.0, text))
+    monkeypatch.setattr(narration, "_reference_f0_hz", lambda voice: 128.0)
+    monkeypatch.setattr(narration, "_align", lambda speech, text, lang: None)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = cachemod.Cache(Path(tmp), "tts/zh")
+        provider = PitchDriftingCV(seed=42)
+        text = "在固定正收益率下，单利是线性增长，复利是指数增长。"
+        speech = narration._synth_cached(
+            provider, text, "zh", "cv2:me", 1.05, cache,
+            instruct="请用沉稳且富有感染力的语调表达", asr_retry_max=2,
+        )
+        # First call used instruct2 (drifted), fallback tried zero-shot and succeeded immediately
+        assert provider.calls == [(42, "请用沉稳且富有感染力的语调表达"), (42, "")]
+        assert any("zero-shot" in n for n in speech.notes)
+
+
+
 
 

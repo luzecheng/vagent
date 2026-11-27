@@ -33,8 +33,9 @@ ZH_PERCENT = re.compile(r"(?:(?<=[\u4e00-\u9fff，、：；])\s+)?(?<![\dA-Za-z.
 ZH_LIANG_BEFORE = set("个次天本件人只条张名位种遍周倍岁斤块元台家所颗份百千万亿")  # 2 + measure word or 百千万亿 is 两, not 二
 THOUSANDS_COMMA = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")   # the comma in 25,000 (not in "25, then")
 ZH_DASH = re.compile(r"\s*(?:——|—|--)\s*")   # a dash is a pause, not a syllable (a hyphen as in 2020-2021 stays)
-# This machine's respellings for the Chinese voice ("phrase: what to say"), e.g. a comma where the voice groups
-# characters wrongly. Personal (git-ignored); missing means no rules.
+# Version-controlled polyphone pronunciation guards (shared across machines), overlaid by
+# this machine's personal respellings in SPOKEN_FILE (git-ignored; personal rules win).
+POLYPHONES_FILE = PROJECT / "config/zh_polyphones.yaml"
 SPOKEN_FILE = PROJECT / "config/zh_spoken.yaml"
 _spoken_cache: dict = {}
 
@@ -175,18 +176,29 @@ def split(raw: str, split_long_clauses: bool = True, max_clause_chars: int = 24)
     return script
 
 
+def _load_rule_yaml(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
+        raise ValueError(f"{path.name}: every line must be `phrase: what to say` (both text)")
+    return data
+
+
 def _zh_rules() -> list[tuple[str, str]]:
-    """Rules from SPOKEN_FILE, longest phrase first; reread whenever the file changes."""
-    path = Path(SPOKEN_FILE)
-    try:
-        stamp = path.stat().st_mtime_ns
-    except FileNotFoundError:
-        return []
-    if _spoken_cache.get("key") != (path, stamp):
-        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        if not isinstance(data, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in data.items()):
-            raise ValueError(f"{path.name}: every line must be `phrase: what to say` (both text)")
-        _spoken_cache.update(key=(path, stamp), rules=sorted(data.items(), key=lambda kv: -len(kv[0])))
+    """Merged rules from POLYPHONES_FILE + SPOKEN_FILE (personal rules win), longest phrase first."""
+    poly_path = Path(POLYPHONES_FILE)
+    spoken_path = Path(SPOKEN_FILE)
+    key = (
+        poly_path,
+        poly_path.stat().st_mtime_ns if poly_path.exists() else None,
+        spoken_path,
+        spoken_path.stat().st_mtime_ns if spoken_path.exists() else None,
+    )
+    if _spoken_cache.get("key") != key:
+        merged = _load_rule_yaml(poly_path)
+        merged.update(_load_rule_yaml(spoken_path))
+        _spoken_cache.update(key=key, rules=sorted(merged.items(), key=lambda kv: -len(kv[0])))
     return _spoken_cache["rules"]
 
 

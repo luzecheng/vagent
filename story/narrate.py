@@ -206,15 +206,30 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
 
 
 def listen(spoken: list, lang: str = "zh", threshold: float = 0.12) -> list[dict]:
-    """Whisper round trip per sentence (vagent's ASR check): sentences the voice may have misread or swallowed."""
-    from vagent.qa.asr import error_rate, transcribe
+    """Whisper + acoustic F0 round trip per sentence: catches misread polyphones, skipped words, and pitch float."""
+    from vagent.qa.asr import error_rate, phonetic_error_rate, phonetic_mismatches, transcribe
+    from vagent.qa.audio_check import measure_f0_stats, pitch_drift_report
+
+    ref_f0 = None
+    if lang == "zh" and spoken:
+        meds = [s["median_hz"] for _, audio in spoken if (s := measure_f0_stats(audio, SR))]
+        if meds:
+            ref_f0 = float(np.median(meds))
 
     flagged = []
     for text, audio in spoken:
         heard = transcribe(audio, SR, lang)
-        rate = error_rate(spoken_text(text, lang), heard, lang)   # "+" is said 加: compare with what was said
-        if rate > threshold:
-            flagged.append({"text": text, "heard": heard, "error": round(rate, 2)})
+        meant = spoken_text(text, lang)
+        rate = phonetic_error_rate(meant, heard, lang) if lang == "zh" else error_rate(meant, heard, lang)
+        p_diffs = phonetic_mismatches(meant, heard, lang) if lang == "zh" else []
+        pitch = pitch_drift_report(audio, SR, ref_f0_hz=ref_f0) if lang == "zh" else {"drift_score": 0.0, "reason": ""}
+        if rate > threshold or p_diffs or pitch["drift_score"] > 0.0:
+            item = {"text": text, "heard": heard, "error": round(rate, 2)}
+            if p_diffs:
+                item["phonetic"] = [f"{d['ref']}[{d['ref_py']}]→{d['hyp']}[{d['hyp_py']}]" for d in p_diffs[:4]]
+            if pitch["reason"]:
+                item["pitch"] = pitch["reason"]
+            flagged.append(item)
     return flagged
 
 

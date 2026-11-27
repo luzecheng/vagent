@@ -34,10 +34,11 @@ def transcribe(audio: np.ndarray, sr: int, lang: str, size: str = ASR_MODEL) -> 
     return "".join(s.text for s in segments).strip()
 
 
-COMPARE_REV = 5  # bump when normalise / error_rate change: cached check results embed their outcome
+COMPARE_REV = 6  # bump when normalise / error_rate / phonetic check change
 ZH_DIGITS = str.maketrans("0123456789", "零一二三四五六七八九")
 # characters that sound the same: Whisper picks one of them at random, so they compare equal
 ZH_HOMOPHONES = str.maketrans("她它祂地得", "他他他的的")
+ZH_HAN_CHAR = re.compile(r"[\u4e00-\u9fff]")
 
 
 def normalise(text: str, lang: str) -> str:
@@ -85,3 +86,72 @@ def mismatches(reference: str, hypothesis: str, lang: str) -> list[str]:
         if tag != "equal":
             out.append(f"{tag}: “{ref[a:b]}” → “{hyp[c:d]}”")
     return out
+
+
+def _zh_phonetic_units(text: str) -> list[tuple[str, str]]:
+    """Expand numbers/percents consistently and return [(char, base_pinyin), ...] for Chinese."""
+    from ..script.parse import spoken_text
+
+    # Normalize digits/percents on BOTH reference and hypothesis so "10%" == "百分之十" and "30年" == "三十年".
+    expanded = normalise(spoken_text(text, "zh"), "zh")
+    if not expanded:
+        return []
+    try:
+        from pypinyin import Style, lazy_pinyin
+    except ImportError:
+        return [(ch, ch) for ch in expanded]
+    # Run lazy_pinyin over contiguous Han spans so phrase-level polyphones (e.g. 银行 -> yin hang) resolve accurately.
+    units: list[tuple[str, str]] = []
+    for seg in re.findall(r"[\u4e00-\u9fff]+|[^\u4e00-\u9fff]+", expanded):
+        if ZH_HAN_CHAR.match(seg[0]):
+            pys = lazy_pinyin(seg, style=Style.NORMAL)
+            if len(pys) == len(seg):
+                units.extend(zip(seg, pys))
+            else:
+                for ch in seg:
+                    units.append((ch, lazy_pinyin(ch, style=Style.NORMAL)[0]))
+        else:
+            for ch in seg:
+                units.append((ch, ch))
+    return units
+
+
+def phonetic_mismatches(reference: str, hypothesis: str, lang: str) -> list[dict]:
+    """Syllable-level phonetic mismatches for Chinese (catches polyphone errors like 单[dan] → 善[shan]
+    while ignoring harmless homophones like 单利[dan li] vs 单例[dan li] or 丹利[dan li])."""
+    if lang != "zh":
+        return []
+    ref_u = _zh_phonetic_units(reference)
+    hyp_u = _zh_phonetic_units(hypothesis)
+    if not ref_u:
+        return []
+    ref_py = [py for _, py in ref_u]
+    hyp_py = [py for _, py in hyp_u]
+    diffs: list[dict] = []
+    for tag, a, b, c, d in SequenceMatcher(None, ref_py, hyp_py).get_opcodes():
+        if tag == "equal":
+            continue
+        diffs.append({
+            "op": tag,
+            "ref": "".join(ch for ch, _ in ref_u[a:b]),
+            "ref_py": " ".join(ref_py[a:b]),
+            "hyp": "".join(ch for ch, _ in hyp_u[c:d]),
+            "hyp_py": " ".join(hyp_py[c:d]),
+        })
+    return diffs
+
+
+def phonetic_error_rate(reference: str, hypothesis: str, lang: str) -> float:
+    """Syllable edit-distance error rate for Chinese; falls back to error_rate for other languages."""
+    if lang != "zh":
+        return error_rate(reference, hypothesis, lang)
+    ref_py = [py for _, py in _zh_phonetic_units(reference)]
+    hyp_py = [py for _, py in _zh_phonetic_units(hypothesis)]
+    if not ref_py:
+        return 0.0
+    d = list(range(len(hyp_py) + 1))
+    for i, r in enumerate(ref_py, 1):
+        prev, d[0] = d[0], i
+        for j, h in enumerate(hyp_py, 1):
+            prev, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, prev + (r != h))
+    return d[len(hyp_py)] / len(ref_py)

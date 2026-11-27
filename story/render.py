@@ -603,11 +603,17 @@ def render_language(folder: Path, sb: dict, lang: str, args) -> None:
 
 
 def write_qa(path: Path, flagged: list) -> None:
-    lines = ["# 配音回听（Whisper 逐句比对）", ""]
+    lines = ["# 配音回听（Whisper 逐句比对 + F0 音高稳定检测）", ""]
     if not flagged:
-        lines.append("✅ 每一句都和原文一致，没有听出读错或漏字。")
+        lines.append("✅ 每一句发音与音高都稳定一致，没有听出读错、漏字或尾音上漂。")
     for f in flagged:
-        lines.append(f"- 🟡 原文“{f['text']}” / 听到“{f['heard']}”（差异 {f['error']:.0%}）")
+        extras = []
+        if f.get("phonetic"):
+            extras.append("拼音差异: " + ", ".join(f["phonetic"]))
+        if f.get("pitch"):
+            extras.append("音高提示: " + f["pitch"])
+        extra_str = f"；{'；'.join(extras)}" if extras else ""
+        lines.append(f"- 🟡 原文“{f['text']}” / 听到“{f['heard']}”（差异 {f['error']:.0%}{extra_str}）")
     if flagged:
         lines += ["", "Whisper 也会听错同音字，被标出的句子不一定真的读错，请试听确认。"]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")

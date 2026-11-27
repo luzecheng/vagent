@@ -1,0 +1,18 @@
+# Version-controlled Chinese polyphone pronunciation guards for neural TTS (e.g. CosyVoice 2).
+# Only affects the spoken text handed to TTS; subtitles and scripts keep the author's wording.
+# Every replacement uses an unambiguous monophonic homophone with the same pinyin and tone.
+# Machine-specific personal overrides in config/zh_spoken.yaml (git-ignored) take precedence.
+
+# 单 (dān vs shàn/chán): financial bigram "单利" is frequently misread as shàn lì ("善例")
+单利: 丹利
+
+# 还 (huán vs hái): finance/action compounds where "还" means return/repay
+还本: 环本
+还债: 环债
+还款: 环款
+还清: 环清
+归还: 归环
+偿还: 偿环
+
+# 重 (zhòng vs chóng): investing position size
+重仓: 众仓
