@@ -1,17 +1,18 @@
-# vagent · 每日短视频 Agent
+# vagent · 本地代码驱动短视频 Agent
 
 [English](README.md) · 中文
 
-给一段中文文稿，在本地生成中文（视频号）和英文（X）两个竖屏成片，外加字幕、封面、发布文案和自动检查报告。**只在本地输出文件，从不上传或发布。**
+给一段中文文稿，在本地生成中文（视频号）和英文（X / Shorts）两个 9:16 竖屏成片，外加逐字对齐字幕、封面、发布文案和自动检查报告。**只在本地输出文件，从不上传或发布。**
 
-> **默认且最终形态：机器人版 + SVG 图解**（中文竖屏、英文横屏）。经典版、一笔故事版、白板版是旧风格，只在明确要求时使用。
+> **默认且最终形态：无道具机器人 + 定制月下 Manim 天空舞台**（中英文均为 1080×1920 竖屏，单语字幕，固定种子配音 + Whisper 异常自动重试，共享 `robotfilm/manim_kit.py` 语义组件库）。经典版、一笔故事版、九宫格道具版是旧风格，仅兼容保留。
 
 ## 需要什么
 
 - macOS（安装脚本用 Homebrew；Apple 芯片或 Intel 均可）
 - Python 3.11–3.13（安装脚本会自动挑选，没有就用 Homebrew 装 3.12）
-- 已登录的 [Claude Code](https://claude.com/claude-code)（分镜、英文改写、发布文案都通过它完成，不需要 API key）
-- 约 3 GB 硬盘空间（Kokoro 配音模型、Whisper 回听模型）
+- 任一本地 Coding Agent（[Claude Code](https://claude.com/claude-code) / Codex / Antigravity，均共享 [skill/make-video/SKILL.md](skill/make-video/SKILL.md) 同一份硬规范）
+- Manim（用于渲染月下透明天空舞台 `1000×600 @ 30fps`）
+- 约 3 GB 硬盘空间（Kokoro 配音模型、Whisper 回听模型；可选 CosyVoice 2 约 5 GB）
 
 ## 安装
 
@@ -131,7 +132,17 @@ vagent visual scripts/xxx.txt --out output/visual_x --seconds 25
 
 - 退出码 `0`：没有必须修的问题（可能有 🟡 提醒）；`1`：有 🔴 必须修；`2`：文件夹或 `storyboard.json` 读不了。
 - `--json` 给机器读；`--phase pre-render` 在配音后连时间轴和配音文件一起查。
-- 校验器只读，不写文件：检查 storyboard 字段、旁白是否逐字等于原稿、场景名、`beats.py` 的 9 个道具/镜头 id/姿态/道具坐标、时间轴，以及 SVG 图解字段（`diagram_zh` / `diagram_en`）。
+- 校验器只读，不写文件：检查 storyboard 字段、旁白是否逐字等于原稿、数据红线、镜头 id、机器人姿态与时间轴；无道具模式（`PROPS = []`）直接放行，无需九宫格道具图。
+
+### 月下 Manim 语义组件库（`robotfilm/manim_kit.py`）
+
+为了避免每次手写坐标偏移并保证不同 Agent 出片一致，`robotfilm/manim_kit.py` 提供经过像素校验的 `1000×600` 透明舞台基类（`SkyStageScene`）和 9 种常用逻辑母题积木：
+`build_compare_gauges`、`build_ratio_ruin_bar`、`build_two_axis_quadrant`、`build_selective_filter`、`build_checklist_cards`、`build_fork_stress_test`、`build_repeated_game_tracks`、`build_dual_pillars_banner`、`build_three_step_loop`。
+
+### 配音固定种子与 Whisper 自愈重录
+
+- `config/local.yaml` 中为 CosyVoice 2 锁定随机种子（默认 `seed: 42`），避免 `instruct2` 情绪指令模式下音色飘移。
+- 每次合成单句后，若 Whisper 自动回听误差高于阈值（默认 `15%`，如偶发吞字/口吃），系统自动用相邻种子（`seed+1`、`seed+2`、`seed+3`）在热进程内重试并保留误差最低的一版入缓存（可通过 `VAGENT_TTS_ASR_RETRY=0` 关闭）。
 
 ### 画面与声音
 

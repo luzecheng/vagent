@@ -176,4 +176,53 @@ def test_cosyvoice_provider_carries_fixed_seed_into_cache_identity():
     assert custom_provider.cache_identity() != default_provider.cache_identity()
 
 
+def test_synth_cached_asr_auto_retries_bad_seed_and_picks_clean_take(monkeypatch):
+    class SeededStochasticProvider:
+        name = "cosyvoice"
+
+        def __init__(self, seed=42):
+            self.seed = seed
+            self.seeds_called = []
+
+        def cache_identity(self):
+            return {"provider": "cosyvoice", "model": "cosyvoice2", "seed": self.seed, "rev": 2}
+
+        def synth(self, text: str, lang: str, voice: str, speed: float,
+                  instruct: str | None = None, seed: int | None = None) -> Speech:
+            eff = self.seed if seed is None else seed
+            self.seeds_called.append(eff)
+            # Tag audio amplitude with seed so stub ASR knows which take it is hearing
+            audio = np.full(SR, float(eff) / 100.0, dtype=np.float32)
+            return Speech(audio, [Unit(text, 0.0, 1.0)], False, engine=f"cosyvoice:{voice}")
+
+    def fake_asr(audio, text, lang):
+        tag = round(float(audio[0]) * 100)
+        if tag == 42:
+            return 0.50, "成功之后成功之炒收益"
+        if tag == 43:
+            return 0.00, text
+        return 0.25, "偏差"
+
+    monkeypatch.setattr(narration, "_asr_error_rate", fake_asr)
+    monkeypatch.setattr(narration, "_align", lambda speech, text, lang: None)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = cachemod.Cache(Path(tmp), "tts/zh")
+        provider = SeededStochasticProvider(seed=42)
+        speech = narration._synth_cached(
+            provider, "成功之后，我能获得多少收益？", "zh", "cv2:me", 1.05, cache,
+            instruct="沉稳", asr_retry_max=3, asr_retry_threshold=0.15,
+        )
+        assert provider.seeds_called == [42, 43]
+        assert any("ASR auto-retry picked seed=43" in note for note in speech.notes)
+        # Subsequent call hits cache without re-synthesizing
+        speech2 = narration._synth_cached(
+            provider, "成功之后，我能获得多少收益？", "zh", "cv2:me", 1.05, cache,
+            instruct="沉稳", asr_retry_max=3, asr_retry_threshold=0.15,
+        )
+        assert provider.seeds_called == [42, 43]
+        assert speech2.notes == speech.notes
+
+
+
 

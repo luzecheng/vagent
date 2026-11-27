@@ -84,11 +84,13 @@ class CosyVoiceProvider:
                   for line in text.splitlines() if "phase=" in line and "start" in line]
         return phases[-1] if phases else "unknown"
 
-    def synth(self, text: str, lang: str, voice: str, speed: float, instruct: str | None = None) -> Speech:
+    def synth(self, text: str, lang: str, voice: str, speed: float,
+              instruct: str | None = None, seed: int | None = None) -> Speech:
+        effective_seed = self.seed if seed is None else int(seed)
         with tempfile.TemporaryDirectory(prefix="vagent-cv-") as tmp:
             out = Path(tmp) / "clip.wav"
             proc = self._worker()
-            payload = {"text": text, "voice": voice, "speed": speed, "seed": self.seed, "out": str(out)}
+            payload = {"text": text, "voice": voice, "speed": speed, "seed": effective_seed, "out": str(out)}
             if instruct:
                 payload["instruct"] = instruct
             proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")

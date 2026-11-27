@@ -93,13 +93,14 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
      }
      ```
    - **Stage visual standard** (must match across all episodes and agents):
+     - **Use the shared pixel-verified kit `robotfilm.manim_kit`** (`from robotfilm.manim_kit import SkyStageScene, configure_sky_stage, header_pill, footer_pill, pill, txt, build_compare_gauges, build_ratio_ruin_bar, build_two_axis_quadrant, build_selective_filter, build_checklist_cards, build_fork_stress_test, build_repeated_game_tracks, build_dual_pillars_banner, build_three_step_loop`). The renderer injects `PYTHONPATH=<vagent>` automatically when compiling sky scripts. Compose and customize these verified building blocks rather than calculating raw pixel offsets from scratch, so alignment and margin bounds stay zero-defect on the first render.
      - Canvas: `1000×600`, `frame_width=10.0, frame_height=6.0`, `30fps`, `transparent=True`, placed at `x=40, y=385` (below the moon, above the hills and robot).
      - Panel: rounded frosted midnight glass (`#091126` @ `0.54` opacity, subtle border).
      - Semantic palette: coral `#FF5A6E` (warning/trap/flaw), mint `#34E8B8` (truth/action/clarity), gold `#FFD166` (key insight/highlight), crisp white `#F2F5FA` for body text.
      - Typography: `Noto Sans CJK SC` bold (Chinese) / `Inter` or `Noto Sans CJK SC` bold (English), high contrast, never overflowing the panel bounds.
      - **Narrative structure & dwell time**: Group related shots into **4–7 sustained conceptual acts/visual models** (e.g., 2D orthogonal axes, side-by-side contrast cards, progressive 3-question checklist, causal flow, balance scale, feedback loop) synced via `sync_to(t)` against the real `timeline*.json` timestamps. **Never flash a new card every 2 seconds or rebuild an identical diagram across consecutive short shots** — keep the active conceptual visual on screen for the entire logical paragraph/argument and progressively highlight or add elements as each sub-sentence is spoken.
 3. **Locked Voice & Audio Contract.**
-   - Always synthesize through `story.render <folder> --stills` using the machine's `config/local.yaml` (Chinese: `CosyVoice 2`, `cv2:me`, `speed: 1.05`, fixed `seed: 42`, `instruct: "请用沉稳且富有感染力的语调表达"`; English: Kokoro `am_michael`, `speed: 1.0`).
+   - Always synthesize through `story.render <folder> --stills` using the machine's `config/local.yaml` (Chinese: `CosyVoice 2`, `cv2:me`, `speed: 1.05`, fixed `seed: 42`, `instruct: "请用沉稳且富有感染力的语调表达"` with automatic Whisper ASR self-healing retry on nearby seeds if a sentence stutters/garbles; English: Kokoro `am_michael`, `speed: 1.0`).
    - **Never** override voice, seed, instruct, or speaking rate in episode code or ad-hoc scripts, and **never** bypass `vagent.audio.mix` (48 kHz stereo, `-16 LUFS`).
    - **Title boundary rule**: If the script has a title line that is spoken in shot 1, ensure shot 1's `narration` ends with `\n` (or its original sentence-ending punctuation) so `story/narrate.py` splits the title into its own TTS sentence and never glues the title onto the first body sentence.
 4. **Locked World, Camera, Cover, and Subtitle Flags.**

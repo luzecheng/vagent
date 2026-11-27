@@ -103,3 +103,25 @@ def test_manim_template_containment_and_window_bounds():
     zero_src = _scene_source(["memoryview"], "零拷贝", "flow", "zero_copy")
     assert "next_to(VGroup" in zero_src
 
+
+def test_manim_kit_exposes_stage_contract_and_motifs():
+    from robotfilm import manim_kit
+
+    assert (manim_kit.STAGE_PIXEL_WIDTH, manim_kit.STAGE_PIXEL_HEIGHT) == (1000, 600)
+    assert (manim_kit.STAGE_OVERLAY_X, manim_kit.STAGE_OVERLAY_Y) == (40, 385)
+    assert manim_kit.STAGE_FPS == 30
+    for motif in (
+        "compare_gauges",
+        "ratio_ruin_bar",
+        "two_axis_quadrant",
+        "selective_filter",
+        "checklist_cards",
+        "fork_stress_test",
+        "repeated_game_tracks",
+        "dual_pillars_banner",
+        "three_step_loop",
+    ):
+        assert motif in manim_kit.MOTIFS
+        assert callable(getattr(manim_kit, f"build_{motif}"))
+
+

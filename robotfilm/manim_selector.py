@@ -567,7 +567,11 @@ def _render_sky_script(script_path: Path, scene: str, cache_dir: Path, target_fp
         str(script_path),
         scene,
     ]
-    subprocess.run(command, check=True, timeout=600)
+    env = dict(os.environ)
+    project_root = str(Path(__file__).resolve().parent.parent)
+    existing_pp = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{project_root}{os.pathsep}{existing_pp}" if existing_pp else project_root
+    subprocess.run(command, check=True, timeout=600, env=env)
     rendered = sorted(
         p for p in media_dir.rglob(f"{scene}.mov")
         if "partial_movie_files" not in p.parts

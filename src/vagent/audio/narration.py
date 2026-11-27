@@ -10,6 +10,7 @@ Duration policy (config.duration):
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +20,43 @@ from .. import cache as cachemod
 from ..script.parse import Script, spoken_text
 from ..tts import get_provider
 from ..tts.base import SR, Speech, Unit
+
+DEFAULT_ASR_RETRY_THRESHOLD = float(os.environ.get("VAGENT_TTS_ASR_RETRY_THRESHOLD", "0.15"))
+DEFAULT_ASR_RETRY_MAX = int(os.environ.get("VAGENT_TTS_ASR_RETRY_MAX", "3"))
+
+
+def _asr_error_rate(audio: np.ndarray, text: str, lang: str) -> tuple[float, str] | None:
+    """Return (error_rate, heard) via Whisper, or None if ASR is unavailable."""
+    try:
+        from ..qa.asr import error_rate, transcribe
+    except ImportError:
+        return None
+    try:
+        heard = transcribe(audio, SR, lang)
+        return error_rate(text, heard, lang), heard
+    except Exception:
+        return None
+
+
+def _call_provider_synth(provider, text: str, lang: str, voice: str, speed: float,
+                         instruct: str = "", seed: int | None = None) -> Speech:
+    kwargs: dict = {}
+    if instruct:
+        kwargs["instruct"] = instruct
+    if seed is not None:
+        kwargs["seed"] = seed
+    try:
+        return provider.synth(text, lang, voice, speed, **kwargs)
+    except TypeError:
+        if "seed" in kwargs:
+            kwargs.pop("seed")
+            try:
+                return provider.synth(text, lang, voice, speed, **kwargs)
+            except TypeError:
+                pass
+        if "instruct" in kwargs:
+            return provider.synth(text, lang, voice, speed)
+        raise
 
 
 @dataclass
@@ -35,7 +73,8 @@ class Narration:
 
 
 def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cache: cachemod.Cache,
-                  instruct: str = "") -> Speech:
+                  instruct: str = "", asr_retry_max: int | None = None,
+                  asr_retry_threshold: float | None = None) -> Speech:
     cache_args = [provider.cache_identity(), lang, voice, round(speed, 3), text]
     if instruct:
         cache_args.append(instruct)
@@ -52,10 +91,35 @@ def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cach
         _align(speech, text, lang)
         _store(cache, digest, speech)
         return speech
-    try:
-        speech = provider.synth(text, lang, voice, speed, instruct=instruct)
-    except TypeError:
-        speech = provider.synth(text, lang, voice, speed)
+    speech = _call_provider_synth(provider, text, lang, voice, speed, instruct=instruct)
+    # Self-healing ASR guard for stochastic seeded engines (e.g. CosyVoice 2):
+    # if Whisper detects stuttering or garbled words above threshold, retry with
+    # nearby deterministic seeds and keep the lowest-error take before caching.
+    retries = DEFAULT_ASR_RETRY_MAX if asr_retry_max is None else int(asr_retry_max)
+    threshold = DEFAULT_ASR_RETRY_THRESHOLD if asr_retry_threshold is None else float(asr_retry_threshold)
+    base_seed = getattr(provider, "seed", None)
+    if (not speech.exact and base_seed is not None and retries > 0
+            and os.environ.get("VAGENT_TTS_ASR_RETRY", "1").lower() not in {"0", "false", "no"}):
+        checked = _asr_error_rate(speech.audio, text, lang)
+        if checked is not None and checked[0] > threshold:
+            first_err, _ = checked
+            best_err, best_seed, best_speech = first_err, int(base_seed), speech
+            for offset in range(1, retries + 1):
+                alt_seed = int(base_seed) + offset
+                cand = _call_provider_synth(provider, text, lang, voice, speed, instruct=instruct, seed=alt_seed)
+                cand_check = _asr_error_rate(cand.audio, text, lang)
+                if cand_check is None:
+                    break
+                cand_err, _ = cand_check
+                if cand_err < best_err:
+                    best_err, best_seed, best_speech = cand_err, alt_seed, cand
+                if best_err <= threshold:
+                    break
+            speech = best_speech
+            if best_seed != int(base_seed):
+                speech.notes.append(
+                    f"ASR auto-retry picked seed={best_seed} (err {first_err:.0%} -> {best_err:.0%})"
+                )
     if not speech.exact:
         _align(speech, text, lang)
     sf.write(wav, speech.audio, SR)
