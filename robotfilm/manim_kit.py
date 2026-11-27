@@ -44,33 +44,58 @@ MOTIFS = (
     "growth_curve",
     "relationship_graph",
     "state_transition",
+    "layer_sprout",
+    "causal_loop",
+    "dual_curve_data",
+    "rolling_snowball",
+    "knowledge_network",
+    "foundation_plinth",
+    "branching_tree",
+    "cursor_correction",
 )
 
+import math
+import random
+
 try:
+    import numpy as np  # type: ignore
     from manim import (  # type: ignore
+        Arc,
         Arrow,
         Axes,
+        BLACK,
         BOLD,
         Circle,
+        Create,
+        DOWN,
         DashedLine,
         Dot,
         DoubleArrow,
+        Ellipse,
         FadeIn,
         FadeOut,
         LEFT,
         Line,
         NORMAL,
+        ORIGIN,
+        Polygon,
         RIGHT,
         RoundedRectangle,
         Scene,
         Text,
+        UP,
         VGroup,
+        VMobject,
+        ValueTracker,
+        always_redraw,
         config,
+        rate_functions,
     )
 
     HAS_MANIM = True
 except ImportError:  # pragma: no cover - allows importing constants from vagent's non-manim venv
     HAS_MANIM = False
+    np = None  # type: ignore
     Scene = object  # type: ignore
     BOLD = "BOLD"
     NORMAL = "NORMAL"
@@ -697,4 +722,870 @@ def build_state_transition(
 
     all_group = VGroup(*stage_groups, *arrows)
     return {"stages": stage_groups, "arrows": arrows, "all": all_group}
+
+
+# ---------------------------------------------------------------------------
+# Decoupled Data-Driven & Physics Semantic Motifs (1000x600 Sky Stage)
+# ---------------------------------------------------------------------------
+
+def _fmt_metric(val: float, prefix: str = "", suffix: str = "", decimals: int = 0) -> str:
+    if decimals <= 0:
+        return f"{prefix}{round(val):,}{suffix}"
+    return f"{prefix}{val:,.{decimals}f}{suffix}"
+
+
+def build_layer_sprout(
+    *,
+    base_label: str = "初始起点",
+    base_value: str = "¥10,000",
+    myth_label: str = "一次性拿走",
+    myth_value: str = "+¥1,000 停止",
+    layer1_label: str = "第1层新产出",
+    layer1_value: str = "+¥1,000",
+    layer2_label: str = "衍生新产出",
+    layer2_value: str = "+¥100",
+    layer2_note: str = "自我放大启动",
+    disclaimer: str = "",
+    base_color: str = "#3B82F6",
+    layer1_color: str = C_GOLD,
+    layer2_color: str = C_MINT,
+) -> dict:
+    """Definition motif: base monolith + struck-through myth + 2-level cascading derivation."""
+    base_box = RoundedRectangle(
+        width=3.55, height=1.08, corner_radius=0.16,
+        fill_color="#122446", fill_opacity=0.92, stroke_color=base_color, stroke_width=2.6,
+    ).move_to([-2.32, 1.06, 0])
+    b_t1 = txt(base_label, size=18, color=C_MUTED, weight=NORMAL, max_w=3.2).move_to([-2.32, 1.32, 0])
+    b_t2 = txt(base_value, size=28, color=C_WHITE, max_w=3.2).move_to([-2.32, 0.84, 0])
+    base_grp = VGroup(base_box, b_t1, b_t2)
+
+    myth_box = RoundedRectangle(
+        width=3.50, height=1.00, corner_radius=0.14,
+        fill_color="#26131D", fill_opacity=0.78, stroke_color=C_RED, stroke_width=2.2,
+    ).move_to([2.25, 1.06, 0])
+    m_t1 = txt(myth_label, size=18, color=C_MUTED, weight=NORMAL, max_w=3.15).move_to([2.25, 1.30, 0])
+    m_t2 = txt(myth_value, size=22, color=C_RED, max_w=3.15).move_to([2.25, 0.84, 0])
+    strike = Line([0.72, 0.72, 0], [3.78, 1.40, 0], color=C_RED, stroke_width=4.5)
+    myth_grp = VGroup(myth_box, m_t1, m_t2)
+
+    arrow1 = Arrow([-2.85, 0.50, 0], [-2.85, 0.14, 0], color=layer1_color, stroke_width=3.6, buff=0)
+    l1_box = RoundedRectangle(
+        width=4.55, height=0.96, corner_radius=0.16,
+        fill_color="#261E0D", fill_opacity=0.92, stroke_color=layer1_color, stroke_width=2.6,
+    ).move_to([-1.58, -0.34, 0])
+    l1_t1 = txt(layer1_label, size=18, color=layer1_color, max_w=4.15).move_to([-1.58, -0.10, 0])
+    l1_t2 = txt(layer1_value, size=26, color=C_WHITE, max_w=4.15).move_to([-1.58, -0.54, 0])
+    l1_grp = VGroup(l1_box, l1_t1, l1_t2)
+
+    arrow2 = Arrow([-2.15, -0.84, 0], [-2.15, -1.14, 0], color=layer2_color, stroke_width=3.6, buff=0)
+    l2_box = RoundedRectangle(
+        width=6.90, height=0.96, corner_radius=0.16,
+        fill_color="#0B2428", fill_opacity=0.94, stroke_color=layer2_color, stroke_width=2.8,
+    ).move_to([-0.25, -1.62, 0])
+    l2_t1 = txt(layer2_label, size=18, color=layer2_color, max_w=6.4).move_to([-0.25, -1.38, 0])
+    l2_t2 = txt(f"{layer2_value}  ·  {layer2_note}", size=24, color=C_WHITE, max_w=6.4).move_to([-0.25, -1.82, 0])
+    l2_grp = VGroup(l2_box, l2_t1, l2_t2)
+
+    parts = [base_grp, myth_grp, strike, arrow1, l1_grp, arrow2, l2_grp]
+    disc_mob = None
+    if disclaimer:
+        disc_mob = txt(disclaimer, size=15, color=C_MUTED, weight=NORMAL, max_w=8.4).move_to([0.0, -2.30, 0])
+        parts.append(disc_mob)
+
+    return {
+        "base": base_grp,
+        "myth": myth_grp,
+        "strike": strike,
+        "arrow1": arrow1,
+        "layer1": l1_grp,
+        "arrow2": arrow2,
+        "layer2": l2_grp,
+        "disclaimer": disc_mob,
+        "all": VGroup(*parts),
+    }
+
+
+def build_causal_loop(
+    *,
+    stations: tuple[str, str, str, str] = ("① 本金", "② 收益", "③ 再投资", "④ 新本金"),
+    rounds: int = 3,
+    base_value: float = 10000.0,
+    rate: float = 0.10,
+    value_prefix: str = "¥",
+    value_suffix: str = "",
+    value_decimals: int = 0,
+    disclaimer: str = "",
+    core_color: str = C_MINT,
+    accent_color: str = C_GOLD,
+) -> dict:
+    """4-station positive-feedback loop with orbiting capsule and expanding central core.
+
+    Animate by playing ``turns.animate.set_value(rounds)``.
+    """
+    cx, cy = 0.0, -0.10
+    track = RoundedRectangle(
+        width=5.40, height=3.15, corner_radius=0.95,
+        stroke_color=C_BORDER, stroke_width=6.0, fill_opacity=0.0,
+    ).move_to([cx, cy, 0])
+
+    st_pos = [
+        [cx, cy + 1.56, 0],
+        [cx + 3.22, cy, 0],
+        [cx, cy - 1.56, 0],
+        [cx - 3.22, cy, 0],
+    ]
+    st_cols = [C_MINT, accent_color, accent_color, C_MINT]
+    station_pills = VGroup(*[
+        pill(lbl, size=18, color=col, fill=C_CARD, stroke=col, px=0.20, py=0.09, max_w=2.05).move_to(pos)
+        for lbl, col, pos in zip(stations[:4], st_cols, st_pos)
+    ])
+
+    n_rounds = max(1, int(rounds))
+    turns = ValueTracker(0.0)
+
+    def _build_core():
+        t = float(turns.get_value())
+        completed = min(n_rounds, int(t + 0.15))
+        disp_round = min(n_rounds, int(t) + 1)
+        val = base_value * ((1.0 + rate) ** completed)
+        next_idx = min(n_rounds, int(t) + 1)
+        delta = base_value * ((1.0 + rate) ** next_idx) - base_value * ((1.0 + rate) ** max(0, next_idx - 1))
+
+        rad = 0.90 * (0.90 + 0.08 * completed)
+        ring = Circle(
+            radius=rad, fill_color="#0D1933", fill_opacity=0.96,
+            stroke_color=accent_color if completed >= 1 else core_color, stroke_width=4.5,
+        ).move_to([cx, cy, 0])
+        r_lbl = txt(
+            "加速完成" if completed >= n_rounds else f"第 {disp_round} 轮",
+            size=16, color=accent_color, max_w=rad * 1.75,
+        ).move_to([cx, cy + 0.42, 0])
+        v_lbl = txt(
+            _fmt_metric(val, value_prefix, value_suffix, value_decimals),
+            size=24, color=C_WHITE, max_w=rad * 1.80,
+        ).move_to([cx, cy + 0.02, 0])
+        d_lbl = txt(
+            "+" + _fmt_metric(delta, value_prefix, value_suffix, value_decimals),
+            size=16, color=core_color, max_w=rad * 1.70,
+        ).move_to([cx, cy - 0.40, 0])
+        return VGroup(ring, r_lbl, v_lbl, d_lbl)
+
+    def _build_capsule():
+        alpha = (0.125 - float(turns.get_value())) % 1.0
+        pt = track.point_from_proportion(alpha)
+        outer = Circle(radius=0.16, fill_color=accent_color, fill_opacity=1.0, stroke_color=C_PANEL, stroke_width=3.0)
+        inner = Dot(radius=0.05, color=C_WHITE)
+        return VGroup(outer, inner).move_to(pt)
+
+    core = always_redraw(_build_core)
+    capsule = always_redraw(_build_capsule)
+
+    static_parts = [track, station_pills]
+    disc_mob = None
+    if disclaimer:
+        disc_mob = txt(disclaimer, size=15, color=C_MUTED, weight=NORMAL, max_w=8.4).move_to([0.0, -2.30, 0])
+        static_parts.append(disc_mob)
+
+    return {
+        "track": track,
+        "stations": station_pills,
+        "core": core,
+        "capsule": capsule,
+        "turns": turns,
+        "disclaimer": disc_mob,
+        "static": VGroup(*static_parts),
+        "dynamic": VGroup(core, capsule),
+        "all": VGroup(*static_parts, core, capsule),
+    }
+
+
+def build_dual_curve_data(
+    *,
+    x_max: float = 20.0,
+    x_unit: str = "年",
+    y_max: float = 72000.0,
+    y_ticks: list[tuple[float, str]] | None = None,
+    series_a_fn=None,
+    series_b_fn=None,
+    series_a_label: str = "单利余额",
+    series_b_label: str = "复利余额",
+    series_a_mark: str = "单利直线",
+    series_b_mark: str = "复利抬头",
+    series_a_color: str = "#60A5FA",
+    series_b_color: str = C_GOLD,
+    value_prefix: str = "¥",
+    value_suffix: str = "",
+    value_decimals: int = 0,
+    ratio_badge_text: str | None = None,
+    early_zone_ratio: float | None = 0.25,
+    early_zone_label: str = "",
+    disclaimer: str = "*假设本金¥10,000 · 假设年化10%（示例）",
+) -> dict:
+    """Data-driven two-series growth chart with live shaded gap area, early-zone band, and synced counters.
+
+    Animate by playing ``tracker_a.animate.set_value(x_max)`` then
+    ``tracker_b.animate.set_value(x_max)``.
+    """
+    xm = max(1.0, float(x_max))
+    ym = max(1.0, float(y_max))
+    fa = series_a_fn or (lambda x: 10000.0 * (1.0 + 0.10 * x))
+    fb = series_b_fn or (lambda x: 10000.0 * (1.10 ** x))
+    ticks = y_ticks if y_ticks is not None else [(10000, "1万"), (30000, "3万"), (50000, "5万"), (70000, "7万")]
+
+    axes = Axes(
+        x_range=[0, xm, xm / 2.0],
+        y_range=[0, ym, ym / 4.0],
+        x_length=4.75,
+        y_length=3.05,
+        tips=False,
+        axis_config={"color": C_BORDER, "stroke_width": 2.4, "include_numbers": False},
+    ).move_to([-1.25, -0.04, 0])
+
+    grid = VGroup()
+    for yv, ylbl in ticks:
+        pl, pr = axes.c2p(0, float(yv)), axes.c2p(xm, float(yv))
+        grid.add(Line(pl, pr, stroke_color=C_BORDER, stroke_width=1.2, stroke_opacity=0.35))
+        grid.add(txt(ylbl, size=15, color=C_MUTED, weight=NORMAL, max_w=0.68).next_to(pl, LEFT, buff=0.10))
+    for xv in (0, xm / 2.0, xm):
+        xlbl = f"{int(round(xv))}{x_unit}"
+        grid.add(txt(xlbl, size=15, color=C_MUTED, weight=NORMAL, max_w=0.90).next_to(axes.c2p(xv, 0), DOWN, buff=0.12))
+
+    early_band = VGroup()
+    if early_zone_ratio is not None and 0.05 <= float(early_zone_ratio) <= 0.55:
+        ex = xm * float(early_zone_ratio)
+        p_bl = axes.c2p(0, 0)
+        p_br = axes.c2p(ex, 0)
+        p_tr = axes.c2p(ex, ym)
+        p_tl = axes.c2p(0, ym)
+        band_poly = Polygon(
+            p_bl, p_br, p_tr, p_tl,
+            fill_color=series_a_color, fill_opacity=0.13, stroke_width=0,
+        )
+        band_edge = DashedLine(p_br, p_tr, color=series_a_color, stroke_width=1.4, stroke_opacity=0.45, dash_length=0.08)
+        early_band.add(band_poly, band_edge)
+        if early_zone_label:
+            e_lbl = txt(early_zone_label, size=14, color=series_a_color, weight=NORMAL, max_w=abs(p_br[0] - p_bl[0]) - 0.12)
+            e_lbl.move_to([(p_bl[0] + p_br[0]) / 2.0, p_bl[1] + (p_tr[1] - p_bl[1]) * 0.56, 0])
+            early_band.add(e_lbl)
+
+    tracker_a = ValueTracker(xm * 0.005)
+    tracker_b = ValueTracker(xm * 0.005)
+
+    curve_a = always_redraw(
+        lambda: axes.plot(fa, x_range=[0, max(xm * 0.005, float(tracker_a.get_value()))], color=series_a_color, stroke_width=4.0)
+    )
+    dot_a = always_redraw(
+        lambda: Dot(axes.c2p(float(tracker_a.get_value()), fa(float(tracker_a.get_value()))), radius=0.075, color=series_a_color)
+    )
+
+    curve_b = always_redraw(
+        lambda: axes.plot(fb, x_range=[0, max(xm * 0.005, float(tracker_b.get_value()))], color=series_b_color, stroke_width=4.8)
+        if float(tracker_b.get_value()) > xm * 0.006
+        else VGroup()
+    )
+    gap_area = always_redraw(
+        lambda: axes.get_area(
+            axes.plot(fb, x_range=[0, float(tracker_b.get_value())]),
+            x_range=[0, float(tracker_b.get_value())],
+            bounded_graph=axes.plot(fa, x_range=[0, float(tracker_b.get_value())]),
+            color=series_b_color,
+            opacity=0.26,
+        )
+        if float(tracker_b.get_value()) > xm * 0.015
+        else VGroup()
+    )
+    dot_b = always_redraw(
+        lambda: Dot(axes.c2p(float(tracker_b.get_value()), fb(float(tracker_b.get_value()))), radius=0.09, color=series_b_color)
+        if float(tracker_b.get_value()) > xm * 0.006
+        else VGroup()
+    )
+
+    def _build_cards():
+        ta = float(tracker_a.get_value())
+        tb = float(tracker_b.get_value())
+        cur_x = int(round(max(ta, tb)))
+        va = fa(max(ta, tb))
+        vb = fb(tb if tb > xm * 0.006 else 0.0)
+
+        cx = 2.98
+        yr_pill = pill(f"第 {cur_x} {x_unit}", size=19, color=C_WHITE, fill="#162342", stroke=C_BORDER, px=0.22, py=0.09, max_w=2.45).move_to([cx, 1.32, 0])
+
+        box_a = RoundedRectangle(width=2.55, height=1.12, corner_radius=0.16, fill_color=C_CARD, fill_opacity=0.92, stroke_color=series_a_color, stroke_width=2.2).move_to([cx, 0.28, 0])
+        la = txt(series_a_label, size=16, color=series_a_color, max_w=2.25).move_to([cx, 0.56, 0])
+        val_a = txt(_fmt_metric(va, value_prefix, value_suffix, value_decimals), size=24, color=C_WHITE, max_w=2.28).move_to([cx, 0.05, 0])
+
+        box_b = RoundedRectangle(width=2.55, height=1.18, corner_radius=0.16, fill_color="#1D1A0E", fill_opacity=0.95, stroke_color=series_b_color, stroke_width=2.6).move_to([cx, -1.02, 0])
+        lb = txt(series_b_label, size=16, color=series_b_color, max_w=2.25).move_to([cx, -0.72, 0])
+        val_b = txt(_fmt_metric(vb, value_prefix, value_suffix, value_decimals), size=24, color=C_WHITE, max_w=2.28).move_to([cx, -1.24, 0])
+
+        return VGroup(yr_pill, box_a, la, val_a, box_b, lb, val_b)
+
+    live_cards = always_redraw(_build_cards)
+
+    end_a, end_b = fa(xm), fb(xm)
+    ratio = end_b / end_a if end_a > 0 else 1.0
+    r_text = ratio_badge_text or f"{int(round(xm))}{x_unit}差距 {ratio:.2f}倍"
+    ratio_badge = pill(r_text, size=17, color=series_b_color, fill="#241D10", stroke=series_b_color, px=0.18, py=0.08, max_w=2.75).move_to(axes.c2p(xm * 0.34, ym * 0.87))
+    mark_a = txt(series_a_mark, size=17, color=series_a_color, max_w=1.8).move_to(axes.c2p(xm * 0.72, max(ym * 0.08, fa(xm * 0.72) - ym * 0.15)))
+    mark_b = txt(series_b_mark, size=17, color=series_b_color, max_w=1.8).move_to(axes.c2p(xm * 0.56, min(ym * 0.72, fb(xm * 0.62) + ym * 0.09)))
+    gap_line = DashedLine(axes.c2p(xm, end_a), axes.c2p(xm, end_b), color=series_b_color, stroke_width=2.8, dash_length=0.10)
+
+    disc_mob = txt(disclaimer, size=15, color=C_MUTED, weight=NORMAL, max_w=8.4).move_to([0.0, -2.26, 0])
+
+    static_grp = VGroup(axes, grid, disc_mob)
+    dynamic_grp = VGroup(gap_area, curve_a, dot_a, curve_b, dot_b, live_cards)
+    callouts_grp = VGroup(early_band, gap_line, mark_a, mark_b, ratio_badge)
+    return {
+        "axes": axes,
+        "grid": grid,
+        "early_band": early_band,
+        "tracker_a": tracker_a,
+        "tracker_b": tracker_b,
+        "curve_a": curve_a,
+        "curve_b": curve_b,
+        "gap_area": gap_area,
+        "dot_a": dot_a,
+        "dot_b": dot_b,
+        "live_cards": live_cards,
+        "gap_line": gap_line,
+        "mark_a": mark_a,
+        "mark_b": mark_b,
+        "ratio_badge": ratio_badge,
+        "disclaimer": disc_mob,
+        "static": static_grp,
+        "dynamic": dynamic_grp,
+        "callouts": callouts_grp,
+        "all": VGroup(static_grp, dynamic_grp, callouts_grp),
+    }
+
+
+def build_rolling_snowball(
+    *,
+    meter_label: str = "雪球累积规模",
+    end_multiplier: float = 6.73,
+    total_laps: int = 20,
+    stages: tuple[str, str, str] = ("微小起点", "表面扩大", "加速滚大"),
+    footer_text: str = "表面积放大 → 每滚一圈粘住更多新雪",
+    seed: int = 202604,
+    core_color: str = "#3B82F6",
+    accent_color: str = C_GOLD,
+) -> dict:
+    """Physics rolling snowball along an alpine slope with exponential radius growth.
+
+    Animate by playing ``progress.animate.set_value(1.0)`` with ``rate_functions.ease_in_quad``.
+    """
+    p0 = np.array([-4.30, 1.18, 0.0])
+    p1 = np.array([4.30, -1.96, 0.0])
+    vec = p1 - p0
+    slope_len = float(np.linalg.norm(vec))
+    u_tan = vec / slope_len
+    n_up = np.array([-u_tan[1], u_tan[0], 0.0])
+    if n_up[1] < 0:
+        n_up = -n_up
+    slope_angle = math.atan2(vec[1], vec[0])
+
+    slope_mass = Polygon(
+        p0, p1, np.array([4.30, -2.35, 0.0]), np.array([-4.30, -2.35, 0.0]),
+        fill_color="#14223B", fill_opacity=0.88, stroke_width=0,
+    )
+    slope_crust = Line(p0, p1, stroke_color="#E2E8F0", stroke_width=5.0)
+    ticks = VGroup(*[
+        Line(p0 + u_tan * (slope_len * f), p0 + u_tan * (slope_len * f) - n_up * 0.16, stroke_color=C_BORDER, stroke_width=2.0)
+        for f in (0.18, 0.38, 0.58, 0.78)
+    ])
+
+    rng = random.Random(int(seed))
+    flake_specs = [
+        (rng.random(), 0.30 + rng.random() * 0.72, 0.12 + rng.random() * 0.45, 0.028 + rng.random() * 0.032, i % 3 == 0)
+        for i in range(12)
+    ]
+
+    progress = ValueTracker(0.0)
+    s0, s1 = slope_len * 0.12, slope_len * 0.80
+    r_min, r_max = 0.18, 0.68
+    end_m = max(1.5, float(end_multiplier))
+    laps = max(2, int(total_laps))
+
+    def _build_ball():
+        u = max(0.0, min(1.0, float(progress.get_value())))
+        s = s0 + (s1 - s0) * u
+        mult = end_m ** u
+        norm_g = (mult - 1.0) / (end_m - 1.0)
+        rad = r_min + (r_max - r_min) * (norm_g ** 0.78)
+        contact = p0 + u_tan * s
+        center = contact + n_up * rad
+        roll_ang = -(s - s0) / (0.5 * (r_min + rad))
+
+        trail = Line(p0 + u_tan * s0, contact, stroke_color=accent_color, stroke_width=5.5)
+        shadow = Ellipse(
+            width=rad * 1.40, height=max(0.06, rad * 0.24),
+            fill_color=BLACK, fill_opacity=0.48, stroke_width=0,
+        ).rotate(slope_angle).move_to(contact - n_up * 0.02)
+
+        ball = VGroup(
+            Circle(radius=rad, fill_color=C_WHITE, fill_opacity=1.0, stroke_color=C_MUTED, stroke_width=2.5),
+            Arc(radius=rad * 0.74, start_angle=0.2, angle=4.2, stroke_color=C_MINT, stroke_width=2.8),
+            Circle(radius=rad * 0.50, fill_color="#DCE7F7", fill_opacity=1.0, stroke_color=accent_color, stroke_width=3.0),
+            Circle(radius=rad * 0.24, fill_color=core_color, fill_opacity=1.0, stroke_width=0),
+            Dot([rad * 0.36, rad * 0.40, 0], radius=max(0.02, rad * 0.07), color="#475569"),
+            Dot([-rad * 0.42, -rad * 0.30, 0], radius=max(0.018, rad * 0.06), color=accent_color),
+        ).rotate(roll_ang, about_point=ORIGIN).move_to(center)
+
+        spray = VGroup()
+        if u > 0.03:
+            for phase, spread, lift, fr, is_gold in flake_specs:
+                lt = (u * 5.0 + phase) % 1.0
+                pos = contact - u_tan * (lt * spread * (0.4 + u)) + n_up * (lt * lift * (0.4 + u))
+                op = math.sin(lt * math.pi) * (0.35 + 0.55 * u)
+                spray.add(Dot(pos, radius=fr, color=accent_color if is_gold else C_WHITE, fill_opacity=op))
+        return VGroup(trail, shadow, spray, ball)
+
+    def _build_meter():
+        u = max(0.0, min(1.0, float(progress.get_value())))
+        mult = end_m ** u
+        lap = max(1, int(round(1 + u * (laps - 1))))
+        st = stages[0] if u < 0.3 else (stages[1] if u < 0.72 else stages[-1])
+        box = RoundedRectangle(
+            width=3.15, height=1.22, corner_radius=0.16,
+            fill_color=C_CARD, fill_opacity=0.92, stroke_color=C_BORDER, stroke_width=2.0,
+        ).move_to([2.72, 1.18, 0])
+        t1 = txt(meter_label, size=15, color=C_MUTED, weight=NORMAL, max_w=2.8).move_to([2.72, 1.54, 0])
+        t2 = txt(f"{mult:.1f}×", size=32, color=accent_color, max_w=2.8).move_to([2.72, 1.14, 0])
+        t3 = txt(f"第 {lap} 圈 · {st}", size=15, color=C_MINT, weight=NORMAL, max_w=2.8).move_to([2.72, 0.74, 0])
+        return VGroup(box, t1, t2, t3)
+
+    snowball_sys = always_redraw(_build_ball)
+    meter = always_redraw(_build_meter)
+    footer = txt(footer_text, size=18, color=C_MUTED, max_w=5.6).move_to([-1.45, -2.06, 0])
+
+    static_grp = VGroup(slope_mass, slope_crust, ticks)
+    dynamic_grp = VGroup(snowball_sys, meter)
+    return {
+        "slope": static_grp,
+        "snowball": snowball_sys,
+        "meter": meter,
+        "footer": footer,
+        "progress": progress,
+        "static": static_grp,
+        "dynamic": dynamic_grp,
+        "all": VGroup(static_grp, dynamic_grp, footer),
+    }
+
+
+def build_knowledge_network(
+    *,
+    habits: list[tuple[str, str]] | None = None,
+    tiers: tuple[str, str, str] = ("单点输入", "跨界互联", "长期跃迁壁垒"),
+    tier_label: str = "能力层级",
+    counter_unit: str = "连接数",
+    summit_label: str = "跨界跃迁",
+) -> dict:
+    """Micro-habits feeding a combinatorial interconnected knowledge graph and mastery bar.
+
+    Animate by playing ``progress.animate.set_value(1.0)``.
+    """
+    items = habits or [("+1 页", "每日阅读"), ("+1 次", "深度思考"), ("+1 项", "刻意练习")]
+    habit_cards = VGroup()
+    for idx, (k_txt, name) in enumerate(items[:3]):
+        y = 0.92 - idx * 1.05
+        col = C_GOLD if idx == 2 else C_MINT
+        bg = RoundedRectangle(width=2.45, height=0.88, corner_radius=0.14, fill_color=C_CARD, fill_opacity=0.92, stroke_color=col, stroke_width=2.2).move_to([-3.05, y, 0])
+        t1 = txt(k_txt, size=16, color=col, max_w=2.15).move_to([-3.05, y + 0.18, 0])
+        t2 = txt(name, size=19, color=C_WHITE, max_w=2.15).move_to([-3.05, y - 0.18, 0])
+        habit_cards.add(VGroup(bg, t1, t2))
+
+    graph_box = RoundedRectangle(
+        width=5.65, height=2.55, corner_radius=0.16,
+        fill_color="#0D172E", fill_opacity=0.92, stroke_color=C_BORDER, stroke_width=2.0,
+    ).move_to([1.42, -0.58, 0])
+
+    pts = [
+        np.array([-0.75, -1.45, 0]), np.array([1.42, -1.45, 0]), np.array([3.58, -1.45, 0]),
+        np.array([0.15, -0.62, 0]), np.array([1.42, -0.72, 0]), np.array([2.68, -0.62, 0]),
+        np.array([0.42, 0.08, 0]), np.array([2.42, 0.08, 0]), np.array([1.42, 0.02, 0]),
+    ]
+    pairs = [
+        (i, j)
+        for i in range(len(pts))
+        for j in range(i + 1, len(pts))
+        if float(np.linalg.norm(pts[i] - pts[j])) < 2.65
+    ]
+
+    progress = ValueTracker(0.0)
+
+    def _build_summit():
+        u = max(0.0, min(1.0, float(progress.get_value())))
+        connected = sum(1 for k in range(len(pairs)) if u > 0.12 + (k / max(1, len(pairs))) * 0.72)
+        st = tiers[0] if u < 0.33 else (tiers[1] if u < 0.72 else tiers[-1])
+        bg = RoundedRectangle(
+            width=5.65, height=0.84, corner_radius=0.14,
+            fill_color="#18223C", fill_opacity=0.95,
+            stroke_color=C_GOLD if u > 0.65 else C_BORDER, stroke_width=2.4,
+        ).move_to([1.42, 1.24, 0])
+        left_t = txt(f"{tier_label} · {st}", size=20, color=C_WHITE, max_w=3.75).move_to([0.62, 1.24, 0])
+        right_t = txt(f"{connected} {counter_unit}", size=20, color=C_GOLD, max_w=1.55).move_to([3.35, 1.24, 0])
+        return VGroup(bg, left_t, right_t)
+
+    def _build_graph():
+        u = max(0.0, min(1.0, float(progress.get_value())))
+        g = VGroup()
+        for idx, (i, j) in enumerate(pairs):
+            s_at = 0.12 + (idx / max(1, len(pairs))) * 0.72
+            ep = max(0.0, min(1.0, (u - s_at) / 0.14))
+            if ep > 0.01:
+                end_pt = pts[i] + (pts[j] - pts[i]) * ep
+                g.add(Line(pts[i], end_pt, stroke_color=C_GOLD if j >= 6 else "#60A5FA", stroke_width=2.6 if j == 8 else 1.8, stroke_opacity=0.82))
+        for i, pt in enumerate(pts):
+            op = max(0.0, min(1.0, u * len(pts) - i))
+            if op > 0.01:
+                col = C_GOLD if i >= 6 else C_MINT
+                g.add(Dot(pt, radius=0.14 if i == 8 else 0.10, color=col, fill_opacity=op))
+        return g
+
+    summit_bar = always_redraw(_build_summit)
+    graph = always_redraw(_build_graph)
+    summit_tag = txt(summit_label, size=18, color=C_GOLD, max_w=2.4).move_to([1.42, 0.46, 0])
+
+    return {
+        "habits": habit_cards,
+        "graph_box": graph_box,
+        "summit_bar": summit_bar,
+        "graph": graph,
+        "summit_tag": summit_tag,
+        "progress": progress,
+        "static": VGroup(habit_cards, graph_box),
+        "dynamic": VGroup(summit_bar, graph),
+        "all": VGroup(habit_cards, graph_box, summit_bar, graph, summit_tag),
+    }
+
+
+def build_foundation_plinth(
+    *,
+    quote_en: str = "Today's progress becomes the foundation for tomorrow's growth.",
+    quote_cn: str = "今天的每一步积累，都是明天成长的基石",
+    strata: list[tuple[str, str, str]] | None = None,
+    disclaimer: str = "",
+) -> dict:
+    """Stepped architectural foundation plinth carrying the closing quote and companion line."""
+    q_en = txt(quote_en, size=24, color=C_GOLD, max_w=8.45).move_to([0.0, 1.32, 0])
+    q_cn = txt(quote_cn, size=22, color=C_WHITE, max_w=8.20).move_to([0.0, 0.72, 0])
+
+    default_strata = [
+        ("明日跃迁 · 长期复利", C_GOLD, "#121826"),
+        ("知识连接 · 技能滚雪球", "#D97706", C_WHITE),
+        ("收益回流 · 持续再投入", "#2563EB", C_WHITE),
+        ("今日微小进步 · 起点基石", "#16233E", C_MUTED),
+    ]
+    rows = strata or default_strata
+    widths = [4.8, 5.9, 7.0, 8.1]
+    layers = []
+    for idx, (label, bg_col, fg_col) in enumerate(rows[:4]):
+        w = widths[idx]
+        y = 0.02 - idx * 0.56
+        bg = RoundedRectangle(
+            width=w, height=0.44, corner_radius=0.10,
+            fill_color=bg_col, fill_opacity=0.95,
+            stroke_color=C_BORDER if idx == 3 else bg_col, stroke_width=1.8,
+        ).move_to([0.0, y, 0])
+        lb = txt(label, size=18, color=fg_col, max_w=w - 0.5).move_to([0.0, y, 0])
+        layers.append(VGroup(bg, lb))
+
+    parts = [q_en, q_cn, *layers]
+    disc_mob = None
+    if disclaimer:
+        disc_mob = txt(disclaimer, size=15, color=C_MUTED, weight=NORMAL, max_w=8.4).move_to([0.0, -2.24, 0])
+        parts.append(disc_mob)
+
+    return {
+        "quote_en": q_en,
+        "quote_cn": q_cn,
+        "layers": layers,
+        "disclaimer": disc_mob,
+        "all": VGroup(*parts),
+    }
+
+
+def build_branching_tree(
+    *,
+    root_label: str = "复利思维的双重场景",
+    left_branch: str = "财富积累",
+    right_branch: str = "个人成长",
+    leaves: list[tuple[str, str, str]] | None = None,
+    focus_side: str = "right",
+    root_color: str = C_GOLD,
+    focus_color: str = C_MINT,
+    dim_color: str = C_BORDER,
+) -> dict:
+    """Orthogonal branching concept tree with focused path highlight and stacked insight leaves.
+
+    Distilled from HyperFrames' ``decision-tree`` pattern for Vagent's 1000x600 sky stage.
+    Animate progressively: ``root`` -> ``elbow_dim`` + ``dim_branch`` -> ``elbow_focus``
+    + ``focus_branch`` -> ``stem`` -> ``leaves[0]`` -> ``leaves[1]``.
+    """
+    focus_right = str(focus_side).lower() != "left"
+    lx, rx = -2.28, 2.28
+    root_y = 1.44
+    elbow_y = 0.96
+    branch_y = 0.46
+
+    root_pill = pill(
+        root_label, size=20, color=root_color, fill="#241D10", stroke=root_color,
+        px=0.28, py=0.11, max_w=5.2,
+    ).move_to([0.0, root_y, 0])
+
+    r_bot = root_pill.get_bottom()[1]
+    left_col = dim_color if focus_right else focus_color
+    right_col = focus_color if focus_right else dim_color
+
+    def _elbow_path(target_x: float, target_top_y: float, col: str, sw: float):
+        vm = VMobject(stroke_color=col, stroke_width=sw)
+        vm.set_points_as_corners([
+            np.array([0.0, r_bot, 0.0]),
+            np.array([0.0, elbow_y, 0.0]),
+            np.array([target_x, elbow_y, 0.0]),
+            np.array([target_x, target_top_y, 0.0]),
+        ])
+        return vm
+
+    l_pill = pill(
+        left_branch, size=19,
+        color=C_MUTED if focus_right else focus_color,
+        fill="#121B31" if focus_right else "#0D2528",
+        stroke=left_col, px=0.34, py=0.11, max_w=3.3,
+    ).move_to([lx, branch_y, 0])
+    r_pill = pill(
+        right_branch, size=19,
+        color=focus_color if focus_right else C_MUTED,
+        fill="#0D2528" if focus_right else "#121B31",
+        stroke=right_col, px=0.34, py=0.11, max_w=3.3,
+    ).move_to([rx, branch_y, 0])
+
+    if focus_right:
+        l_pill.set_opacity(0.62)
+    else:
+        r_pill.set_opacity(0.62)
+
+    l_elbow = _elbow_path(lx, l_pill.get_top()[1], left_col, 2.4 if focus_right else 3.8)
+    r_elbow = _elbow_path(rx, r_pill.get_top()[1], right_col, 3.8 if focus_right else 2.4)
+
+    dim_branch = l_pill if focus_right else r_pill
+    focus_branch = r_pill if focus_right else l_pill
+    elbow_dim = l_elbow if focus_right else r_elbow
+    elbow_focus = r_elbow if focus_right else l_elbow
+
+    fx = rx if focus_right else lx
+    stem = Line(
+        [fx, focus_branch.get_bottom()[1], 0],
+        [fx, -0.14, 0],
+        color=focus_color,
+        stroke_width=3.6,
+    )
+
+    default_leaves = [
+        ("知识复利 · 理解力叠加", "今日知识 → 理解明天更复杂的知识", "#60A5FA"),
+        ("技能复利 · 产出价值放大", "今日技能 → 创造未来更有价值的成果", C_GOLD),
+    ]
+    leaf_items = list(leaves or default_leaves)[:2]
+    leaf_ys = [-0.62, -1.72]
+    leaf_groups = []
+    leaf_connectors = []
+    for idx, ((tag_txt, body_txt, col), y) in enumerate(zip(leaf_items, leaf_ys)):
+        bg = RoundedRectangle(
+            width=8.10, height=0.92, corner_radius=0.16,
+            fill_color=C_CARD, fill_opacity=0.94, stroke_color=col, stroke_width=2.4,
+        ).move_to([0.0, y, 0])
+        bar = RoundedRectangle(
+            width=0.10, height=0.66, corner_radius=0.05,
+            fill_color=col, fill_opacity=1.0, stroke_width=0,
+        ).move_to([bg.get_left()[0] + 0.22, y, 0])
+        t_tag = txt(tag_txt, size=17, color=col, max_w=7.3).move_to([0.0, y + 0.20, 0])
+        t_tag.align_to(bar, LEFT).shift(RIGHT * 0.24)
+        t_body = txt(body_txt, size=20, color=C_WHITE, max_w=7.3).move_to([0.0, y - 0.18, 0])
+        t_body.align_to(bar, LEFT).shift(RIGHT * 0.24)
+        leaf_groups.append(VGroup(bg, bar, t_tag, t_body))
+        if idx == 1:
+            conn = Line([0.0, leaf_ys[0] - 0.46, 0], [0.0, leaf_ys[1] + 0.46, 0], color=col, stroke_width=3.2)
+            leaf_connectors.append(conn)
+
+    all_parts = [root_pill, elbow_dim, dim_branch, elbow_focus, focus_branch, stem, *leaf_connectors, *leaf_groups]
+    return {
+        "root": root_pill,
+        "elbow_dim": elbow_dim,
+        "elbow_focus": elbow_focus,
+        "dim_branch": dim_branch,
+        "focus_branch": focus_branch,
+        "stem": stem,
+        "leaf_connectors": leaf_connectors,
+        "leaves": leaf_groups,
+        "all": VGroup(*all_parts),
+    }
+
+
+def build_cursor_correction(
+    *,
+    card_tag: str = "复利的真正本质",
+    wrong_text: str = "只是持续积累",
+    right_text: str = "让积累本身产生新的积累",
+    cursor_label: str = "本质",
+    sub_note: str = "打破表层误解，抓住底层正反馈驱动力",
+    accent_color: str = C_GOLD,
+    error_color: str = C_RED,
+    confirm_color: str = C_MINT,
+) -> dict:
+    """Seek-safe live cursor correction beat: red squiggle -> delete -> retype -> green confirm.
+
+    Distilled from HyperFrames' ``decision-tree`` cursor edit pattern for Vagent's 1000x600 sky stage.
+    Animate by playing ``progress.animate.set_value(1.0)`` with ``rate_functions.linear``.
+    """
+    card_w, card_h, cy = 8.15, 2.50, 0.16
+    base_card = RoundedRectangle(
+        width=card_w, height=card_h, corner_radius=0.20,
+        fill_color=C_CARD, fill_opacity=0.94, stroke_color=C_BORDER, stroke_width=2.6,
+    ).move_to([0.0, cy, 0])
+    tag_mob = txt(card_tag, size=19, color=accent_color, max_w=7.4).move_to([0.0, cy + 0.78, 0])
+    note_mob = txt(sub_note, size=18, color=C_MUTED, weight=NORMAL, max_w=8.2).move_to([0.0, -1.76, 0])
+
+    # Pre-compute uniform text scale from the unscaled wider string so character size never jumps mid-edit
+    probe_wrong = txt(wrong_text, size=34, color=C_WHITE, max_w=None)
+    probe_right = txt(right_text, size=34, color=C_WHITE, max_w=None)
+    target_scale = min(
+        1.0,
+        7.20 / max(probe_wrong.width, probe_right.width, 1e-6),
+    )
+    text_y = cy - 0.10
+
+    progress = ValueTracker(0.0)
+
+    def _make_squiggle(x_left: float, x_right: float, y: float, opacity: float):
+        span = max(0.30, x_right - x_left)
+        n_seg = max(8, int(span * 7))
+        pts = [
+            np.array([
+                x_left + span * (i / n_seg),
+                y + (0.045 if i % 2 == 0 else -0.045),
+                0.0,
+            ])
+            for i in range(n_seg + 1)
+        ]
+        sq = VMobject(stroke_color=error_color, stroke_width=3.2, stroke_opacity=opacity)
+        sq.set_points_as_corners(pts)
+        return sq
+
+    def _make_cursor(x: float, y: float, opacity: float):
+        arrow = Polygon(
+            np.array([0.0, 0.0, 0.0]),
+            np.array([0.0, -0.34, 0.0]),
+            np.array([0.11, -0.24, 0.0]),
+            np.array([0.24, -0.25, 0.0]),
+            fill_color=C_WHITE, fill_opacity=opacity,
+            stroke_color=C_PANEL, stroke_width=2.0, stroke_opacity=opacity,
+        )
+        badge = pill(
+            cursor_label, size=16, color="#0B1324", fill=accent_color,
+            fill_opacity=opacity, stroke=accent_color, px=0.14, py=0.06, max_w=1.5,
+        )
+        badge.next_to(arrow, RIGHT, buff=0.04).shift(DOWN * 0.14)
+        return VGroup(arrow, badge).move_to([x, y, 0], aligned_edge=UP + LEFT)
+
+    def _build_dynamic():
+        u = max(0.0, min(1.0, float(progress.get_value())))
+        g = VGroup()
+
+        # Selection border: blue during editing, mint when confirmed
+        if u > 0.16:
+            border_col = confirm_color if u >= 0.84 else "#38BDF8"
+            border_op = min(1.0, (u - 0.16) / 0.10)
+            sel = RoundedRectangle(
+                width=card_w + 0.12, height=card_h + 0.12, corner_radius=0.22,
+                fill_opacity=0.0, stroke_color=border_col, stroke_width=3.4, stroke_opacity=border_op,
+            ).move_to([0.0, cy, 0])
+            g.add(sel)
+
+        # Text state transitions across [0..1]
+        show_caret = False
+        if u < 0.22:
+            disp = wrong_text
+            t_col = "#FCA5A5"
+            sq_op = 1.0
+        elif u < 0.38:
+            del_p = (u - 0.22) / 0.16
+            keep = max(0, int(round(len(wrong_text) * (1.0 - del_p))))
+            disp = wrong_text[:keep]
+            t_col = "#FCA5A5"
+            sq_op = max(0.0, 1.0 - del_p * 2.0)
+            show_caret = True
+        elif u < 0.82:
+            type_p = (u - 0.38) / 0.44
+            show_n = max(1, int(round(len(right_text) * type_p)))
+            disp = right_text[:show_n]
+            t_col = C_WHITE
+            sq_op = 0.0
+            show_caret = True
+        else:
+            disp = right_text
+            t_col = C_WHITE
+            sq_op = 0.0
+
+        text_right_x = 0.0
+        if disp:
+            t_mob = Text(disp, font=FONT, font_size=34, color=t_col, weight=BOLD).scale(target_scale)
+            t_mob.move_to([0.0, text_y, 0])
+            g.add(t_mob)
+            text_right_x = t_mob.get_right()[0]
+            if sq_op > 0.02:
+                g.add(_make_squiggle(t_mob.get_left()[0], t_mob.get_right()[0], t_mob.get_bottom()[1] - 0.10, sq_op))
+        else:
+            text_right_x = 0.0
+
+        if show_caret:
+            caret = Line(
+                [text_right_x + 0.08, text_y + 0.26, 0],
+                [text_right_x + 0.08, text_y - 0.26, 0],
+                color="#38BDF8", stroke_width=3.4,
+            )
+            g.add(caret)
+
+        # Pointer swoops from lower-right outside card -> editing position -> parks cleanly lower-right inside card
+        start_x, start_y = 3.45, -1.35
+        edit_x, edit_y = min(3.15, max(1.65, text_right_x + 0.22)), text_y - 0.12
+        park_x, park_y = 2.68, cy - 0.62
+        if u < 0.22:
+            e = rate_functions.ease_out_cubic(u / 0.22)
+            cx_pos = start_x + (edit_x - start_x) * e
+            cy_pos = start_y + (edit_y - start_y) * e
+            c_op = min(1.0, u / 0.08)
+        elif u < 0.82:
+            cx_pos, cy_pos, c_op = edit_x, edit_y, 1.0
+        else:
+            e = rate_functions.ease_out_cubic((u - 0.82) / 0.18)
+            cx_pos = edit_x + (park_x - edit_x) * e
+            cy_pos = edit_y + (park_y - edit_y) * e
+            c_op = 1.0
+        if c_op > 0.02:
+            g.add(_make_cursor(cx_pos, cy_pos, c_op))
+
+        # Green confirm checkmark badge pops in at top-right corner of card
+        if u >= 0.84:
+            pop = rate_functions.ease_out_back(min(1.0, (u - 0.84) / 0.14))
+            rad = max(0.05, 0.30 * pop)
+            c_ring = Circle(
+                radius=rad, fill_color=confirm_color, fill_opacity=1.0,
+                stroke_color=C_PANEL, stroke_width=3.0,
+            ).move_to([card_w / 2.0 - 0.06, cy + card_h / 2.0 - 0.04, 0])
+            chk = txt("✓", size=24, color="#06141A").scale(max(0.2, pop)).move_to(c_ring.get_center())
+            g.add(c_ring, chk)
+
+        return g
+
+    dynamic = always_redraw(_build_dynamic)
+    static_grp = VGroup(base_card, tag_mob, note_mob)
+    return {
+        "card": base_card,
+        "tag": tag_mob,
+        "note": note_mob,
+        "dynamic": dynamic,
+        "progress": progress,
+        "static": static_grp,
+        "all": VGroup(static_grp, dynamic),
+    }
 

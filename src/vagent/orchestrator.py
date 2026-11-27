@@ -204,12 +204,12 @@ _PROFILES: tuple[_StrategyProfile, ...] = (
         key="contextual_demonstration",
         label_zh="情境演示",
         primary_patterns=(
-            (r"认知错误|认知偏差|确认偏误|偏误|第一反应|盲区|误判|偏见|错觉|confirmation bias|cognitive bias|fallacy", 3.2, "认知偏差/误判"),
+            (r"认知错误|认知偏差|认知误区|误区|确认偏误|偏误|第一反应|盲区|误判|偏见|错觉|confirmation bias|cognitive bias|fallacy|misconception", 3.2, "认知偏差/误判"),
             (r"批评|语气|态度|情绪|失控|反驳|冲突|争吵|自我否定|主观感受|深信不疑|criticism|emotion|reaction", 2.6, "情绪与沟通情境"),
             (r"当别人|当我们|面对.*时候|问自己.*问题|反面证据|场景|情境|案例|scenario|when someone|in practice", 2.2, "具体决策情境"),
         ),
         secondary_patterns=(
-            (r"忽略|过滤|误解|自以为|反思|承认错误|心理|行为|习惯|mindset|habit|judgment", 1.1, "心理与行为反馈"),
+            (r"忽略|过滤|误解|自以为|反思|承认错误|心理|行为|习惯|不只是.*而是|并不是.*而是|mindset|habit|judgment", 1.1, "心理与行为反馈"),
         ),
         robot_acting_style="丰富情绪姿态序列（reflect/heart/cross_arms/breathe/reach）配合情境滤镜与反问清单",
         rationale_template="文案聚焦认知误区、情绪反应或具体决策场景（命中：{signals}），采用情境演示配合角色姿态最容易建立共情与对比。",
@@ -339,6 +339,37 @@ def _llm_route(paragraphs: list[str], config: dict) -> _LLMRouteOutput:
     return structured(_LLMRouteOutput, system, user, config, validate=_validate)
 
 
+def _pick_act_motif(strategy: TaskStrategy, text: str, available: list[str]) -> str | None:
+    """Refine the recommended ``manim_kit`` motif for one act by semantic intent (not topic hardcoding)."""
+    if not available:
+        return None
+    s = str(text or "")
+    correction_re = r"不只是.*而是|并不是.*而是|本质.*不是|误以为.*其实|错觉.*真相|表层误解|纠正|改写|misconception"
+    if strategy == "curve_and_data":
+        if re.search(correction_re, s, re.I) and "build_cursor_correction" in available:
+            return "build_cursor_correction"
+        if re.search(r"雪球|滚雪球|越滚越大|snowball", s, re.I) and "build_rolling_snowball" in available:
+            return "build_rolling_snowball"
+        if re.search(r"单利.*复利|复利.*单利|\bvs\b|双曲线|两条曲线|对比.*增长", s, re.I) and "build_dual_curve_data" in available:
+            return "build_dual_curve_data"
+        if re.search(r"不是一次性|产生新.*收益|利生利|什么是", s, re.I) and not re.search(r"拐点|曲线", s) and "build_layer_sprout" in available:
+            return "build_layer_sprout"
+    elif strategy == "contextual_demonstration":
+        if re.search(correction_re, s, re.I) and "build_cursor_correction" in available:
+            return "build_cursor_correction"
+    elif strategy == "state_transition":
+        if re.search(r"再投资|正反馈|闭环|循环运转|飞轮|本金.*收益.*新本金", s, re.I) and not re.search(r"v1|v2|v3|重构|流水线", s, re.I) and "build_causal_loop" in available:
+            return "build_causal_loop"
+    elif strategy == "relationship_structure":
+        if re.search(r"知识.*连接|技能.*成长|经验.*连接|知识网络|能力跃迁|刻意练习", s, re.I) and "build_knowledge_network" in available:
+            return "build_knowledge_network"
+        if re.search(r"不仅适用于.*也适用于|双重|分支|延伸|拆解|同样适用于|branch|tree|hierarchy", s, re.I) and "build_branching_tree" in available:
+            return "build_branching_tree"
+        if re.search(r"基石|foundation|tomorrow'?s growth|总结", s, re.I) and "build_foundation_plinth" in available:
+            return "build_foundation_plinth"
+    return available[0]
+
+
 def _tool_spec_from_descriptor(desc, lang: str, strategy: TaskStrategy, acting: str) -> ToolSpec:
     params: dict[str, Any] = {"lang": lang, "strategy": strategy}
     if desc.kind == "manim_bespoke":
@@ -403,7 +434,7 @@ def route_script(
                     strategy=item.strategy,
                     strategy_label_zh=ap.label_zh,
                     primary_tool=adesc.name,
-                    motif=adesc.motifs[0] if adesc.motifs else None,
+                    motif=_pick_act_motif(item.strategy, para, list(adesc.motifs)),
                     matched_signals=["LLM 逐段路由"],
                     rationale=item.rationale,
                 ))
@@ -424,7 +455,7 @@ def route_script(
                 strategy=a_key,
                 strategy_label_zh=ap.label_zh,
                 primary_tool=adesc.name,
-                motif=adesc.motifs[0] if adesc.motifs else None,
+                motif=_pick_act_motif(a_key, para, list(adesc.motifs)),
                 matched_signals=a_signals,
                 rationale=ap.rationale_template.format(signals="、".join(a_signals)),
             ))

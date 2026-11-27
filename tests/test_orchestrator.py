@@ -318,3 +318,41 @@ def test_bounded_surgical_repair_fixes_missing_import_and_trips_circuit_breaker(
     assert report2.selected_tool == "manim_auto_sky"
     assert report2.repair_rounds_used == 2
 
+
+def test_act_level_motif_refinement_routes_decoupled_manim_kit_motifs():
+    script = (
+        "什么是复利？它不是一次性的回报，而是收益继续产生新的收益。\n\n"
+        "每一轮周期里，本金产生收益后立刻再投资，形成正反馈闭环循环运转。\n\n"
+        "同样一万元假设年化10%，单利 vs 复利二十年后的双曲线增长差距达到两倍以上。\n\n"
+        "就像从山坡滚下的雪球，越滚越大，表面积越大粘住的新雪越多。\n\n"
+        "在成长中，每天刻意练习让知识与旧经验彼此连接，形成知识网络与能力跃迁。"
+    )
+    dec = route_script(script)
+    assert len(dec.acts) == 5
+    motifs = [a.motif for a in dec.acts]
+    assert motifs == [
+        "build_layer_sprout",
+        "build_causal_loop",
+        "build_dual_curve_data",
+        "build_rolling_snowball",
+        "build_knowledge_network",
+    ]
+    assert "build_dual_curve_data" in dec.recommended_motifs
+    assert "build_rolling_snowball" in dec.recommended_motifs
+
+
+def test_route_a_hyperframes_distilled_motifs_branching_and_correction():
+    script = (
+        "假设本金1万元年化10%，单利 vs 复利三十年双曲线对比差距高达四倍。\n\n"
+        "这种结构思维不仅适用于组织分工，也适用于个人成长的双重分支延伸与拆解。\n\n"
+        "认知误区里，本质不只是持续积累，而是让积累本身产生新的积累。"
+    )
+    dec = route_script(script)
+    assert len(dec.acts) == 3
+    assert [a.motif for a in dec.acts] == [
+        "build_dual_curve_data",
+        "build_branching_tree",
+        "build_cursor_correction",
+    ]
+
+

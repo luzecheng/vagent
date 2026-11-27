@@ -120,6 +120,17 @@ def test_manim_kit_exposes_stage_contract_and_motifs():
         "repeated_game_tracks",
         "dual_pillars_banner",
         "three_step_loop",
+        "growth_curve",
+        "relationship_graph",
+        "state_transition",
+        "layer_sprout",
+        "causal_loop",
+        "dual_curve_data",
+        "rolling_snowball",
+        "knowledge_network",
+        "foundation_plinth",
+        "branching_tree",
+        "cursor_correction",
     ):
         assert motif in manim_kit.MOTIFS
         assert callable(getattr(manim_kit, f"build_{motif}"))
