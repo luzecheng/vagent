@@ -110,6 +110,13 @@ def main(argv=None) -> int:
     director = sub.add_parser("visual-director", help="write a renderer-backed visual director plan without rendering MP4")
     director.add_argument("folder")
     director.add_argument("--lang", choices=["zh", "en", "all"], default="all")
+    router = sub.add_parser("route", help="select visual strategy, tools, Manim motifs, and failure policy for a script or episode")
+    router.add_argument("target", nargs="?", help="script file or episode folder")
+    router.add_argument("--text", help="inline script text")
+    router.add_argument("--lang", choices=["zh", "en"], default="zh")
+    router.add_argument("--llm", action="store_true", help="use local CLI LLM structured routing with offline rule fallback")
+    router.add_argument("--check-tools", action="store_true", help="print live ToolRegistry health status")
+    router.add_argument("--json", action="store_true", help="machine-readable JSON output")
     wat = sub.add_parser("watch", help="make videos for every script dropped into the inbox folder")
     wat.add_argument("--once", action="store_true", help="process what is in the inbox now, then exit")
     wat.add_argument("--interval", type=float, default=5.0, help="seconds between scans")
@@ -163,6 +170,52 @@ def main(argv=None) -> int:
                Path(config["paths"]["output"]) / f"{date.today().isoformat()}_visual_{Path(args.script).stem}")
         return run_visual(Path(args.script), out, config, seconds=args.seconds,
                           plan_only=args.plan_only, tts=args.tts)
+
+    if args.command == "route":
+        from .orchestrator import FatalTaskError, plan_episode, route_script
+
+        mode = "auto" if args.llm else "rule"
+        try:
+            if args.target and Path(args.target).is_dir():
+                payload = plan_episode(Path(args.target), lang=args.lang, mode=mode, allow_llm=args.llm, config=config)
+                dec = payload["episode"]
+            else:
+                if args.text:
+                    raw = args.text
+                elif args.target:
+                    raw = Path(args.target).read_text(encoding="utf-8")
+                elif not sys.stdin.isatty():
+                    raw = sys.stdin.read()
+                else:
+                    raise FatalTaskError("请提供文稿文件路径、集数目录或 --text 参数")
+                dec = route_script(raw, lang=args.lang, mode=mode, allow_llm=args.llm, config=config).model_dump()
+                payload = {"schema_version": "vagent-orchestrator-v2", "lang": args.lang, "episode": dec, "shots": []}
+        except FatalTaskError as exc:
+            print(f"route error: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            fb = " -> ".join(t["name"] for t in dec["fallback_tools"])
+            print(f"策略: {dec['strategy']} ({dec['strategy_label_zh']})  置信度: {dec['confidence']:.0%}  来源: {dec['routing_source']}")
+            print(f"命中信号: {', '.join(dec['matched_signals'])}")
+            print(f"理由: {dec['rationale']}")
+            print(f"主工具: {dec['primary_tool']['name']}  推荐积木: {', '.join(dec['recommended_motifs'])}")
+            print(f"降级链: {dec['primary_tool']['name']} -> {fb}")
+            print(f"角色表演: {dec['robot_acting_style']}")
+            if len(dec.get("acts", [])) > 1:
+                print("逐幕混合策略:")
+                for a in dec["acts"]:
+                    print(f"  - 第{a['act_index']}幕 [{a['strategy']} / {a['strategy_label_zh']}] -> {a['primary_tool']} ({a['motif']}) | {a['excerpt']}")
+            if args.check_tools:
+                print("工具健康状态 (ToolRegistry):")
+                for name, h in dec.get("tool_health", {}).items():
+                    icon = "✅" if h["available"] else "⚪"
+                    print(f"  {icon} {name:22s} ({h['engine']}) — {h['detail']}")
+            print("失败处理策略:")
+            for r in dec["failure_policy"]:
+                print(f"  - [{r['error_kind']}] action={r['action']} (retries={r['max_retries']}, fallback={r['fallback_tool']}): {r['note']}")
+        return 0
 
     if args.command == "visual-director":
         from robotfilm.robot_story import load_beats

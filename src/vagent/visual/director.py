@@ -41,6 +41,9 @@ class DirectorShot(BaseModel):
     state_model: dict[str, Any] = Field(default_factory=dict)
     narration_anchors: list[str] = Field(default_factory=list)
     actual_motion: Literal["planned", "unknown"] = "unknown"
+    task_strategy: str | None = None
+    recommended_tool: str | None = None
+    recommended_motif: str | None = None
 
 
 class VisualDirectorPlan(BaseModel):
@@ -198,6 +201,9 @@ def build_plan(board: dict[str, Any], beats: Any, lang: str = "zh") -> VisualDir
         risk = "high" if signature == previous_signature else ("medium" if strategy == previous_strategy else "low")
         if risk == "high":
             warnings.append(f"shot {sid}: 与上一镜头共享策略、主对象和道具集合，需人工确认是否重复")
+        from ..orchestrator import route_script
+        combined_text = f"{shot.get('narration', '')} {shot.get('visual', '')}".strip()
+        routed = route_script(combined_text, lang=lang) if combined_text else None
         rows.append(DirectorShot(
             shot_id=sid,
             source_text=str(shot.get("narration", "")),
@@ -217,6 +223,9 @@ def build_plan(board: dict[str, Any], beats: Any, lang: str = "zh") -> VisualDir
             repetition_risk=risk,
             state_model=state_model,
             narration_anchors=narration_anchors,
+            task_strategy=routed.strategy if routed else None,
+            recommended_tool=routed.primary_tool.name if routed else None,
+            recommended_motif=routed.primary_tool.motif if routed else None,
         ))
         previous_signature, previous_strategy, previous_camera = signature, strategy, camera
     return VisualDirectorPlan(language=lang, aspect=aspect, shots=rows, warnings=warnings)

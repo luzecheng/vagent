@@ -1,0 +1,320 @@
+"""Tests for content-driven strategy routing, tool dispatch, and failure recovery."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from vagent.cli import main as cli_main
+from vagent.orchestrator import (
+    FatalTaskError,
+    LayoutOverflowError,
+    ToolUnavailableError,
+    execute_with_recovery,
+    plan_episode,
+    route_script,
+)
+
+
+def test_routes_compounding_to_curve_and_data():
+    dec = route_script("长期定投靠的是复利效应。前几年看起来是线性增长，过了复利拐点之后，收益率和累计价值会呈指数曲线爆发。")
+    assert dec.strategy == "curve_and_data"
+    assert dec.primary_tool.name == "manim_sky_curve"
+    assert dec.primary_tool.motif == "build_growth_curve"
+    assert "build_growth_curve" in dec.recommended_motifs
+    assert dec.fallback_tools[0].name == "manim_auto_sky"
+    assert dec.fallback_tools[1].name == "cairo_native_stage"
+
+
+def test_routes_teamwork_to_relationship_structure():
+    dec = route_script("高效的团队协作不是所有人做同样的事，而是明确角色分工、建立上下游沟通机制与共同目标，让伙伴之间能力互补。")
+    assert dec.strategy == "relationship_structure"
+    assert dec.primary_tool.name == "manim_sky_structure"
+    assert dec.primary_tool.motif == "build_relationship_graph"
+    assert "build_relationship_graph" in dec.recommended_motifs
+
+
+def test_routes_cognitive_error_to_contextual_demonstration():
+    dec = route_script("当别人批评我们时，我们很容易因为情绪和语气产生认知错误；在深信不疑的场景下，确认偏误会让我们忽略反面证据。")
+    assert dec.strategy == "contextual_demonstration"
+    assert dec.primary_tool.name == "manim_sky_context"
+    assert dec.primary_tool.motif == "build_selective_filter"
+    assert "build_selective_filter" in dec.recommended_motifs
+
+
+def test_routes_tech_iteration_to_state_transition():
+    dec = route_script("这次技术迭代把流水线从 v1 单线程重构升级为 v2 多核并发，再到 v3 零拷贝推流，完成了系统架构的完整状态变化。")
+    assert dec.strategy == "state_transition"
+    assert dec.primary_tool.name == "manim_sky_state"
+    assert dec.primary_tool.motif == "build_state_transition"
+    assert "build_state_transition" in dec.recommended_motifs
+
+
+def test_empty_script_raises_fatal_task_error():
+    with pytest.raises(FatalTaskError):
+        route_script("   ")
+
+
+def test_execute_with_recovery_retries_transient_error_and_succeeds():
+    dec = route_script("讲复利和指数增长曲线。")
+    calls = []
+
+    def flaky_primary(tool, attempt):
+        calls.append((tool.name, attempt))
+        if attempt == 1:
+            raise LayoutOverflowError("label overflow on first try")
+        return {"video": "ok.mov", "attempt": attempt}
+
+    report = execute_with_recovery(dec, {
+        dec.primary_tool.name: flaky_primary,
+        "manim_auto_sky": lambda t, a: "fallback",
+        "cairo_native_stage": lambda t, a: None,
+    })
+    assert report.final_status == "succeeded"
+    assert report.degraded is False
+    assert report.selected_tool == dec.primary_tool.name
+    assert len(report.attempts) == 2
+    assert report.attempts[0].recovery_action == "retry_same_tool"
+    assert report.attempts[1].status == "succeeded"
+
+
+def test_execute_with_recovery_degrades_after_primary_exhausted():
+    dec = route_script("团队协作和角色分工决定了组织效率。")
+
+    def broken_primary(tool, attempt):
+        raise RuntimeError("manim render crashed")
+
+    report = execute_with_recovery(dec, {
+        dec.primary_tool.name: broken_primary,
+        "manim_auto_sky": lambda t, a: "auto_sky.mov",
+        "cairo_native_stage": lambda t, a: None,
+    })
+    assert report.final_status == "degraded"
+    assert report.degraded is True
+    assert report.selected_tool == "manim_auto_sky"
+    assert report.artifact == "auto_sky.mov"
+    assert [a.status for a in report.attempts] == ["failed", "failed", "succeeded"]
+
+
+def test_execute_with_recovery_skips_retry_when_tool_unavailable():
+    dec = route_script("技术迭代从 v1 演进到 v3 架构升级。")
+    primary_calls = []
+
+    def missing_binary(tool, attempt):
+        primary_calls.append(attempt)
+        raise ToolUnavailableError("manim not installed")
+
+    report = execute_with_recovery(dec, {
+        dec.primary_tool.name: missing_binary,
+        "manim_auto_sky": lambda t, a: (_ for _ in ()).throw(ToolUnavailableError("still no manim")),
+        "cairo_native_stage": lambda t, a: "native_cairo",
+    })
+    assert primary_calls == [1], "tool_unavailable should skip retries and degrade immediately"
+    assert report.final_status == "degraded"
+    assert report.selected_tool == "cairo_native_stage"
+    assert report.artifact == "native_cairo"
+
+
+def test_execute_with_recovery_aborts_immediately_on_fatal_error():
+    dec = route_script("认知错误与确认偏误。")
+    fallback_called = False
+
+    def fatal_primary(tool, attempt):
+        raise FatalTaskError("data redline violated")
+
+    def fb(tool, attempt):
+        nonlocal fallback_called
+        fallback_called = True
+        return "should_not_run"
+
+    report = execute_with_recovery(dec, {
+        dec.primary_tool.name: fatal_primary,
+        "manim_auto_sky": fb,
+        "cairo_native_stage": fb,
+    })
+    assert report.final_status == "aborted"
+    assert report.selected_tool is None
+    assert fallback_called is False
+    assert report.attempts[0].recovery_action == "abort"
+
+
+def test_plan_episode_and_cli_route_command(tmp_path, capsys):
+    ep = tmp_path / "ep"
+    ep.mkdir()
+    board = {
+        "title": "复利与协作",
+        "shots": [
+            {"id": 1, "narration": "复利是指数增长曲线，过了拐点收益会加速放大。", "visual": "增长曲线向上加速"},
+            {"id": 2, "narration": "团队协作需要清晰分工与伙伴互补。", "visual": "多角色协同网络"},
+        ],
+    }
+    (ep / "storyboard.json").write_text(json.dumps(board, ensure_ascii=False), encoding="utf-8")
+    payload = plan_episode(ep, lang="zh")
+    assert (ep / "robot2/review/orchestration_plan_zh.json").is_file()
+    assert payload["shots"][0]["strategy"] == "curve_and_data"
+    assert payload["shots"][1]["strategy"] == "relationship_structure"
+
+    rc = cli_main(["route", "--text", "技术迭代从 v1 重构升级到 v3 流水线", "--json"])
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["episode"]["strategy"] == "state_transition"
+    assert out["episode"]["primary_tool"]["name"] == "manim_sky_state"
+
+
+def test_prepare_sky_overlay_degrades_gracefully_and_writes_recovery_trace(tmp_path, monkeypatch):
+    from robotfilm import manim_selector
+
+    ep = tmp_path / "ep"
+    (ep / "robot2").mkdir(parents=True)
+    # Deliberately point to a missing bespoke script to trigger recovery
+    beats = SimpleNamespace(
+        MANIM_SKY_OVERLAY={"zh": {"script": "robot2/missing_sky.py", "scene": "SkyExplainFull"}},
+        MANIM_AUTO=False,
+    )
+    timeline = {"duration": 5.0, "shots": [{"id": 1, "start": 0.0, "end": 5.0, "narration": "技术迭代重构流水线"}]}
+    storyboard = {"shots": [{"id": 1, "narration": "技术迭代重构流水线", "diagram_zh": {"kind": "flow", "title": "迭代", "labels": ["v1", "v2"]}}]}
+
+    fake_auto_mov = ep / "robot2/manim/sky_zh/auto_fallback.mov"
+    fake_auto_mov.parent.mkdir(parents=True)
+    fake_auto_mov.write_bytes(b"fake-mov")
+
+    monkeypatch.setattr(manim_selector, "_manim_bin", lambda: "/usr/bin/true")
+    monkeypatch.setattr(manim_selector, "_render_auto_sky", lambda *a, **kw: fake_auto_mov)
+
+    result = manim_selector.prepare_sky_overlay(ep, beats, "zh", timeline=timeline, storyboard=storyboard)
+    assert result is not None
+    assert result["video"] == fake_auto_mov
+    trace = json.loads((ep / "robot2/review/sky_recovery_zh.json").read_text(encoding="utf-8"))
+    assert trace["final_status"] == "degraded"
+    assert trace["selected_tool"] == "manim_auto_sky"
+    assert trace["strategy"] == "state_transition"
+
+
+def test_multi_act_mixed_strategy_routing_within_one_script():
+    mixed = (
+        "面对批评时，我们很容易被对方的语气激怒而犯下认知错误。\n\n"
+        "但长期来看，每天进步1%的复利效应会在拐点之后带来指数级收益曲线。\n\n"
+        "而在大项目里，真正决定成败的是团队协作、角色分工和伙伴互补。\n\n"
+        "通过不断的技术迭代，我们的流水线从 v1 串行重构升级到了 v3 零拷贝架构。"
+    )
+    dec = route_script(mixed)
+    assert len(dec.acts) == 4
+    assert [a.strategy for a in dec.acts] == [
+        "contextual_demonstration",
+        "curve_and_data",
+        "relationship_structure",
+        "state_transition",
+    ]
+    assert [a.motif for a in dec.acts] == [
+        "build_selective_filter",
+        "build_growth_curve",
+        "build_relationship_graph",
+        "build_state_transition",
+    ]
+
+
+def test_hybrid_llm_routing_handles_metaphors_and_falls_back_on_error(monkeypatch):
+    from vagent.llm import client as llm_client
+    from vagent.orchestrator import _LLMActChoice, _LLMRouteOutput
+
+    metaphor = "一颗小雪球从山顶滚下来，起初几乎看不见变化，越到后面越势不可挡。"
+
+    # 1. Online LLM understands the metaphor even without explicit keywords
+    monkeypatch.setattr(
+        llm_client,
+        "structured",
+        lambda *a, **kw: _LLMRouteOutput(
+            primary_strategy="curve_and_data",
+            confidence=0.94,
+            rationale="雪球越滚越大是典型的非线性复利隐喻，适合指数增长曲线动画。",
+            acts=[_LLMActChoice(act_index=1, strategy="curve_and_data", rationale="非线性累积隐喻")],
+        ),
+    )
+    dec_llm = route_script(metaphor, mode="auto", allow_llm=True, config={"llm": {"provider": "codex_cli"}})
+    assert dec_llm.routing_source == "llm_structured"
+    assert dec_llm.strategy == "curve_and_data"
+    assert dec_llm.primary_tool.name == "manim_sky_curve"
+
+    # 2. When CLI LLM fails, silently falls back to offline rule heuristic
+    def _boom(*a, **kw):
+        raise llm_client.LLMError("offline")
+
+    monkeypatch.setattr(llm_client, "structured", _boom)
+    dec_fb = route_script(metaphor, mode="auto", allow_llm=True, config={"llm": {"provider": "codex_cli"}})
+    assert dec_fb.routing_source == "rule_fallback"
+    assert dec_fb.strategy == "curve_and_data"  # "雪球" still hits curve_and_data offline
+
+
+def test_tool_registry_resolves_chains_and_health():
+    from vagent.tools import default_registry
+
+    reg = default_registry()
+    health = reg.health_snapshot()
+    assert health["cairo_native_stage"].available is True
+    assert "remotion_sky_stage" in health
+    state_chain = [d.name for d in reg.resolve_chain("state_transition")]
+    assert state_chain == ["manim_sky_state", "broll_evidence_clip", "manim_auto_sky", "cairo_native_stage"]
+
+
+def test_bounded_surgical_repair_fixes_missing_import_and_trips_circuit_breaker(tmp_path):
+    from vagent.orchestrator import ToolRenderError
+    from vagent.repair import deterministic_manim_repair
+
+    # Case 1: deterministic repair injects missing `from manim import *` and succeeds on attempt 2
+    bad_script = tmp_path / "manim_sky_zh.py"
+    bad_script.write_text("class SkyExplainFull(Scene):\n    pass\n", encoding="utf-8")
+    dec = route_script("复利指数增长曲线。")
+
+    def _run_primary(_tool, _attempt):
+        src = bad_script.read_text(encoding="utf-8")
+        if "from manim import" not in src:
+            raise ToolRenderError(
+                "manim failed",
+                stderr_tail="NameError: name 'Scene' is not defined",
+                script_path=bad_script,
+            )
+        return "repaired.mov"
+
+    report = execute_with_recovery(
+        dec,
+        {
+            dec.primary_tool.name: _run_primary,
+            "manim_auto_sky": lambda t, a: "fallback.mov",
+            "cairo_native_stage": lambda t, a: None,
+        },
+        repair_fn=deterministic_manim_repair,
+        script_path=bad_script,
+        max_repair_rounds=2,
+    )
+    assert report.final_status == "succeeded"
+    assert report.degraded is False
+    assert report.repair_rounds_used == 1
+    assert report.attempts[0].recovery_action == "surgical_repair"
+    assert "from manim import *" in bad_script.read_text(encoding="utf-8")
+
+    # Case 2: circuit breaker stops runaway repair after max_repair_rounds=2 and degrades cleanly
+    from vagent.repair import RepairOutcome
+
+    repair_calls = []
+
+    def _useless_repair(ctx):
+        repair_calls.append(ctx.attempt)
+        return RepairOutcome(applied=True, method="stub", summary="tweaked line")
+
+    report2 = execute_with_recovery(
+        dec,
+        {
+            dec.primary_tool.name: lambda t, a: (_ for _ in ()).throw(ToolRenderError("still broken", stderr_tail="boom")),
+            "manim_auto_sky": lambda t, a: "safe_auto.mov",
+            "cairo_native_stage": lambda t, a: None,
+        },
+        repair_fn=_useless_repair,
+        max_repair_rounds=2,
+    )
+    assert len(repair_calls) == 2, "circuit breaker must stop after max_repair_rounds=2"
+    assert report2.final_status == "degraded"
+    assert report2.selected_tool == "manim_auto_sky"
+    assert report2.repair_rounds_used == 2
+

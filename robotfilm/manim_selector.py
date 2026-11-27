@@ -571,7 +571,15 @@ def _render_sky_script(script_path: Path, scene: str, cache_dir: Path, target_fp
     project_root = str(Path(__file__).resolve().parent.parent)
     existing_pp = env.get("PYTHONPATH", "")
     env["PYTHONPATH"] = f"{project_root}{os.pathsep}{existing_pp}" if existing_pp else project_root
-    subprocess.run(command, check=True, timeout=600, env=env)
+    done = subprocess.run(command, check=False, timeout=600, env=env, capture_output=True, text=True)
+    if done.returncode != 0:
+        from vagent.orchestrator import ToolRenderError
+        stderr_tail = (done.stderr or done.stdout or "").strip()[-1800:]
+        raise ToolRenderError(
+            f"manim render failed (exit {done.returncode}) for {script_path.name}:{scene}",
+            stderr_tail=stderr_tail,
+            script_path=script_path,
+        )
     rendered = sorted(
         p for p in media_dir.rglob(f"{scene}.mov")
         if "partial_movie_files" not in p.parts
@@ -580,6 +588,138 @@ def _render_sky_script(script_path: Path, scene: str, cache_dir: Path, target_fp
         return None
     shutil.copy2(rendered[-1], cached_mov)
     return cached_mov
+
+
+def _render_auto_sky(
+    cache_dir: Path,
+    target_fps: int,
+    lang: str,
+    timeline: dict | None,
+    storyboard: dict | None,
+) -> Path | None:
+    if not timeline or not timeline.get("shots"):
+        return None
+    tl_shots = timeline.get("shots") or []
+    sb_shots = {int(s.get("id", i + 1)): s for i, s in enumerate((storyboard or {}).get("shots", []))}
+    has_diagrams = bool(sb_shots) or any(s.get(f"diagram_{lang}") or s.get("diagram") for s in tl_shots)
+    if not has_diagrams:
+        return None
+    shots_data = []
+    for idx, s in enumerate(tl_shots):
+        sid = int(s.get("id", idx + 1))
+        src = sb_shots.get(sid, s)
+        diag = _diagram_for(src, lang) or _diagram_for(s, lang)
+        nar = str(src.get("narration_en" if lang == "en" else "narration") or s.get("narration") or "")
+        shots_data.append({
+            "id": sid,
+            "start": float(s.get("start", 0.0)),
+            "end": float(s.get("end", 0.0)),
+            "kind": str(diag.get("kind") or "flow"),
+            "title": str(diag.get("title") or ""),
+            "labels": [str(x) for x in (diag.get("labels") or [])][:3],
+            "narration": nar,
+        })
+    # Merge consecutive identical diagrams so they stay on screen across short cuts.
+    merged: list[dict] = []
+    for item in shots_data:
+        signature = (item["kind"], item["title"], tuple(item["labels"]))
+        if merged and signature == (
+            merged[-1]["kind"], merged[-1]["title"], tuple(merged[-1]["labels"])
+        ):
+            merged[-1]["end"] = item["end"]
+            if item.get("narration"):
+                merged[-1]["narration"] = item["narration"]
+        else:
+            merged.append(dict(item))
+    shots_data = merged
+    duration = float(timeline.get("duration") or (shots_data[-1]["end"] if shots_data else 0.0))
+    if duration <= 0.5:
+        return None
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    auto_script = cache_dir / f"auto_sky_{lang}.py"
+    auto_script.write_text(_auto_sky_scene_source(shots_data, lang, duration), encoding="utf-8")
+    try:
+        return _render_sky_script(auto_script, "AutoSkyExplain", cache_dir, target_fps)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _render_sky_with_recovery(
+    *,
+    folder: Path,
+    script_path: Path,
+    scene: str,
+    cache_dir: Path,
+    target_fps: int,
+    lang: str,
+    timeline: dict | None,
+    storyboard: dict | None,
+) -> Path | None:
+    """Render bespoke Manim sky script with bounded surgical repair -> AutoSky -> Cairo fallback."""
+    from vagent import config as configmod
+    from vagent.orchestrator import ToolRenderError, ToolUnavailableError, execute_with_recovery, route_script
+    from vagent.repair import deterministic_manim_repair, llm_surgical_repair
+
+    narration_text = ""
+    if storyboard and storyboard.get("shots"):
+        narration_text = "\n".join(
+            str(s.get("narration_en" if lang == "en" else "narration") or s.get("narration") or "")
+            for s in storyboard["shots"]
+        )
+    decision = route_script(narration_text or script_path.stem, lang=lang)
+
+    def _run_bespoke(_tool, _attempt):
+        if not _manim_bin():
+            raise ToolUnavailableError("manim binary not found")
+        if not script_path.is_file():
+            raise ToolUnavailableError(f"bespoke Manim script missing: {script_path}")
+        rendered = _render_sky_script(script_path, scene, cache_dir, target_fps)
+        if not rendered or not rendered.is_file():
+            raise ToolRenderError(f"Manim produced no output video for {script_path}:{scene}", script_path=script_path)
+        return rendered
+
+    def _run_auto(_tool, _attempt):
+        if not _manim_bin():
+            raise ToolUnavailableError("manim binary not found")
+        rendered = _render_auto_sky(cache_dir, target_fps, lang, timeline, storyboard)
+        if not rendered or not rendered.is_file():
+            raise RuntimeError("AutoSkyExplain fallback produced no video")
+        return rendered
+
+    def _run_cairo_fallback(_tool, _attempt):
+        return None
+
+    def _repair_sky(ctx):
+        # First try fast offline deterministic repair (missing imports, overflow font scaling)
+        outcome = deterministic_manim_repair(ctx)
+        if outcome.applied:
+            return outcome
+        # Opt-in bounded LLM surgical patch when explicitly enabled
+        if os.environ.get("VAGENT_ENABLE_LLM_REPAIR", "").lower() in {"1", "true", "yes"}:
+            return llm_surgical_repair(ctx, configmod.load())
+        return outcome
+
+    report = execute_with_recovery(
+        decision,
+        {
+            decision.primary_tool.name: _run_bespoke,
+            "manim_auto_sky": _run_auto,
+            "cairo_native_stage": _run_cairo_fallback,
+        },
+        repair_fn=_repair_sky,
+        script_path=script_path,
+        max_repair_rounds=2,
+    )
+    trace_path = folder / "robot2" / "review" / f"sky_recovery_{lang}.json"
+    try:
+        trace_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = report.model_dump()
+        if isinstance(payload.get("artifact"), Path):
+            payload["artifact"] = str(payload["artifact"])
+        trace_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+    return report.artifact if isinstance(report.artifact, Path) else None
 
 
 def prepare_sky_overlay(
@@ -628,55 +768,22 @@ def prepare_sky_overlay(
         if not script_path.is_absolute():
             script_path = folder / script_path
         scene = str(spec.get("scene") or "SkyExplainFull")
-        video_path = _render_sky_script(script_path, scene, cache_dir, target_fps)
+        video_path = _render_sky_with_recovery(
+            folder=folder,
+            script_path=script_path,
+            scene=scene,
+            cache_dir=cache_dir,
+            target_fps=target_fps,
+            lang=lang,
+            timeline=timeline,
+            storyboard=storyboard,
+        )
     elif (
         bool(getattr(beats, "MANIM_SKY_AUTO", getattr(beats, "MANIM_AUTO", True)))
         and timeline
         and timeline.get("shots")
     ):
-        tl_shots = timeline.get("shots") or []
-        sb_shots = {int(s.get("id", i + 1)): s for i, s in enumerate((storyboard or {}).get("shots", []))}
-        has_diagrams = bool(sb_shots) or any(s.get(f"diagram_{lang}") or s.get("diagram") for s in tl_shots)
-        if has_diagrams:
-            shots_data = []
-            for idx, s in enumerate(tl_shots):
-                sid = int(s.get("id", idx + 1))
-                src = sb_shots.get(sid, s)
-                diag = _diagram_for(src, lang) or _diagram_for(s, lang)
-                nar = str(src.get("narration_en" if lang == "en" else "narration") or s.get("narration") or "")
-                shots_data.append({
-                    "id": sid,
-                    "start": float(s.get("start", 0.0)),
-                    "end": float(s.get("end", 0.0)),
-                    "kind": str(diag.get("kind") or "flow"),
-                    "title": str(diag.get("title") or ""),
-                    "labels": [str(x) for x in (diag.get("labels") or [])][:3],
-                    "narration": nar,
-                })
-            # A single idea may span several short narration shots. Keep its
-            # diagram on screen across those cuts instead of fading it out
-            # and rebuilding an identical card for every shot.
-            merged: list[dict] = []
-            for item in shots_data:
-                signature = (item["kind"], item["title"], tuple(item["labels"]))
-                if merged and signature == (
-                    merged[-1]["kind"], merged[-1]["title"], tuple(merged[-1]["labels"])
-                ):
-                    merged[-1]["end"] = item["end"]
-                    if item.get("narration"):
-                        merged[-1]["narration"] = item["narration"]
-                else:
-                    merged.append(dict(item))
-            shots_data = merged
-            duration = float(timeline.get("duration") or (shots_data[-1]["end"] if shots_data else 0.0))
-            if duration > 0.5:
-                cache_dir.mkdir(parents=True, exist_ok=True)
-                auto_script = cache_dir / f"auto_sky_{lang}.py"
-                auto_script.write_text(_auto_sky_scene_source(shots_data, lang, duration), encoding="utf-8")
-                try:
-                    video_path = _render_sky_script(auto_script, "AutoSkyExplain", cache_dir, target_fps)
-                except (OSError, subprocess.SubprocessError):
-                    video_path = None
+        video_path = _render_auto_sky(cache_dir, target_fps, lang, timeline, storyboard)
 
     if not video_path or not video_path.is_file():
         return None

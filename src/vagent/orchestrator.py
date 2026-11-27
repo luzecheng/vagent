@@ -1,0 +1,732 @@
+"""Plan A: Hybrid Content-Driven Strategy Router, Tool Registry Dispatcher & Self-Healing Executor.
+
+Combines:
+1. **Hybrid Act-Level Routing**:
+   - Online (``allow_llm=True`` / ``mode="llm"``): uses local CLI LLM structured output
+     (``vagent.llm.client.structured``) to understand metaphors and implicit structure across acts.
+   - Offline / Fallback: deterministic bilingual semantic signal scoring so offline pipelines never block.
+   - Supports **multi-act mixed strategies** within one script (e.g. contextual opening -> growth curve ->
+     team topology -> state transition closing).
+2. **Declarative Tool Registry** (``vagent.tools.ToolRegistry``):
+   - Resolves primary tool, verified ``manim_kit`` motifs, live health checks, and fallback chain.
+3. **Bounded Surgical Self-Healing + Circuit Breaker** (``execute_with_recovery``):
+   - Captures structured ``FailureContext`` (error kind + exact stderr tail + script path).
+   - Runs bounded surgical code/layout repair (``<= max_repair_rounds``, default 2) before degrading.
+   - Skips unavailable tools immediately; aborts immediately on fatal input/data-redline errors.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+from pathlib import Path
+import re
+import subprocess
+import time
+from typing import Any, Callable, Literal
+
+from pydantic import BaseModel, Field
+
+from .repair import FailureContext, RepairOutcome
+from .tools.registry import ToolHealth, ToolRegistry, default_registry
+
+TaskStrategy = Literal[
+    "curve_and_data",
+    "relationship_structure",
+    "contextual_demonstration",
+    "state_transition",
+]
+
+FailureKind = Literal[
+    "transient_audio",
+    "tool_render_error",
+    "tool_unavailable",
+    "layout_overflow",
+    "fatal_input",
+]
+
+RecoveryAction = Literal[
+    "retry_same_tool",
+    "retry_with_seed",
+    "surgical_repair",
+    "degrade_to_fallback",
+    "abort",
+]
+
+RoutingSource = Literal["llm_structured", "rule_heuristic", "rule_fallback"]
+
+
+class FailureRule(BaseModel):
+    error_kind: FailureKind
+    max_retries: int = Field(ge=0, le=5)
+    action: RecoveryAction
+    fallback_tool: str | None = None
+    note: str
+
+
+class ToolSpec(BaseModel):
+    name: str
+    kind: Literal["manim_bespoke", "manim_auto", "cairo_stage", "remotion_stage", "broll", "tts"]
+    motif: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class ActDecision(BaseModel):
+    act_index: int
+    excerpt: str
+    strategy: TaskStrategy
+    strategy_label_zh: str
+    primary_tool: str
+    motif: str | None = None
+    matched_signals: list[str] = Field(default_factory=list)
+    rationale: str = ""
+
+
+class TaskDecision(BaseModel):
+    strategy: TaskStrategy
+    strategy_label_zh: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    routing_source: RoutingSource = "rule_heuristic"
+    matched_signals: list[str] = Field(default_factory=list)
+    scores: dict[str, float] = Field(default_factory=dict)
+    rationale: str
+    primary_tool: ToolSpec
+    fallback_tools: list[ToolSpec] = Field(default_factory=list)
+    recommended_motifs: list[str] = Field(default_factory=list)
+    robot_acting_style: str
+    acts: list[ActDecision] = Field(default_factory=list)
+    tool_health: dict[str, ToolHealth] = Field(default_factory=dict)
+    failure_policy: list[FailureRule] = Field(default_factory=list)
+
+
+class AttemptRecord(BaseModel):
+    tool: str
+    attempt: int
+    status: Literal["succeeded", "failed", "skipped"]
+    error_kind: FailureKind | None = None
+    error_message: str | None = None
+    stderr_tail: str | None = None
+    recovery_action: RecoveryAction | None = None
+    repair_summary: str | None = None
+    elapsed_ms: int = 0
+
+
+class ExecutionReport(BaseModel):
+    strategy: TaskStrategy
+    final_status: Literal["succeeded", "degraded", "aborted"]
+    selected_tool: str | None = None
+    degraded: bool = False
+    repair_rounds_used: int = 0
+    attempts: list[AttemptRecord] = Field(default_factory=list)
+    artifact: Any = None
+    summary: str = ""
+
+
+class FatalTaskError(RuntimeError):
+    """Non-recoverable input/contract error that must abort without silent fallback."""
+
+
+class LayoutOverflowError(RuntimeError):
+    """Visual layout overflow that triggers bounded repair or fallback."""
+
+
+class ToolUnavailableError(RuntimeError):
+    """Tool binary or dependency missing; skip retries and degrade immediately."""
+
+
+class ToolRenderError(RuntimeError):
+    """Render/compilation failure carrying structured stderr context for surgical repair."""
+
+    def __init__(self, message: str, *, stderr_tail: str = "", script_path: Path | None = None):
+        super().__init__(message)
+        self.stderr_tail = stderr_tail
+        self.script_path = script_path
+
+
+# Strict Codex-compatible LLM schemas (no free-form dict fields)
+class _LLMActChoice(BaseModel):
+    act_index: int = Field(ge=1)
+    strategy: TaskStrategy
+    rationale: str = Field(min_length=4, max_length=240)
+
+
+class _LLMRouteOutput(BaseModel):
+    primary_strategy: TaskStrategy
+    confidence: float = Field(ge=0.0, le=1.0)
+    rationale: str = Field(min_length=8, max_length=400)
+    acts: list[_LLMActChoice] = Field(min_length=1, max_length=12)
+
+
+# ---------------------------------------------------------------------------
+# Strategy signal definitions (offline heuristic + metadata catalog)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class _StrategyProfile:
+    key: TaskStrategy
+    label_zh: str
+    primary_patterns: tuple[tuple[str, float, str], ...]
+    secondary_patterns: tuple[tuple[str, float, str], ...]
+    robot_acting_style: str
+    rationale_template: str
+
+
+_PROFILES: tuple[_StrategyProfile, ...] = (
+    _StrategyProfile(
+        key="curve_and_data",
+        label_zh="曲线与数据动画",
+        primary_patterns=(
+            (r"复利|指数增长|雪球|拐点|曲线|幂律|compound(?:ing)?|exponential|curve", 3.2, "复利/曲线"),
+            (r"概率|胜率|赔率|收益率|回报率|投入产出|roi|probability|odds|yield|return", 2.6, "概率/收益数据"),
+            (r"定投|复利效应|资产增长|长期收益|折线|统计|均值|方差|distribution|metric", 2.4, "数据增长"),
+            (r"\d+(?:\.\d+)?%|\d+\s*[倍xX]|百分之[零一二三四五六七八九十百千万]+", 2.0, "量化数值"),
+        ),
+        secondary_patterns=(
+            (r"线性|斜率|基数|成本|代价|长期积累|增长|下跌|波动|比例|data|growth|chart", 1.1, "量化趋势"),
+        ),
+        robot_acting_style="稳健行走配合仰望/指向姿态，让数据曲线与拐点成为视觉焦点",
+        rationale_template="文案包含量化增长、概率或复利规律（命中：{signals}），采用曲线与数据动画能直观展示非线性变化与数量对比。",
+    ),
+    _StrategyProfile(
+        key="relationship_structure",
+        label_zh="关系结构图",
+        primary_patterns=(
+            (r"团队协作|团队|协作|分工|配合|合伙人|伙伴|协同|teamwork|collaborat|partner", 3.2, "团队/协作"),
+            (r"组织|角色|职责|上下游|架构关系|生态|网络|人脉|志同道合|交往|互补|topology|org|role", 2.6, "角色/组织关系"),
+            (r"沟通机制|信任|共同目标|彼此|利益相关|关系网|alignment|stakeholder|synergy", 2.2, "协作纽带"),
+        ),
+        secondary_patterns=(
+            (r"合作|一起|共同|连接|枢纽|节点|维度|边界|结构|relation|network|structure", 1.1, "结构关联"),
+        ),
+        robot_acting_style="平稳漫步搭配交流/伸手姿态（多角色互动时可启用 ACTORS），突出节点与连接结构",
+        rationale_template="文案核心在人物/角色分工与系统协同关系（命中：{signals}），采用关系结构图能清晰呈现节点职责与耦合方式。",
+    ),
+    _StrategyProfile(
+        key="contextual_demonstration",
+        label_zh="情境演示",
+        primary_patterns=(
+            (r"认知错误|认知偏差|确认偏误|偏误|第一反应|盲区|误判|偏见|错觉|confirmation bias|cognitive bias|fallacy", 3.2, "认知偏差/误判"),
+            (r"批评|语气|态度|情绪|失控|反驳|冲突|争吵|自我否定|主观感受|深信不疑|criticism|emotion|reaction", 2.6, "情绪与沟通情境"),
+            (r"当别人|当我们|面对.*时候|问自己.*问题|反面证据|场景|情境|案例|scenario|when someone|in practice", 2.2, "具体决策情境"),
+        ),
+        secondary_patterns=(
+            (r"忽略|过滤|误解|自以为|反思|承认错误|心理|行为|习惯|mindset|habit|judgment", 1.1, "心理与行为反馈"),
+        ),
+        robot_acting_style="丰富情绪姿态序列（reflect/heart/cross_arms/breathe/reach）配合情境滤镜与反问清单",
+        rationale_template="文案聚焦认知误区、情绪反应或具体决策场景（命中：{signals}），采用情境演示配合角色姿态最容易建立共情与对比。",
+    ),
+    _StrategyProfile(
+        key="state_transition",
+        label_zh="状态变化动画",
+        primary_patterns=(
+            (r"技术迭代|迭代|演进|重构|升级|迁移|版本|流水线|状态机|iteration|refactor|migration|evolution|pipeline", 3.2, "技术迭代/演进"),
+            (r"零拷贝|并发|架构升级|性能提升|编译|自动化|测试通过|pytest|memoryview|v1|v2|v3|benchmark", 2.7, "工程架构变更"),
+            (r"从.*到.*|变成|转化为|切换为|阶段|步骤|闭环|状态变化|before.*after|state transition|stage", 2.2, "前后状态迁移"),
+        ),
+        secondary_patterns=(
+            (r"系统|模块|接口|代码|模型|优化|修复|改进|更新|循环|system|module|upgrade|loop", 1.1, "系统演化"),
+        ),
+        robot_acting_style="节奏明快的步进与工作/指向姿态（work/point/look_up），同步呈现阶段跃迁",
+        rationale_template="文案强调技术演进、流程升级或对象前后状态迁移（命中：{signals}），采用状态变化动画能把抽象升级过程可视化。",
+    ),
+)
+
+_PROFILE_BY_KEY: dict[TaskStrategy, _StrategyProfile] = {p.key: p for p in _PROFILES}
+
+
+def _split_paragraphs(text: str) -> list[str]:
+    blocks = [b.strip() for b in re.split(r"\n\s*\n+", text.strip()) if b.strip()]
+    if len(blocks) <= 1:
+        lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+        if len(lines) > 1:
+            blocks = lines
+    return blocks or [text.strip()]
+
+
+def _score_text(cleaned: str) -> tuple[TaskStrategy, float, list[str], dict[str, float]]:
+    scores: dict[str, float] = {}
+    hits: dict[str, list[str]] = {}
+    for profile in _PROFILES:
+        score = 0.0
+        matched: list[str] = []
+        for pattern, weight, tag in profile.primary_patterns:
+            found = re.findall(pattern, cleaned, flags=re.IGNORECASE)
+            if found:
+                score += weight * (1.0 + 0.25 * min(len(found) - 1, 3))
+                if tag not in matched:
+                    matched.append(tag)
+        for pattern, weight, tag in profile.secondary_patterns:
+            found = re.findall(pattern, cleaned, flags=re.IGNORECASE)
+            if found:
+                score += weight * (1.0 + 0.15 * min(len(found) - 1, 3))
+                if tag not in matched:
+                    matched.append(tag)
+        scores[profile.key] = round(score, 3)
+        hits[profile.key] = matched
+
+    best_key: TaskStrategy = max(scores, key=lambda k: scores[k])  # type: ignore[assignment]
+    top_score = scores[best_key]
+    if top_score <= 0.0:
+        return "contextual_demonstration", 0.55, ["通用叙述（默认情境演示）"], scores
+    total = sum(scores.values())
+    runner_up = sorted(scores.values(), reverse=True)[1] if len(scores) > 1 else 0.0
+    margin = (top_score - runner_up) / max(top_score, 1e-6)
+    confidence = round(min(0.98, max(0.55, 0.55 + 0.25 * (top_score / max(total, 1e-6)) + 0.20 * margin)), 2)
+    return best_key, confidence, hits[best_key], scores
+
+
+def _default_failure_policy(primary_tool: str, fallback_tools: list[ToolSpec]) -> list[FailureRule]:
+    first_fb = fallback_tools[0].name if fallback_tools else "cairo_native_stage"
+    second_fb = fallback_tools[1].name if len(fallback_tools) > 1 else "cairo_native_stage"
+    return [
+        FailureRule(
+            error_kind="transient_audio",
+            max_retries=3,
+            action="retry_with_seed",
+            fallback_tool="kokoro_local_tts",
+            note="CosyVoice 偶发吞字/超时时按 seed+1..+3 自动重试；仍失败时降级本地确定性 Kokoro",
+        ),
+        FailureRule(
+            error_kind="layout_overflow",
+            max_retries=2,
+            action="surgical_repair",
+            fallback_tool=first_fb,
+            note="文字超宽或元素出安全区时触发有界定点修复（≤2 轮），仍溢出则熔断降级安全模板",
+        ),
+        FailureRule(
+            error_kind="tool_render_error",
+            max_retries=2,
+            action="surgical_repair",
+            fallback_tool=first_fb,
+            note=f"{primary_tool} 编译或渲染报错时抓取 stderr 做定点修复（≤2 轮），熔断后降级 {first_fb} -> {second_fb}",
+        ),
+        FailureRule(
+            error_kind="tool_unavailable",
+            max_retries=0,
+            action="degrade_to_fallback",
+            fallback_tool=first_fb,
+            note=f"缺少主工具运行环境时跳过重试，直接熔断降级到 {first_fb}",
+        ),
+        FailureRule(
+            error_kind="fatal_input",
+            max_retries=0,
+            action="abort",
+            fallback_tool=None,
+            note="原稿为空、逐字校验失败或触发数据红线时立即中止并报错，绝不静默篡改内容",
+        ),
+    ]
+
+
+def _llm_route(paragraphs: list[str], config: dict) -> _LLMRouteOutput:
+    from .llm.client import structured
+
+    system = (
+        "You are Vagent's visual strategy router. Classify the overall script AND each numbered paragraph/act "
+        "into one of exactly four strategies based on deep meaning and metaphors (not just surface keywords):\n"
+        "- curve_and_data: compounding, exponential/linear growth, probability, odds, ROI, quantitative metrics\n"
+        "- relationship_structure: teamwork, role division, org/system topology, alignment, interpersonal structure\n"
+        "- contextual_demonstration: cognitive bias, emotional reactions, criticism, real-life decision traps\n"
+        "- state_transition: technical iteration, refactoring, pipelines, v1->v2->v3 evolution, state changes\n"
+        "Return strict JSON matching the schema with concise Chinese rationales."
+    )
+    numbered = "\n".join(f"[{i}] {p}" for i, p in enumerate(paragraphs, 1))
+    user = f"请为以下 {len(paragraphs)} 段文稿选择整体主策略和逐段策略：\n\n{numbered}"
+
+    def _validate(out: _LLMRouteOutput) -> list[str]:
+        if len(out.acts) != len(paragraphs):
+            return [f"acts 数量必须等于段落数 {len(paragraphs)}，当前是 {len(out.acts)}"]
+        return []
+
+    return structured(_LLMRouteOutput, system, user, config, validate=_validate)
+
+
+def _tool_spec_from_descriptor(desc, lang: str, strategy: TaskStrategy, acting: str) -> ToolSpec:
+    params: dict[str, Any] = {"lang": lang, "strategy": strategy}
+    if desc.kind == "manim_bespoke":
+        params.update({
+            "canvas": "1000x600",
+            "position": {"x": 40, "y": 385},
+            "fps": 30,
+            "motifs": list(desc.motifs),
+        })
+    elif desc.kind == "cairo_stage":
+        params["robot_acting"] = acting
+    return ToolSpec(
+        name=desc.name,
+        kind=desc.kind,
+        motif=desc.motifs[0] if desc.motifs else None,
+        params=params,
+    )
+
+
+def route_script(
+    text: str,
+    lang: str = "zh",
+    *,
+    mode: Literal["auto", "rule", "llm"] = "rule",
+    allow_llm: bool = False,
+    config: dict | None = None,
+    registry: ToolRegistry | None = None,
+) -> TaskDecision:
+    """Analyze script text (with optional hybrid LLM act-level routing) and return a full TaskDecision."""
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        raise FatalTaskError("输入文案为空，无法决定视觉策略与工具链")
+
+    reg = registry or default_registry()
+    paragraphs = _split_paragraphs(cleaned)
+    rule_strategy, rule_conf, rule_signals, rule_scores = _score_text(cleaned)
+
+    use_llm = (mode == "llm") or (mode == "auto" and allow_llm)
+    routing_source: RoutingSource = "rule_heuristic"
+    best_key: TaskStrategy = rule_strategy
+    confidence: float = rule_conf
+    matched_signals: list[str] = rule_signals
+    rationale: str | None = None
+    act_decisions: list[ActDecision] = []
+
+    if use_llm and config is not None:
+        from .llm.client import LLMError
+
+        try:
+            llm_out = _llm_route(paragraphs, config)
+            best_key = llm_out.primary_strategy
+            confidence = round(float(llm_out.confidence), 2)
+            rationale = llm_out.rationale
+            matched_signals = ["LLM 语义意图解析"] + [s for s in rule_signals if not s.startswith("通用叙述")]
+            routing_source = "llm_structured"
+            for item, para in zip(llm_out.acts, paragraphs):
+                ap = _PROFILE_BY_KEY[item.strategy]
+                adesc = reg.primary_for_strategy(item.strategy)
+                act_decisions.append(ActDecision(
+                    act_index=item.act_index,
+                    excerpt=para[:48],
+                    strategy=item.strategy,
+                    strategy_label_zh=ap.label_zh,
+                    primary_tool=adesc.name,
+                    motif=adesc.motifs[0] if adesc.motifs else None,
+                    matched_signals=["LLM 逐段路由"],
+                    rationale=item.rationale,
+                ))
+        except LLMError:
+            routing_source = "rule_fallback"
+
+    if not act_decisions:
+        for idx, para in enumerate(paragraphs, 1):
+            a_key, _, a_signals, a_scores = _score_text(para)
+            if max(a_scores.values(), default=0.0) <= 0.0:
+                a_key = best_key
+                a_signals = ["沿用整篇主策略"]
+            ap = _PROFILE_BY_KEY[a_key]
+            adesc = reg.primary_for_strategy(a_key)
+            act_decisions.append(ActDecision(
+                act_index=idx,
+                excerpt=para[:48],
+                strategy=a_key,
+                strategy_label_zh=ap.label_zh,
+                primary_tool=adesc.name,
+                motif=adesc.motifs[0] if adesc.motifs else None,
+                matched_signals=a_signals,
+                rationale=ap.rationale_template.format(signals="、".join(a_signals)),
+            ))
+
+    profile = _PROFILE_BY_KEY[best_key]
+    chain = reg.resolve_chain(best_key)
+    primary_desc = chain[0]
+    fallback_descs = chain[1:]
+    primary_tool = _tool_spec_from_descriptor(primary_desc, lang, best_key, profile.robot_acting_style)
+    fallback_tools = [_tool_spec_from_descriptor(d, lang, best_key, profile.robot_acting_style) for d in fallback_descs]
+    final_rationale = rationale or profile.rationale_template.format(signals="、".join(matched_signals))
+
+    return TaskDecision(
+        strategy=best_key,
+        strategy_label_zh=profile.label_zh,
+        confidence=confidence,
+        routing_source=routing_source,
+        matched_signals=matched_signals,
+        scores=rule_scores,
+        rationale=final_rationale,
+        primary_tool=primary_tool,
+        fallback_tools=fallback_tools,
+        recommended_motifs=list(primary_desc.motifs),
+        robot_acting_style=profile.robot_acting_style,
+        acts=act_decisions,
+        tool_health=reg.health_snapshot(),
+        failure_policy=_default_failure_policy(primary_tool.name, fallback_tools),
+    )
+
+
+def plan_episode(
+    folder: Path,
+    lang: str = "zh",
+    *,
+    mode: Literal["auto", "rule", "llm"] = "rule",
+    allow_llm: bool = False,
+    config: dict | None = None,
+    registry: ToolRegistry | None = None,
+) -> dict[str, Any]:
+    """Generate and persist an episode-level + act/shot routing plan for a Vagent episode folder."""
+    folder = Path(folder)
+    board_path = folder / "storyboard.json"
+    script_path = folder / ("script_en.txt" if lang == "en" and (folder / "script_en.txt").is_file() else "script_zh.txt")
+
+    shots_decisions: list[dict[str, Any]] = []
+    if board_path.is_file():
+        board = json.loads(board_path.read_text(encoding="utf-8"))
+        # Group shots by act when present so act-level routing aligns with narrative acts
+        act_groups: list[str] = []
+        cur_act: str | None = None
+        cur_lines: list[str] = []
+        for s in board.get("shots", []):
+            act_name = str(s.get("act") or "")
+            nar = str(s.get("narration_en" if lang == "en" else "narration") or s.get("narration") or "").strip()
+            if act_name and act_name != cur_act and cur_lines:
+                act_groups.append(" ".join(cur_lines))
+                cur_lines = []
+            cur_act = act_name or cur_act
+            if nar:
+                cur_lines.append(nar)
+        if cur_lines:
+            act_groups.append(" ".join(cur_lines))
+        full_text = "\n\n".join(act_groups)
+        episode_decision = route_script(
+            full_text, lang=lang, mode=mode, allow_llm=allow_llm, config=config, registry=registry
+        )
+        for idx, shot in enumerate(board.get("shots", []), 1):
+            sid = int(shot.get("id", idx))
+            nar = str(shot.get("narration_en" if lang == "en" else "narration") or shot.get("narration") or "")
+            vis = str(shot.get("visual") or "")
+            combined = f"{nar}\n{vis}".strip()
+            shot_dec = route_script(combined or full_text, lang=lang, mode="rule", registry=registry)
+            shots_decisions.append({
+                "shot_id": sid,
+                "strategy": shot_dec.strategy,
+                "strategy_label_zh": shot_dec.strategy_label_zh,
+                "confidence": shot_dec.confidence,
+                "primary_tool": shot_dec.primary_tool.name,
+                "motif": shot_dec.primary_tool.motif,
+                "matched_signals": shot_dec.matched_signals,
+            })
+    elif script_path.is_file():
+        episode_decision = route_script(
+            script_path.read_text(encoding="utf-8"),
+            lang=lang,
+            mode=mode,
+            allow_llm=allow_llm,
+            config=config,
+            registry=registry,
+        )
+    else:
+        raise FatalTaskError(f"目录 {folder} 中既没有 storyboard.json 也没有 {script_path.name}")
+
+    payload = {
+        "schema_version": "vagent-orchestrator-v2",
+        "lang": lang,
+        "episode": episode_decision.model_dump(),
+        "shots": shots_decisions,
+    }
+    out_path = folder / "robot2" / "review" / f"orchestration_plan_{lang}.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return payload
+
+
+def classify_error(exc: Exception) -> FailureKind:
+    if isinstance(exc, FatalTaskError):
+        return "fatal_input"
+    if isinstance(exc, LayoutOverflowError):
+        return "layout_overflow"
+    if isinstance(exc, ToolUnavailableError) or isinstance(exc, FileNotFoundError):
+        return "tool_unavailable"
+    if isinstance(exc, TimeoutError):
+        return "transient_audio"
+    return "tool_render_error"
+
+
+def _extract_stderr(exc: Exception) -> str:
+    if isinstance(exc, ToolRenderError):
+        return exc.stderr_tail
+    if isinstance(exc, subprocess.CalledProcessError):
+        return str(exc.stderr or exc.output or "")[-1800:]
+    return ""
+
+
+def execute_with_recovery(
+    decision: TaskDecision,
+    handlers: dict[str, Callable[[ToolSpec, int], Any]],
+    *,
+    repair_fn: Callable[[FailureContext], RepairOutcome] | None = None,
+    script_path: Path | None = None,
+    max_repair_rounds: int = 2,
+    max_primary_retries: int | None = None,
+) -> ExecutionReport:
+    """Execute primary_tool -> bounded surgical repair / retry -> fallback_tools with circuit breaker.
+
+    - ``FatalTaskError`` aborts immediately (never silently degrades).
+    - ``ToolUnavailableError`` skips retries/repairs and degrades immediately.
+    - When ``repair_fn`` is supplied and primary fails with a repairable error (``tool_render_error``
+      or ``layout_overflow``), invokes ``repair_fn(FailureContext)`` up to ``max_repair_rounds`` times.
+      If repair applies a patch, re-runs primary; if repair cannot help or circuit breaker trips,
+      degrades cleanly to the next tool in ``fallback_tools``.
+    """
+    chain: list[ToolSpec] = [decision.primary_tool, *decision.fallback_tools]
+    rules_by_kind = {r.error_kind: r for r in decision.failure_policy}
+    attempts: list[AttemptRecord] = []
+    repair_rounds_used = 0
+
+    for tool_idx, tool in enumerate(chain):
+        fn = handlers.get(tool.name)
+        if fn is None:
+            attempts.append(AttemptRecord(
+                tool=tool.name,
+                attempt=0,
+                status="skipped",
+                error_kind="tool_unavailable",
+                error_message=f"handler not registered for tool {tool.name!r}",
+                recovery_action="degrade_to_fallback",
+            ))
+            continue
+
+        is_primary = tool_idx == 0
+        # Blind retries without surgical repair are capped at 1; surgical repair uses max_repair_rounds (default 2).
+        retries_allowed = (
+            max_repair_rounds if repair_fn is not None
+            else (1 if max_primary_retries is None else max_primary_retries)
+        ) if is_primary else 0
+
+        attempt = 0
+        while True:
+            attempt += 1
+            t0 = time.monotonic()
+            try:
+                artifact = fn(tool, attempt)
+                elapsed_ms = int((time.monotonic() - t0) * 1000)
+                attempts.append(AttemptRecord(
+                    tool=tool.name,
+                    attempt=attempt,
+                    status="succeeded",
+                    elapsed_ms=elapsed_ms,
+                ))
+                degraded = not is_primary
+                status: Literal["succeeded", "degraded"] = "degraded" if degraded else "succeeded"
+                if not degraded and repair_rounds_used > 0:
+                    summary = f"主工具 {tool.name} 经 {repair_rounds_used} 轮定点自修复后执行成功"
+                elif not degraded:
+                    summary = f"主工具 {tool.name} 执行成功（第 {attempt} 次）"
+                else:
+                    summary = f"主工具 {decision.primary_tool.name} 失败后已熔断降级至 {tool.name} 并执行成功"
+                return ExecutionReport(
+                    strategy=decision.strategy,
+                    final_status=status,
+                    selected_tool=tool.name,
+                    degraded=degraded,
+                    repair_rounds_used=repair_rounds_used,
+                    attempts=attempts,
+                    artifact=artifact,
+                    summary=summary,
+                )
+            except Exception as exc:  # noqa: BLE001 - intentional recovery boundary
+                elapsed_ms = int((time.monotonic() - t0) * 1000)
+                err_kind = classify_error(exc)
+                stderr_tail = _extract_stderr(exc)
+                err_script = getattr(exc, "script_path", None) or script_path
+                rule = rules_by_kind.get(err_kind)
+
+                if err_kind == "fatal_input" or (rule and rule.action == "abort"):
+                    attempts.append(AttemptRecord(
+                        tool=tool.name,
+                        attempt=attempt,
+                        status="failed",
+                        error_kind=err_kind,
+                        error_message=f"{type(exc).__name__}: {exc}",
+                        stderr_tail=stderr_tail or None,
+                        recovery_action="abort",
+                        elapsed_ms=elapsed_ms,
+                    ))
+                    return ExecutionReport(
+                        strategy=decision.strategy,
+                        final_status="aborted",
+                        selected_tool=None,
+                        degraded=False,
+                        repair_rounds_used=repair_rounds_used,
+                        attempts=attempts,
+                        artifact=None,
+                        summary=f"触发致命错误（{err_kind}），已中止执行：{exc}",
+                    )
+
+                if err_kind == "tool_unavailable":
+                    attempts.append(AttemptRecord(
+                        tool=tool.name,
+                        attempt=attempt,
+                        status="failed",
+                        error_kind=err_kind,
+                        error_message=f"{type(exc).__name__}: {exc}",
+                        recovery_action="degrade_to_fallback",
+                        elapsed_ms=elapsed_ms,
+                    ))
+                    break
+
+                # Bounded surgical repair path for primary tool code/layout failures
+                if (is_primary and repair_fn is not None
+                        and err_kind in {"tool_render_error", "layout_overflow"}
+                        and repair_rounds_used < max_repair_rounds):
+                    ctx = FailureContext(
+                        tool_name=tool.name,
+                        error_kind=err_kind,
+                        error_message=f"{type(exc).__name__}: {exc}",
+                        stderr_tail=stderr_tail,
+                        script_path=err_script,
+                        attempt=attempt,
+                    )
+                    outcome = repair_fn(ctx)
+                    if outcome.applied:
+                        repair_rounds_used += 1
+                        attempts.append(AttemptRecord(
+                            tool=tool.name,
+                            attempt=attempt,
+                            status="failed",
+                            error_kind=err_kind,
+                            error_message=f"{type(exc).__name__}: {exc}",
+                            stderr_tail=stderr_tail or None,
+                            recovery_action="surgical_repair",
+                            repair_summary=f"[{outcome.method}] {outcome.summary}",
+                            elapsed_ms=elapsed_ms,
+                        ))
+                        continue
+                    attempts.append(AttemptRecord(
+                        tool=tool.name,
+                        attempt=attempt,
+                        status="failed",
+                        error_kind=err_kind,
+                        error_message=f"{type(exc).__name__}: {exc}",
+                        stderr_tail=stderr_tail or None,
+                        recovery_action="degrade_to_fallback",
+                        repair_summary=f"repair skipped/unmatched: {outcome.summary}",
+                        elapsed_ms=elapsed_ms,
+                    ))
+                    break
+
+                can_retry = repair_fn is None and attempt <= retries_allowed
+                action: RecoveryAction = "retry_same_tool" if can_retry else "degrade_to_fallback"
+                attempts.append(AttemptRecord(
+                    tool=tool.name,
+                    attempt=attempt,
+                    status="failed",
+                    error_kind=err_kind,
+                    error_message=f"{type(exc).__name__}: {exc}",
+                    stderr_tail=stderr_tail or None,
+                    recovery_action=action,
+                    elapsed_ms=elapsed_ms,
+                ))
+                if not can_retry:
+                    break
+
+    return ExecutionReport(
+        strategy=decision.strategy,
+        final_status="aborted",
+        selected_tool=None,
+        degraded=True,
+        repair_rounds_used=repair_rounds_used,
+        attempts=attempts,
+        artifact=None,
+        summary="主工具与所有降级工具均执行失败，已中止任务",
+    )

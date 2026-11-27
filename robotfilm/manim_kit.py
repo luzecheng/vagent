@@ -41,15 +41,20 @@ MOTIFS = (
     "repeated_game_tracks",
     "dual_pillars_banner",
     "three_step_loop",
+    "growth_curve",
+    "relationship_graph",
+    "state_transition",
 )
 
 try:
     from manim import (  # type: ignore
         Arrow,
+        Axes,
         BOLD,
         Circle,
         DashedLine,
         Dot,
+        DoubleArrow,
         FadeIn,
         FadeOut,
         LEFT,
@@ -579,3 +584,117 @@ def build_three_step_loop(
         "arrows": [a1, a2],
         "all": VGroup(lbl, n1, a1, n2, a2, n3),
     }
+
+
+def build_growth_curve(
+    *,
+    x_label: str = "时间",
+    y_label: str = "累计价值",
+    exp_label: str = "复利增长",
+    lin_label: str = "线性增长",
+    inflection_label: str = "复利拐点",
+) -> dict:
+    """Exponential compounding curve vs linear baseline with inflection callout."""
+    axes = Axes(
+        x_range=[0, 10, 2],
+        y_range=[0, 10, 2],
+        x_length=6.80,
+        y_length=3.05,
+        tips=False,
+        axis_config={"color": C_BORDER, "stroke_width": 2.4, "include_numbers": False},
+    ).move_to([-0.25, -0.05, 0])
+    x_lbl = txt(x_label, size=17, color=C_MUTED, weight=NORMAL, max_w=2.0).move_to([axes.get_right()[0] - 0.35, axes.get_bottom()[1] - 0.30, 0])
+    y_lbl = txt(y_label, size=17, color=C_MUTED, weight=NORMAL, max_w=2.2).move_to([axes.get_left()[0] + 0.55, axes.get_top()[1] + 0.25, 0])
+
+    lin_curve = axes.plot(lambda x: 0.48 * x + 0.6, x_range=[0.2, 9.6], color=C_MUTED, stroke_width=2.8)
+    exp_curve = axes.plot(lambda x: 0.55 * (1.335 ** x), x_range=[0.2, 9.6], color=C_MINT, stroke_width=4.2)
+
+    inf_pt = axes.c2p(6.4, 0.55 * (1.335 ** 6.4))
+    inf_dot = Dot(inf_pt, radius=0.11, color=C_GOLD)
+    inf_pill = pill(inflection_label, size=17, color=C_GOLD, fill="#241D10", stroke=C_GOLD, px=0.18, py=0.08, max_w=2.4).move_to([inf_pt[0] - 1.55, inf_pt[1] + 0.42, 0])
+    inf_arr = Arrow([inf_pill.get_right()[0] + 0.05, inf_pill.get_y(), 0], [inf_pt[0] - 0.12, inf_pt[1] + 0.04, 0], color=C_GOLD, stroke_width=2.6, buff=0)
+
+    exp_tag = pill(exp_label, size=17, color=C_MINT, fill="#0D2528", stroke=C_MINT, px=0.16, py=0.08, max_w=2.0).move_to([3.45, 1.32, 0])
+    lin_tag = pill(lin_label, size=16, color=C_MUTED, fill="#121B31", stroke=C_BORDER, px=0.16, py=0.08, max_w=2.0).move_to([3.45, -0.10, 0])
+
+    all_group = VGroup(axes, x_lbl, y_lbl, lin_curve, exp_curve, inf_dot, inf_pill, inf_arr, exp_tag, lin_tag)
+    return {
+        "axes": VGroup(axes, x_lbl, y_lbl),
+        "linear": VGroup(lin_curve, lin_tag),
+        "exponential": VGroup(exp_curve, exp_tag),
+        "inflection": VGroup(inf_dot, inf_pill, inf_arr),
+        "all": all_group,
+    }
+
+
+def build_relationship_graph(
+    *,
+    hub_title: str,
+    hub_sub: str,
+    nodes: list[tuple[str, str, str]],
+) -> dict:
+    """Team collaboration / system topology graph: central hub + 3 surrounding role nodes."""
+    hub = RoundedRectangle(
+        width=2.55, height=1.22, corner_radius=0.20,
+        fill_color="#231D10", fill_opacity=0.92, stroke_color=C_GOLD, stroke_width=2.8,
+    ).move_to([0.0, 0.05, 0])
+    ht1 = txt(hub_title, size=21, color=C_GOLD, max_w=2.25).move_to([0.0, 0.28, 0])
+    ht2 = txt(hub_sub, size=16, color=C_WHITE, weight=NORMAL, max_w=2.25).move_to([0.0, -0.22, 0])
+    hub_grp = VGroup(hub, ht1, ht2)
+
+    # 3 balanced anchor positions strictly within panel safe bounds
+    anchors = [(-3.05, 0.92), (3.05, 0.92), (0.0, -1.68)]
+    role_groups = []
+    links = []
+    for (title, role_sub, col), (nx, ny) in zip(nodes[:3], anchors):
+        card = RoundedRectangle(
+            width=2.45, height=1.10, corner_radius=0.18,
+            fill_color=C_CARD, fill_opacity=0.90, stroke_color=col, stroke_width=2.4,
+        ).move_to([nx, ny, 0])
+        rt1 = txt(title, size=19, color=col, max_w=2.15).move_to([nx, ny + 0.22, 0])
+        rt2 = txt(role_sub, size=15, color=C_WHITE, weight=NORMAL, max_w=2.15).move_to([nx, ny - 0.22, 0])
+        role_groups.append(VGroup(card, rt1, rt2))
+        if ny > 0:
+            p_start = [hub.get_left()[0] if nx < 0 else hub.get_right()[0], 0.35, 0]
+            p_end = [card.get_right()[0] if nx < 0 else card.get_left()[0], ny - 0.12, 0]
+        else:
+            p_start = [0.0, hub.get_bottom()[1], 0]
+            p_end = [0.0, card.get_top()[1], 0]
+        links.append(DoubleArrow(p_start, p_end, color=col, stroke_width=2.8, buff=0.08, tip_length=0.16))
+
+    all_group = VGroup(hub_grp, *links, *role_groups)
+    return {"hub": hub_grp, "nodes": role_groups, "links": links, "all": all_group}
+
+
+def build_state_transition(
+    *,
+    stages: list[tuple[str, str, str, str]],
+    transition_labels: list[str] | None = None,
+) -> dict:
+    """Technical iteration / state machine progression across 3 horizontal stages."""
+    xs = [-3.05, 0.0, 3.05][:len(stages)]
+    stage_groups = []
+    arrows = []
+    t_labels = list(transition_labels or [])
+
+    for i, ((badge_txt, title, detail, col), x) in enumerate(zip(stages[:3], xs)):
+        bg = RoundedRectangle(
+            width=2.42, height=2.35, corner_radius=0.20,
+            fill_color="#0D2528" if col == C_MINT else ("#251F10" if col == C_GOLD else "#1B162C"),
+            fill_opacity=0.88, stroke_color=col, stroke_width=2.6,
+        ).move_to([x, -0.05, 0])
+        bd = pill(badge_txt, size=16, color=col, fill="#0D1830", stroke=col, px=0.16, py=0.07, max_w=2.0).move_to([x, 0.72, 0])
+        t1 = txt(title, size=20, color=C_WHITE, max_w=2.12).move_to([x, 0.04, 0])
+        t2 = txt(detail, size=16, color=C_MUTED, weight=NORMAL, max_w=2.12).move_to([x, -0.62, 0])
+        stage_groups.append(VGroup(bg, bd, t1, t2))
+        if i + 1 < len(xs):
+            arr = Arrow([x + 1.26, -0.05, 0], [xs[i + 1] - 1.26, -0.05, 0], color=C_GOLD, stroke_width=3.2, buff=0)
+            if i < len(t_labels) and t_labels[i]:
+                tl = txt(t_labels[i], size=15, color=C_GOLD, max_w=0.95).move_to([(x + xs[i + 1]) / 2, 0.28, 0])
+                arrows.append(VGroup(arr, tl))
+            else:
+                arrows.append(arr)
+
+    all_group = VGroup(*stage_groups, *arrows)
+    return {"stages": stage_groups, "arrows": arrows, "all": all_group}
+
