@@ -53,6 +53,8 @@ MOTIFS = (
     "branching_tree",
     "cursor_correction",
     "spatial_reflow_checklist",
+    "distance_compress_meters",
+    "recharge_breather",
 )
 
 import math
@@ -1891,5 +1893,229 @@ def build_spatial_reflow_checklist(
         "spotlight_row": _spotlight_row,
         "unify_rows": _unify_rows,
         "all": docked_all,
+    }
+
+
+def build_distance_compress_meters(
+    *,
+    left_node: str = "想法",
+    right_node: str = "成果",
+    accel_label: str = "AI 加速",
+    before_status: str = "传统链路",
+    after_status: str = "距离大幅缩短 ↓",
+    card_tag: str = "AI 无法替代的核心投入",
+    meters: list[tuple[str, float, str]] | None = None,
+    accel_color: str = "#38BDF8",
+    right_color: str = C_MINT,
+    card_color: str = C_GOLD,
+) -> dict:
+    """Two-tier craft motif: upper animated distance-compression bridge + lower live human effort meters.
+
+    Animate by playing:
+    - ``compress.animate.set_value(1.0)`` (pulls ``left_node`` & ``right_node`` closer around ``accel_label``)
+    - ``meter1.animate.set_value(target1)`` and ``meter2.animate.set_value(target2)``
+    """
+    m_specs = list(meters or [
+        ("时间与注意力投入", 92.0, C_MINT),
+        ("对质量的持续追求", 100.0, C_GOLD),
+    ])[:2]
+
+    # Upper sub-panel: animated distance compression (y: 0.25..1.85)
+    top_box = RoundedRectangle(
+        width=8.40,
+        height=1.62,
+        corner_radius=0.18,
+        fill_color="#111C35",
+        fill_opacity=0.92,
+        stroke_color=C_BORDER,
+        stroke_width=2.2,
+    ).move_to([0.0, 0.96, 0.0])
+
+    # Lower sub-panel: irreplaceable human craft meters (y: -2.20..-0.14)
+    bot_box = RoundedRectangle(
+        width=8.40,
+        height=2.04,
+        corner_radius=0.18,
+        fill_color="#0D162B",
+        fill_opacity=0.96,
+        stroke_color=card_color,
+        stroke_width=2.6,
+    ).move_to([0.0, -1.16, 0.0])
+    bot_tag = txt(card_tag, size=18, color=card_color, max_w=7.8).move_to([0.0, -0.44, 0.0])
+
+    compress = ValueTracker(0.0)
+    meter1 = ValueTracker(0.0)
+    meter2 = ValueTracker(0.0)
+
+    def _build_top_dynamic():
+        u = max(0.0, min(1.0, float(compress.get_value())))
+        cy = 0.78
+        shift = u * 1.38
+        lx = -3.12 + shift
+        rx = 3.12 - shift
+
+        status_col = right_color if u > 0.55 else C_MUTED
+        status_str = after_status if u > 0.55 else before_status
+        st_lbl = txt(status_str, size=17, color=status_col, max_w=3.2).move_to([2.45, 1.48, 0.0])
+        pair_lbl = txt(f"{left_node} → {right_node}", size=17, color=accel_color, max_w=3.2).move_to([-2.65, 1.48, 0.0])
+
+        bridge = DashedLine(
+            [lx + 0.84, cy, 0.0],
+            [rx - 0.84, cy, 0.0],
+            color=accel_color if u > 0.30 else C_BORDER,
+            stroke_width=3.6,
+            dash_length=0.12,
+        )
+        n_left = pill(
+            left_node, size=20, color=C_WHITE, fill="#16294E", stroke=accel_color,
+            px=0.28, py=0.11, max_w=1.80,
+        ).move_to([lx, cy, 0.0])
+        n_right = pill(
+            right_node, size=20, color="#06141A", fill=right_color, stroke=right_color,
+            px=0.28, py=0.11, max_w=1.80,
+        ).move_to([rx, cy, 0.0])
+
+        g = VGroup(pair_lbl, st_lbl, bridge, n_left, n_right)
+        if u > 0.04:
+            ap = pill(
+                accel_label, size=18, color="#081122", fill=accel_color, stroke=accel_color,
+                px=0.22, py=0.09, max_w=1.95,
+            ).scale(0.84 + 0.16 * min(1.0, u / 0.25)).move_to([0.0, cy, 0.0])
+            g.add(ap)
+        return g
+
+    def _build_meters_dynamic():
+        g = VGroup()
+        track_w = 7.60
+        row_ys = [-1.02, -1.78]
+        vals = [float(meter1.get_value()), float(meter2.get_value())]
+        for (lbl, _target, col), y, val in zip(m_specs, row_ys, vals):
+            pct = max(0.0, min(100.0, val))
+            t_lbl = txt(lbl, size=18, color=C_WHITE, max_w=5.6)
+            t_lbl.move_to([0.0, y + 0.22, 0.0]).align_to(bot_box, LEFT).shift(RIGHT * 0.40)
+            t_pct = txt(f"{int(round(pct))}%", size=19, color=col, max_w=1.4)
+            t_pct.move_to([0.0, y + 0.22, 0.0]).align_to(bot_box, RIGHT).shift(LEFT * 0.40)
+
+            track = RoundedRectangle(
+                width=track_w, height=0.24, corner_radius=0.10,
+                fill_color="#1A2744", fill_opacity=0.95, stroke_color=C_BORDER, stroke_width=1.2,
+            ).move_to([0.0, y - 0.12, 0.0])
+            g.add(t_lbl, t_pct, track)
+            if pct > 1.0:
+                fw = max(0.18, (track_w - 0.06) * (pct / 100.0))
+                bar = RoundedRectangle(
+                    width=fw, height=0.18, corner_radius=0.08,
+                    fill_color=col, fill_opacity=0.95, stroke_width=0,
+                ).move_to([track.get_left()[0] + 0.03 + fw / 2.0, y - 0.12, 0.0])
+                g.add(bar)
+        return g
+
+    top_dyn = always_redraw(_build_top_dynamic).set_z_index(10)
+    bot_dyn = always_redraw(_build_meters_dynamic).set_z_index(10)
+    static_grp = VGroup(top_box, bot_box, bot_tag).set_z_index(1)
+    dynamic_grp = VGroup(top_dyn, bot_dyn).set_z_index(10)
+    return {
+        "top_box": top_box,
+        "bot_box": bot_box,
+        "bot_tag": bot_tag,
+        "compress": compress,
+        "meter1": meter1,
+        "meter2": meter2,
+        "top_dynamic": top_dyn,
+        "meters_dynamic": bot_dyn,
+        "static": static_grp,
+        "dynamic": dynamic_grp,
+        "all": VGroup(static_grp, dynamic_grp),
+    }
+
+
+def build_recharge_breather(
+    *,
+    center_label: str = "慢下来",
+    charge_label: str = "热情续航能量",
+    start_pct: float = 42.0,
+    end_pct: float = 100.0,
+    sub_note: str = "休息不是停滞，而是让热爱走得更远",
+    ring_color: str = C_MINT,
+    accent_color: str = C_GOLD,
+) -> dict:
+    """Serene breathing interlude: pulsing concentric rings on left + live recharge meter card on right.
+
+    Animate by playing ``breath.animate.set_value(1.5)`` and ``charge.animate.set_value(end_pct)``.
+    """
+    cx, cy = -2.28, 0.12
+    card_cx = 1.92
+    card_box = RoundedRectangle(
+        width=4.55,
+        height=2.36,
+        corner_radius=0.20,
+        fill_color=C_CARD,
+        fill_opacity=0.94,
+        stroke_color=ring_color,
+        stroke_width=2.6,
+    ).move_to([card_cx, cy, 0.0])
+
+    c_lbl = txt(charge_label, size=20, color=C_WHITE, max_w=4.0).move_to([card_cx, cy + 0.72, 0.0])
+    note_mob = txt(sub_note, size=18, color=C_MUTED, weight=NORMAL, max_w=8.4).move_to([0.0, -1.88, 0.0])
+
+    breath = ValueTracker(0.0)
+    charge = ValueTracker(float(start_pct))
+
+    def _build_rings():
+        phase = float(breath.get_value())
+        pulse = 0.5 - 0.5 * math.cos(phase * 2.0 * math.pi)  # smooth 0..1..0 breath wave
+        r_outer = Circle(
+            radius=1.32 + 0.22 * pulse,
+            fill_color=ring_color, fill_opacity=0.06 + 0.04 * pulse,
+            stroke_color=ring_color, stroke_width=2.0, stroke_opacity=0.28 + 0.18 * pulse,
+        ).move_to([cx, cy, 0.0])
+        r_mid = Circle(
+            radius=0.96 + 0.14 * pulse,
+            fill_color=ring_color, fill_opacity=0.10 + 0.06 * pulse,
+            stroke_color=ring_color, stroke_width=2.6, stroke_opacity=0.52 + 0.22 * pulse,
+        ).move_to([cx, cy, 0.0])
+        r_core = Circle(
+            radius=0.62,
+            fill_color="#092723", fill_opacity=0.98,
+            stroke_color=ring_color, stroke_width=3.2,
+        ).move_to([cx, cy, 0.0])
+        lbl = txt(center_label, size=22, color="#ECFDF5", max_w=1.08).move_to([cx, cy, 0.0])
+        return VGroup(r_outer, r_mid, r_core, lbl)
+
+    def _build_charge():
+        pct = max(0.0, min(100.0, float(charge.get_value())))
+        val_col = accent_color if pct >= 95.0 else ring_color
+        pct_txt = txt(f"{int(round(pct))}%", size=38, color=val_col, max_w=2.4).move_to([card_cx, cy + 0.04, 0.0])
+
+        track_w = 3.85
+        track = RoundedRectangle(
+            width=track_w, height=0.32, corner_radius=0.14,
+            fill_color="#0B1324", fill_opacity=0.96, stroke_color=C_BORDER, stroke_width=1.4,
+        ).move_to([card_cx, cy - 0.66, 0.0])
+        g = VGroup(pct_txt, track)
+        if pct > 1.0:
+            fw = max(0.22, (track_w - 0.08) * (pct / 100.0))
+            bar = RoundedRectangle(
+                width=fw, height=0.24, corner_radius=0.11,
+                fill_color=val_col, fill_opacity=0.95, stroke_width=0,
+            ).move_to([track.get_left()[0] + 0.04 + fw / 2.0, cy - 0.66, 0.0])
+            g.add(bar)
+        return g
+
+    rings_dyn = always_redraw(_build_rings).set_z_index(10)
+    charge_dyn = always_redraw(_build_charge).set_z_index(10)
+    static_grp = VGroup(card_box, c_lbl, note_mob).set_z_index(1)
+    dynamic_grp = VGroup(rings_dyn, charge_dyn).set_z_index(10)
+    return {
+        "card": card_box,
+        "label": c_lbl,
+        "note": note_mob,
+        "breath": breath,
+        "charge": charge,
+        "rings": rings_dyn,
+        "charge_bar": charge_dyn,
+        "static": static_grp,
+        "dynamic": dynamic_grp,
+        "all": VGroup(static_grp, dynamic_grp),
     }
 

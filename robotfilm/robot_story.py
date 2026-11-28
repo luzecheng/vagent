@@ -1597,6 +1597,45 @@ def _antigravity_gate(folder: Path, langs: list[str]) -> None:
             print(f"Antigravity review {lang}: {result.get('status', 'ok')} (local fallback: {reason}); see {out}", flush=True)
 
 
+def _resolve_sfx_events(beats, tl: dict, lang: str, clip_start: float = 0.0) -> list[tuple[float, str, float]]:
+    """Resolve explicit or automatic tactile Micro-SFX cues for Robot episodes.
+
+    Supports ``MICRO_SFX = False`` to disable, explicit ``SFX_EVENTS`` (list or ``{lang: list}``),
+    or automatic gentle act-seam whoosh + closing chime derived from ``timeline["shots"]``.
+    """
+    if not getattr(beats, "MICRO_SFX", True):
+        return []
+    raw = getattr(beats, "SFX_EVENTS", None)
+    if isinstance(raw, dict):
+        raw = raw.get(lang)
+    events: list[tuple[float, str, float]] = []
+    if isinstance(raw, (list, tuple)) and raw:
+        for item in raw:
+            if isinstance(item, (list, tuple)) and len(item) >= 2:
+                t = float(item[0]) - float(clip_start)
+                if t >= 0.0:
+                    events.append((t, str(item[1]), float(item[2]) if len(item) >= 3 else 0.18))
+        return events
+
+    # Automatic gentle act-boundary Micro-SFX when beats.py does not declare explicit SFX_EVENTS
+    shots = tl.get("shots") or []
+    prev_act = None
+    act_starts: list[float] = []
+    for shot in shots:
+        act = str(shot.get("act") or "").strip()
+        if act and act != prev_act:
+            act_starts.append(float(shot.get("start", 0.0)))
+            prev_act = act
+    if len(act_starts) >= 2:
+        for idx, t in enumerate(act_starts[1:], start=1):
+            rel_t = max(0.0, t - 0.12)
+            if idx == len(act_starts) - 1:
+                events.append((rel_t, "chime", 0.16))
+            else:
+                events.append((rel_t, "whoosh-short", 0.15))
+    return events
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
@@ -1697,8 +1736,9 @@ def main(argv=None):
         film.draw(cairo.Context(surf), 0.0)
         surf.write_to_png(str(cover_png))
         render_duration = float(tl["duration"])
+        sfx_events = _resolve_sfx_events(beats, tl, lang, clip_start)
         final, stats = mix(source_voice, render_duration, 19, folder / "build" / f"robot2_{lang}",
-                           music=configmod.music())
+                           music=configmod.music(), sfx_events=sfx_events)
         fps = FPS
         if args.preview:
             W, H, fps = W // 2, H // 2, 15

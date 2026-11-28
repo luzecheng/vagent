@@ -208,6 +208,7 @@ def default_registry() -> ToolRegistry:
                 "build_selective_filter",
                 "build_cursor_correction",
                 "build_spatial_reflow_checklist",
+                "build_recharge_breather",
                 "build_fork_stress_test",
                 "build_checklist_cards",
             ],
@@ -226,6 +227,7 @@ def default_registry() -> ToolRegistry:
             motifs=[
                 "build_state_transition",
                 "build_causal_loop",
+                "build_distance_compress_meters",
                 "build_spatial_reflow_checklist",
                 "build_three_step_loop",
                 "build_repeated_game_tracks",

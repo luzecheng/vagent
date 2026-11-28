@@ -369,4 +369,36 @@ def test_spatial_reflow_checklist_routes_on_action_takeaway_acts():
     ]
 
 
+def test_distance_compress_and_recharge_breather_routing_and_sfx_resolution():
+    from types import SimpleNamespace
+    from robotfilm.robot_story import _resolve_sfx_events
+
+    script = (
+        "AI 迭代工具可以缩短从想法到成果的距离，但替代不了对质量的持续打磨。\n\n"
+        "在持续高压情绪下，也要学会休息慢下来，让热情续航走得更远。"
+    )
+    dec = route_script(script)
+    assert [a.motif for a in dec.acts] == [
+        "build_distance_compress_meters",
+        "build_recharge_breather",
+    ]
+
+    tl = {
+        "shots": [
+            {"id": 1, "act": "a1", "start": 0.0, "end": 5.0},
+            {"id": 2, "act": "a2", "start": 5.0, "end": 10.0},
+            {"id": 3, "act": "a3", "start": 10.0, "end": 15.0},
+        ]
+    }
+    auto_sfx = _resolve_sfx_events(SimpleNamespace(), tl, "zh")
+    assert len(auto_sfx) == 2
+    assert auto_sfx[0][1] == "whoosh-short"
+    assert auto_sfx[1][1] == "chime"
+
+    custom = _resolve_sfx_events(SimpleNamespace(SFX_EVENTS={"zh": [(3.5, "click", 0.2)]}), tl, "zh")
+    assert custom == [(3.5, "click", 0.2)]
+    assert _resolve_sfx_events(SimpleNamespace(MICRO_SFX=False), tl, "zh") == []
+
+
+
 

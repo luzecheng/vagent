@@ -51,10 +51,71 @@ def _music_bed(voice: np.ndarray, duration: float, seed: int, work: Path) -> np.
     return music
 
 
-def mix(voice_wav: Path, duration: float, seed: int, work: Path, music: bool = True) -> tuple[Path, dict]:
+def _sfx_dir() -> Path:
+    return Path(__file__).resolve().parents[3] / "robotfilm" / "sfx"
+
+
+def _render_sfx_bed(
+    sfx_events: list[tuple[float, str, float]],
+    n_samples: int,
+    work: Path,
+) -> np.ndarray:
+    """Render deterministic stereo tactile Micro-SFX cues onto a 48kHz buffer."""
+    bed = np.zeros((n_samples, 2), dtype=np.float32)
+    sfx_root = _sfx_dir()
+    cache_dir = work / "sfx_pcm"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    decoded: dict[str, np.ndarray] = {}
+
+    for ev in sfx_events:
+        if len(ev) < 2:
+            continue
+        t_sec = float(ev[0])
+        name = str(ev[1]).strip()
+        gain = float(ev[2]) if len(ev) >= 3 else 0.20
+        if t_sec < 0.0 or gain <= 0.0:
+            continue
+        if name not in decoded:
+            src = Path(name)
+            if not src.is_file():
+                for ext in ("", ".mp3", ".wav"):
+                    cand = sfx_root / f"{name}{ext}"
+                    if cand.is_file():
+                        src = cand
+                        break
+            if not src.is_file():
+                continue
+            wav_out = cache_dir / f"{src.stem}.wav"
+            subprocess.run(
+                ["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-ar", str(SR), "-ac", "2", str(wav_out)],
+                check=True,
+            )
+            arr, _ = sf.read(wav_out, dtype="float32")
+            if arr.ndim == 1:
+                arr = arr[:, None].repeat(2, axis=1)
+            decoded[name] = arr
+        clip = decoded[name]
+        start_idx = int(round(t_sec * SR))
+        if start_idx >= n_samples:
+            continue
+        end_idx = min(n_samples, start_idx + len(clip))
+        bed[start_idx:end_idx] += clip[: end_idx - start_idx] * np.float32(gain)
+    return bed
+
+
+def mix(
+    voice_wav: Path,
+    duration: float,
+    seed: int,
+    work: Path,
+    music: bool = True,
+    sfx_events: list[tuple[float, str, float]] | None = None,
+) -> tuple[Path, dict]:
     """Return (final_mix.wav, stats).  The final file is measured and corrected to VOICE_LUFS.
 
-    music=False gives a voice-only track (config `audio.music`)."""
+    music=False gives a voice-only track (config `audio.music`).
+    sfx_events accepts optional ``[(time_s, sfx_name, gain), ...]`` tactile cues.
+    """
     work.mkdir(parents=True, exist_ok=True)
     voice_path = normalise_voice(voice_wav, work / "voice_norm.wav")
     voice, _ = sf.read(voice_path, dtype="float32")
@@ -65,6 +126,11 @@ def mix(voice_wav: Path, duration: float, seed: int, work: Path, music: bool = T
     bed = _music_bed(voice, duration, seed, work) if music else None
     if bed is not None:
         premix = premix + bed
+    sfx_count = 0
+    if sfx_events:
+        sfx_bed = _render_sfx_bed(sfx_events, n, work)
+        premix = premix + sfx_bed
+        sfx_count = len(sfx_events)
     pre_path = work / "premix.wav"
     sf.write(pre_path, premix.astype(np.float32), SR)
     correction = VOICE_LUFS - _integrated(pre_path)
@@ -77,7 +143,7 @@ def mix(voice_wav: Path, duration: float, seed: int, work: Path, music: bool = T
         sf.write(work / "music.wav", bed.astype(np.float32), SR)
         music_lufs = round(_integrated(work / "music.wav") + correction, 1)
     stats = {"target_lufs": VOICE_LUFS, "final_lufs": _integrated(out), "music_lufs": music_lufs,
-             "correction_db": round(correction, 2), "peak_dbtp": _true_peak(out)}
+             "sfx_count": sfx_count, "correction_db": round(correction, 2), "peak_dbtp": _true_peak(out)}
     return out, stats
 
 

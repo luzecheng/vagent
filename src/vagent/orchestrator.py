@@ -358,9 +358,13 @@ def _pick_act_motif(strategy: TaskStrategy, text: str, available: list[str]) -> 
     elif strategy == "contextual_demonstration":
         if re.search(correction_re, s, re.I) and "build_cursor_correction" in available:
             return "build_cursor_correction"
+        if re.search(r"学会休息|慢下来|续航|恢复精力|热情.*持久|recharge|rest", s, re.I) and "build_recharge_breather" in available:
+            return "build_recharge_breather"
         if re.search(reflow_re, s, re.I) and "build_spatial_reflow_checklist" in available:
             return "build_spatial_reflow_checklist"
     elif strategy == "state_transition":
+        if re.search(r"缩短.*距离|替代不了.*质量|效率.*质量|加速.*打磨|shorten.*distance", s, re.I) and "build_distance_compress_meters" in available:
+            return "build_distance_compress_meters"
         if re.search(r"再投资|正反馈|闭环|循环运转|飞轮|本金.*收益.*新本金", s, re.I) and not re.search(r"v1|v2|v3|重构|流水线", s, re.I) and "build_causal_loop" in available:
             return "build_causal_loop"
         if re.search(reflow_re, s, re.I) and "build_spatial_reflow_checklist" in available:

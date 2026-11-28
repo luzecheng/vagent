@@ -132,6 +132,8 @@ def test_manim_kit_exposes_stage_contract_and_motifs():
         "branching_tree",
         "cursor_correction",
         "spatial_reflow_checklist",
+        "distance_compress_meters",
+        "recharge_breather",
     ):
         assert motif in manim_kit.MOTIFS
         assert callable(getattr(manim_kit, f"build_{motif}"))
