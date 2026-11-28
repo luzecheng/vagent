@@ -98,7 +98,20 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
      - Panel: rounded frosted midnight glass (`#091126` @ `0.54` opacity, subtle border).
      - Semantic palette: coral `#FF5A6E` (warning/trap/flaw), mint `#34E8B8` (truth/action/clarity), gold `#FFD166` (key insight/highlight), crisp white `#F2F5FA` for body text.
      - Typography: `Noto Sans CJK SC` bold (Chinese) / `Inter` or `Noto Sans CJK SC` bold (English), high contrast, never overflowing the panel bounds.
-     - **Narrative structure & dwell time**: Group related shots into **4–7 sustained conceptual acts/visual models** (e.g., 2D orthogonal axes, side-by-side contrast cards, progressive 3-question checklist, causal flow, balance scale, feedback loop) synced via `sync_to(t)` against the real `timeline*.json` timestamps. **Never flash a new card every 2 seconds or rebuild an identical diagram across consecutive short shots** — keep the active conceptual visual on screen for the entire logical paragraph/argument and progressively highlight or add elements as each sub-sentence is spoken.
+     - **Narrative structure & dwell time**: Group related shots into **4–7 sustained conceptual acts/visual models** (e.g., 2D orthogonal axes, side-by-side contrast cards, progressive 3-question checklist, causal flow, balance scale, feedback loop) synced via `sync_to(t)` against the real `timeline*.json` timestamps. **Never flash a new card every 2 seconds or rebuild an identical diagram across consecutive short shots** — keep the active conceptual visual on screen for the entire logical paragraph/argument and progressively highlight or add elements as each sub-sentence is spoken. **Never leave the frosted sky panel empty for >1.5s between acts** — hand off back-to-back (`fade_out_act` immediately before the next act enters).
+     - **Preferred high-craft motifs (use these first whenever the narrative fits)**:
+       - **Total-to-parts / 3-point takeaways / closing checklist** → prefer `build_spatial_reflow_checklist(...)` over static `build_checklist_cards`:
+         ```python
+         comp = build_spatial_reflow_checklist(kicker=..., hero_title=..., hero_sub=..., dock_badge=..., items=[("01", head, detail, col), ...])
+         self.add(comp["backdrop"]); self.go(comp["enter_hero"](), run_time=0.85)
+         self.sync_to(t_reflow); self.go(comp["reflow_to_dock"](), run_time=0.88)
+         for i in range(len(comp["rows"])):
+             self.sync_to(row_ts[i]); self.go(comp["enter_row"](i), run_time=0.48); self.go(comp["spotlight_row"](i), run_time=0.46)
+         self.sync_to(t_unify); self.go(comp["unify_rows"](), run_time=0.48)
+         ```
+       - **Misconception flip (`不只是 A，而是 B` / `A ≠ B`)** → `build_cursor_correction(card_tag=..., wrong_text=..., right_text=..., cursor_label=..., sub_note=...)`: always `FadeIn(cc["static"])` first, then `self.add(cc["dynamic"])`, animate `cc["progress"].animate.set_value(0.18)` to show red squiggle + cursor entry, then `set_value(1.0)` (`rate_func=rate_functions.linear`) for live delete → retype → green `✓`.
+       - **Domain expansion (`不仅适用于 A，也适用于 B` / hierarchy split)** → `build_branching_tree(root_label=..., left_branch=..., right_branch=..., leaves=[(tag, body, col), ...], focus_side="right")`: reveal `root` → `elbow_dim + dim_branch` → `elbow_focus + focus_branch` → `stem + leaves[0]` → `leaf_connectors[0] + leaves[1]`.
+       - **Linear vs exponential / numeric divergence** → `build_dual_curve_data(..., early_zone_ratio=0.25, early_zone_label=...)`: animate `tracker_a` then `tracker_b` to `x_max`, then `FadeIn(chart["callouts"])`.
 3. **Locked Voice & Audio Contract.**
    - Always synthesize through `story.render <folder> --stills` using the machine's `config/local.yaml` (Chinese: `CosyVoice 2`, `cv2:me`, `speed: 1.05`, fixed `seed: 42`, `instruct: "请用沉稳且富有感染力的语调表达"` with automatic Whisper ASR self-healing retry on nearby seeds if a sentence stutters/garbles; English: Kokoro `am_michael`, `speed: 1.0`).
    - **Never** override voice, seed, instruct, or speaking rate in episode code or ad-hoc scripts, and **never** bypass `vagent.audio.mix` (48 kHz stereo, `-16 LUFS`).
