@@ -1577,8 +1577,8 @@ def build_cursor_correction(
 
         return g
 
-    dynamic = always_redraw(_build_dynamic)
-    static_grp = VGroup(base_card, tag_mob, note_mob)
+    dynamic = always_redraw(_build_dynamic).set_z_index(10)
+    static_grp = VGroup(base_card, tag_mob, note_mob).set_z_index(1)
     return {
         "card": base_card,
         "tag": tag_mob,
