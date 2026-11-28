@@ -821,6 +821,8 @@ def build_causal_loop(
     value_suffix: str = "",
     value_decimals: int = 0,
     disclaimer: str = "",
+    round_fmt: str = "第 {n} 轮",
+    done_label: str = "加速完成",
     core_color: str = C_MINT,
     accent_color: str = C_GOLD,
 ) -> dict:
@@ -863,7 +865,7 @@ def build_causal_loop(
             stroke_color=accent_color if completed >= 1 else core_color, stroke_width=4.5,
         ).move_to([cx, cy, 0])
         r_lbl = txt(
-            "加速完成" if completed >= n_rounds else f"第 {disp_round} 轮",
+            done_label if completed >= n_rounds else round_fmt.format(n=disp_round),
             size=16, color=accent_color, max_w=rad * 1.75,
         ).move_to([cx, cy + 0.42, 0])
         v_lbl = txt(
