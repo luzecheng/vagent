@@ -93,6 +93,11 @@ def _render_sfx_bed(
             arr, _ = sf.read(wav_out, dtype="float32")
             if arr.ndim == 1:
                 arr = arr[:, None].repeat(2, axis=1)
+            # Peak-normalize each SFX clip to -1 dBFS (0.89) so quiet clips like chime/click
+            # have consistent, clearly audible tactile presence when scaled by `gain`.
+            peak = float(np.max(np.abs(arr))) if len(arr) else 0.0
+            if peak > 1e-5:
+                arr = arr * np.float32(0.89 / peak)
             decoded[name] = arr
         clip = decoded[name]
         start_idx = int(round(t_sec * SR))

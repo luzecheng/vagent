@@ -384,20 +384,71 @@ def test_distance_compress_and_recharge_breather_routing_and_sfx_resolution():
     ]
 
     tl = {
+        "duration": 15.0,
         "shots": [
             {"id": 1, "act": "a1", "start": 0.0, "end": 5.0},
             {"id": 2, "act": "a2", "start": 5.0, "end": 10.0},
             {"id": 3, "act": "a3", "start": 10.0, "end": 15.0},
-        ]
+        ],
     }
     auto_sfx = _resolve_sfx_events(SimpleNamespace(), tl, "zh")
-    assert len(auto_sfx) == 2
-    assert auto_sfx[0][1] == "whoosh-short"
-    assert auto_sfx[1][1] == "chime"
+    assert len(auto_sfx) == 3
+    assert [e[1] for e in auto_sfx] == ["pop", "whoosh-short", "chime"]
+
+    # Works even when shots have NO `act` or `diagram` fields at all!
+    bare_tl = {
+        "duration": 30.0,
+        "shots": [
+            {"id": 1, "start": 0.0, "end": 10.0},
+            {"id": 2, "start": 10.0, "end": 22.0},
+            {"id": 3, "start": 22.0, "end": 30.0},
+        ],
+    }
+    bare_sfx = _resolve_sfx_events(SimpleNamespace(), bare_tl, "zh")
+    assert len(bare_sfx) >= 3
+    assert bare_sfx[-1][1] == "chime"
 
     custom = _resolve_sfx_events(SimpleNamespace(SFX_EVENTS={"zh": [(3.5, "click", 0.2)]}), tl, "zh")
     assert custom == [(3.5, "click", 0.2)]
     assert _resolve_sfx_events(SimpleNamespace(MICRO_SFX=False), tl, "zh") == []
+
+
+def test_auto_extracts_beat_synced_sfx_from_manim_sky_script_and_normalizes_volume(tmp_path):
+    from types import SimpleNamespace
+    import numpy as np
+    from robotfilm.robot_story import _resolve_sfx_events
+    from vagent.audio.mix import _render_sfx_bed, SR
+
+    ep = tmp_path / "ep"
+    (ep / "robot2").mkdir(parents=True)
+    sky = ep / "robot2/manim_sky_zh.py"
+    sky.write_text(
+        'self.fade_in_panel(at=1.50, run_time=0.45)\n'
+        'self.sync_to(12.0)\n'
+        'self.fade_out_act(grp, before_t=12.5, run_time=0.45)\n'
+        'self.sync_to(15.0)\n'
+        'self.play(cc["progress"].animate.set_value(1.0), run_time=4.0)\n'
+        'self.sync_to(22.0)\n'
+        'self.go(comp["reflow_to_dock"](), run_time=0.75)\n'
+        'self.sync_to(24.0)\n'
+        'self.go(comp["enter_row"](0), run_time=0.42)\n'
+        'self.sync_to(26.0)\n'
+        'self.go(comp["enter_row"](2), run_time=0.42)\n',
+        encoding="utf-8",
+    )
+    beats = SimpleNamespace(MANIM_SKY_OVERLAY={"zh": {"script": "robot2/manim_sky_zh.py"}})
+    tl = {"duration": 30.0, "shots": [{"id": 1, "start": 0.0, "end": 30.0}]}
+    events = _resolve_sfx_events(beats, tl, "zh", folder=ep)
+    names = [e[1] for e in events]
+    assert "pop" in names
+    assert "whoosh-short" in names
+    assert "click" in names
+    assert "chime" in names
+
+    # Peak normalization guarantees quiet chime.mp3 reaches clear audible level (~0.23 peak at gain=0.26)
+    bed = _render_sfx_bed([(0.5, "chime", 0.26)], int(3.5 * SR), tmp_path / "work")
+    assert float(np.max(np.abs(bed))) > 0.20
+
 
 
 

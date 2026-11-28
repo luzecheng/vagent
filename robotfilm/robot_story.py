@@ -1597,11 +1597,82 @@ def _antigravity_gate(folder: Path, langs: list[str]) -> None:
             print(f"Antigravity review {lang}: {result.get('status', 'ok')} (local fallback: {reason}); see {out}", flush=True)
 
 
-def _resolve_sfx_events(beats, tl: dict, lang: str, clip_start: float = 0.0) -> list[tuple[float, str, float]]:
-    """Resolve explicit or automatic tactile Micro-SFX cues for Robot episodes.
+def _extract_manim_sfx_events(script_path: Path, duration: float) -> list[tuple[float, str, float]]:
+    """Parse ``sync_to`` / ``fade_out_act`` / motif beats from bespoke ``manim_sky_*.py`` for automatic Micro-SFX."""
+    import re
+    if not script_path.is_file():
+        return []
+    try:
+        src = script_path.read_text(encoding="utf-8")
+    except OSError:
+        return []
 
-    Supports ``MICRO_SFX = False`` to disable, explicit ``SFX_EVENTS`` (list or ``{lang: list}``),
-    or automatic gentle act-seam whoosh + closing chime derived from ``timeline["shots"]``.
+    raw_events: list[tuple[float, str, float]] = []
+    cur_t = 0.0
+    for line in src.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        m_panel = re.search(r"fade_in_panel\([^)]*at\s*=\s*([0-9.]+)", s)
+        if m_panel:
+            cur_t = float(m_panel.group(1))
+            raw_events.append((cur_t + 0.05, "pop", 0.24))
+            continue
+        m_sync = re.search(r"sync_to\(\s*([0-9.]+)\s*\)", s)
+        if m_sync:
+            cur_t = float(m_sync.group(1))
+            continue
+        m_out = re.search(r"fade_out_act\([^)]*before_t\s*=\s*([0-9.]+)", s)
+        if m_out:
+            t_out = float(m_out.group(1))
+            raw_events.append((max(0.0, t_out - 0.16), "whoosh-short", 0.24))
+            cur_t = t_out
+            continue
+        if "reflow_to_dock" in s:
+            raw_events.append((cur_t, "whoosh-short", 0.22))
+        elif "enter_row(" in s:
+            m_idx = re.search(r"enter_row\(\s*(\d+)\s*\)", s)
+            idx = int(m_idx.group(1)) if m_idx else 0
+            raw_events.append((cur_t, "chime" if idx >= 2 else "pop", 0.26 if idx >= 2 else 0.24))
+        elif 'progress"].animate.set_value(1.0)' in s or "progress'].animate.set_value(1.0)" in s:
+            m_rt = re.search(r"run_time\s*=\s*([0-9.]+)", s)
+            rt = float(m_rt.group(1)) if m_rt else 3.5
+            raw_events.append((cur_t + 0.15, "click", 0.24))
+            raw_events.append((cur_t + rt * 0.84, "chime", 0.26))
+        elif ".animate.set_value(" in s and ("compress" in s or "meter" in s or "tracker_b" in s):
+            raw_events.append((cur_t + 0.05, "pop", 0.22))
+        elif "self.go(" in s and cur_t > 2.2 and cur_t < max(0.0, duration - 1.5):
+            raw_events.append((cur_t, "click", 0.18))
+
+    # Deduplicate nearby cues (prioritizing higher-priority whoosh/chime/pop over generic click)
+    prio = {"chime": 4, "whoosh-short": 3, "impact-bass-1": 3, "pop": 2, "click": 1}
+    raw_events.sort(key=lambda item: (item[0], -prio.get(item[1], 0)))
+    deduped: list[tuple[float, str, float]] = []
+    for t, name, gain in raw_events:
+        if t < 0.0 or t >= max(0.5, duration - 0.4):
+            continue
+        if deduped and abs(t - deduped[-1][0]) < 1.35:
+            if prio.get(name, 0) > prio.get(deduped[-1][1], 0):
+                deduped[-1] = (t, name, gain)
+            continue
+        deduped.append((round(t, 3), name, gain))
+    return deduped
+
+
+def _resolve_sfx_events(
+    beats,
+    tl: dict,
+    lang: str,
+    clip_start: float = 0.0,
+    folder: Path | None = None,
+) -> list[tuple[float, str, float]]:
+    """Resolve explicit or automatic tactile Micro-SFX cues for EVERY Robot episode.
+
+    Priority:
+    1. ``MICRO_SFX = False`` disables SFX completely.
+    2. Explicit ``SFX_EVENTS`` (list or ``{lang: list}``) in ``robot2/beats.py``.
+    3. Automatic beat-synced extraction from ``MANIM_SKY_OVERLAY[lang]["script"]``.
+    4. Automatic timeline fallback using ``act`` / ``diagram`` / shot cadence (never silent when ``act`` is omitted).
     """
     if not getattr(beats, "MICRO_SFX", True):
         return []
@@ -1614,25 +1685,63 @@ def _resolve_sfx_events(beats, tl: dict, lang: str, clip_start: float = 0.0) -> 
             if isinstance(item, (list, tuple)) and len(item) >= 2:
                 t = float(item[0]) - float(clip_start)
                 if t >= 0.0:
-                    events.append((t, str(item[1]), float(item[2]) if len(item) >= 3 else 0.18))
+                    events.append((t, str(item[1]), float(item[2]) if len(item) >= 3 else 0.24))
         return events
 
-    # Automatic gentle act-boundary Micro-SFX when beats.py does not declare explicit SFX_EVENTS
+    duration = float(tl.get("duration", 0.0))
+    # Priority 3: extract directly from the episode's bespoke manim_sky_<lang>.py
+    if folder is not None:
+        overlay_cfg = getattr(beats, "MANIM_SKY_OVERLAY", None)
+        spec = overlay_cfg.get(lang) if isinstance(overlay_cfg, dict) else None
+        script_rel = spec.get("script") if isinstance(spec, dict) else None
+        if script_rel:
+            sp = Path(script_rel)
+            if not sp.is_absolute():
+                sp = folder / sp
+            extracted = _extract_manim_sfx_events(sp, duration)
+            if extracted:
+                out = [(max(0.0, t - float(clip_start)), n, g) for t, n, g in extracted if t >= float(clip_start)]
+                if out:
+                    return out
+
+    # Priority 4: resilient timeline fallback (works even if shots have no `act` field!)
     shots = tl.get("shots") or []
-    prev_act = None
-    act_starts: list[float] = []
+    diag_key = "diagram_zh" if lang == "zh" else "diagram_en"
+    prev_group = None
+    group_starts: list[float] = []
     for shot in shots:
-        act = str(shot.get("act") or "").strip()
-        if act and act != prev_act:
-            act_starts.append(float(shot.get("start", 0.0)))
-            prev_act = act
-    if len(act_starts) >= 2:
-        for idx, t in enumerate(act_starts[1:], start=1):
-            rel_t = max(0.0, t - 0.12)
-            if idx == len(act_starts) - 1:
-                events.append((rel_t, "chime", 0.16))
-            else:
-                events.append((rel_t, "whoosh-short", 0.15))
+        grp = str(shot.get("act") or "").strip()
+        if not grp:
+            diag = shot.get(diag_key) or shot.get("diagram_zh") or {}
+            if isinstance(diag, dict):
+                grp = str(diag.get("title") or "").strip()
+        if grp and grp != prev_group:
+            group_starts.append(float(shot.get("start", 0.0)))
+            prev_group = grp
+
+    if len(group_starts) >= 2:
+        events.append((max(0.0, 1.55 - float(clip_start)), "pop", 0.22))
+        for idx, t in enumerate(group_starts[1:], start=1):
+            rel_t = t - float(clip_start) - 0.14
+            if rel_t >= 0.0:
+                if idx == len(group_starts) - 1:
+                    events.append((rel_t, "chime", 0.26))
+                else:
+                    events.append((rel_t, "whoosh-short", 0.24))
+    elif len(shots) >= 2:
+        # Even bare timelines without act/diagram get gentle rhythmic beats every ~10s + closing chime
+        events.append((max(0.0, 1.55 - float(clip_start)), "pop", 0.22))
+        last_t = 1.55
+        for shot in shots[1:-1]:
+            st = float(shot.get("start", 0.0))
+            if st - last_t >= 8.0:
+                rel_t = st - float(clip_start) - 0.12
+                if rel_t >= 0.0:
+                    events.append((rel_t, "whoosh-short", 0.22))
+                    last_t = st
+        end_st = float(shots[-1].get("start", max(0.0, duration - 4.0))) - float(clip_start)
+        if end_st > 2.0:
+            events.append((end_st, "chime", 0.26))
     return events
 
 
@@ -1736,9 +1845,10 @@ def main(argv=None):
         film.draw(cairo.Context(surf), 0.0)
         surf.write_to_png(str(cover_png))
         render_duration = float(tl["duration"])
-        sfx_events = _resolve_sfx_events(beats, tl, lang, clip_start)
+        sfx_events = _resolve_sfx_events(beats, tl, lang, clip_start, folder=folder)
         final, stats = mix(source_voice, render_duration, 19, folder / "build" / f"robot2_{lang}",
                            music=configmod.music(), sfx_events=sfx_events)
+        print(f"audio mix {lang}: {stats['final_lufs']:.1f} LUFS, sfx={stats.get('sfx_count', 0)} cues", flush=True)
         fps = FPS
         if args.preview:
             W, H, fps = W // 2, H // 2, 15
