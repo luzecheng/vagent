@@ -52,6 +52,7 @@ MOTIFS = (
     "foundation_plinth",
     "branching_tree",
     "cursor_correction",
+    "spatial_reflow_checklist",
 )
 
 import math
@@ -60,6 +61,7 @@ import random
 try:
     import numpy as np  # type: ignore
     from manim import (  # type: ignore
+        AnimationGroup,
         Arc,
         Arrow,
         Axes,
@@ -75,6 +77,7 @@ try:
         FadeIn,
         FadeOut,
         LEFT,
+        LaggedStart,
         Line,
         NORMAL,
         ORIGIN,
@@ -83,6 +86,7 @@ try:
         RoundedRectangle,
         Scene,
         Text,
+        Transform,
         UP,
         VGroup,
         VMobject,
@@ -1587,5 +1591,305 @@ def build_cursor_correction(
         "progress": progress,
         "static": static_grp,
         "all": VGroup(static_grp, dynamic),
+    }
+
+
+def build_spatial_reflow_checklist(
+    *,
+    kicker: str = "CORE THESIS · 核心总结",
+    hero_title: str = "核心观点总览",
+    hero_sub: str = "从底层逻辑到可执行动作",
+    dock_badge: str = "核心拆解",
+    items: list[tuple[str, ...]] | None = None,
+    hero_color: str = C_GOLD,
+) -> dict:
+    """Living spatial-reflow checklist: centered thesis morphs into a top dock bar as 3 spotlighted rows connect via a glowing spine.
+
+    Distilled from HyperFrames' ``product-promo`` living-canvas pattern and calibrated to Vagent's 1000x600 sky stage.
+
+    Typical usage inside ``SkyStageScene``::
+
+        comp = build_spatial_reflow_checklist(...)
+        self.add(comp["backdrop"])
+        self.go(comp["enter_hero"](), run_time=0.85)
+        self.sync_to(t_reflow)
+        self.go(comp["reflow_to_dock"](), run_time=0.88)
+        for i in range(len(comp["rows"])):
+            self.sync_to(row_ts[i])
+            self.go(comp["enter_row"](i), run_time=0.50)
+            self.go(comp["spotlight_row"](i), run_time=0.46)
+        self.sync_to(t_unify)
+        self.go(comp["unify_rows"](), run_time=0.48)
+        self.fade_out_act(comp["all"], before_t=t_end)
+    """
+    # 1. Subtle micro dot-matrix grid + velvety 22-step ambient halo (zero banding)
+    grid = VGroup()
+    for x in np.linspace(-4.35, 4.35, 22):
+        for y in np.linspace(-2.35, 2.35, 13):
+            grid.add(Dot([x, y, 0.0], radius=0.014, color="#64748B", fill_opacity=0.22))
+
+    halo = VGroup()
+    steps = 22
+    for i in range(steps, 0, -1):
+        f = i / float(steps)
+        halo.add(
+            Circle(
+                radius=2.8 * f,
+                fill_color=hero_color,
+                fill_opacity=0.022 * ((1.0 - f * 0.85) ** 1.4),
+                stroke_width=0,
+            )
+        )
+    halo.move_to([0.0, 0.08, 0.0])
+
+    # 2. Centered Hero Thesis Card
+    hero_box = RoundedRectangle(
+        width=7.80,
+        height=2.18,
+        corner_radius=0.24,
+        fill_color="#121D38",
+        fill_opacity=0.94,
+        stroke_color=hero_color,
+        stroke_width=3.0,
+    ).move_to([0.0, 0.08, 0.0])
+    hero_glint = Line(
+        [-2.4, 1.16, 0.0],
+        [2.4, 1.16, 0.0],
+        stroke_color="#FFF3C4",
+        stroke_width=2.2,
+        stroke_opacity=0.75,
+    )
+    hero_kicker = txt(kicker, size=16, color=hero_color, max_w=6.8).move_to([0.0, 0.74, 0.0])
+    hero_title_mob = txt(hero_title, size=40, color=C_WHITE, max_w=7.2).move_to([0.0, 0.14, 0.0])
+    hero_sub_mob = txt(hero_sub, size=22, color=C_MUTED, weight=NORMAL, max_w=6.8).move_to([0.0, -0.48, 0.0])
+
+    # 3. Target Full-Width Top Dock Bar (true architectural reflow, flush with lower cards)
+    dock_y = 1.84
+    dock_w = 8.46
+    dock_h = 0.88
+    dock_box = RoundedRectangle(
+        width=dock_w,
+        height=dock_h,
+        corner_radius=0.18,
+        fill_color="#131E3A",
+        fill_opacity=0.96,
+        stroke_color=hero_color,
+        stroke_width=2.6,
+    ).move_to([0.0, dock_y, 0.0])
+    dock_title = txt(hero_title, size=25, color=C_WHITE, max_w=5.2)
+    dock_title.move_to([dock_box.get_left()[0] + 0.36 + dock_title.width / 2, dock_y, 0.0])
+    dock_badge_mob = pill(
+        dock_badge,
+        size=16,
+        color="#0B1324",
+        fill=hero_color,
+        stroke=hero_color,
+        px=0.20,
+        py=0.07,
+        max_w=2.2,
+    )
+    dock_badge_mob.move_to([dock_box.get_right()[0] - 0.28 - dock_badge_mob.width / 2, dock_y, 0.0])
+    dock_glint = Line(
+        [-3.2, dock_y + dock_h / 2 - 0.01, 0.0],
+        [3.2, dock_y + dock_h / 2 - 0.01, 0.0],
+        stroke_color="#FFF3C4",
+        stroke_width=2.0,
+        stroke_opacity=0.65,
+    )
+
+    # 4. Three Connected Spotlight Checklist Rows + Vertical Energy Spine
+    default_items = [
+        ("01", "选对有长期价值的方向", "方向不对，时间越久偏离越远", "#38BDF8"),
+        ("02", "持续投入，不断积累", "让上一轮产出滚进下一轮基数", C_MINT),
+        ("03", "让时间放大你的努力", "前期蓄势，后期迎来指数拐点", C_GOLD),
+    ]
+    raw_items = list(items or default_items)[:3]
+    rail_x = -3.76
+    card_cx = 0.42
+    card_w = 7.62
+    card_h = 0.90
+    ys = [0.56, -0.54, -1.64][:len(raw_items)]
+    bg_fills = ["#101C36", "#0E2030", "#201A0F"]
+
+    rows: list[dict] = []
+    prev_y = dock_y - dock_h / 2
+    for idx, (entry, y) in enumerate(zip(raw_items, ys)):
+        if len(entry) >= 4:
+            num, headline, detail, accent = entry[0], entry[1], entry[2], entry[3]
+        elif len(entry) == 3:
+            num, headline, detail, accent = entry[0], entry[1], "", entry[2]
+        else:
+            num, headline, detail, accent = f"0{idx + 1}", entry[0], "", C_GOLD if idx == 2 else C_MINT
+
+        bg_fill = bg_fills[min(idx, len(bg_fills) - 1)]
+        seg = Line(
+            [rail_x, prev_y, 0.0],
+            [rail_x, y + 0.26, 0.0],
+            stroke_color=accent,
+            stroke_width=3.6,
+        )
+        node_ring = Circle(
+            radius=0.25,
+            fill_color="#0D162B",
+            fill_opacity=1.0,
+            stroke_color=accent,
+            stroke_width=3.0,
+        ).move_to([rail_x, y, 0.0])
+        node_txt = txt(str(num), size=16, color=accent, max_w=0.40).move_to([rail_x, y, 0.0])
+        node = VGroup(node_ring, node_txt)
+
+        bg = RoundedRectangle(
+            width=card_w,
+            height=card_h,
+            corner_radius=0.16,
+            fill_color=bg_fill,
+            fill_opacity=0.95,
+            stroke_color=accent,
+            stroke_width=2.8,
+        ).move_to([card_cx, y, 0.0])
+        left_bar = RoundedRectangle(
+            width=0.09,
+            height=0.60,
+            corner_radius=0.04,
+            fill_color=accent,
+            fill_opacity=1.0,
+            stroke_width=0,
+        ).move_to([bg.get_left()[0] + 0.20, y, 0.0])
+
+        if detail:
+            t_main = txt(headline, size=23, color=C_WHITE, max_w=5.8)
+            t_main.move_to([0.0, y + 0.16, 0.0]).align_to(left_bar, LEFT).shift(RIGHT * 0.26)
+            t_sub = txt(detail, size=15, color=C_MUTED, weight=NORMAL, max_w=5.8)
+            t_sub.move_to([0.0, y - 0.20, 0.0]).align_to(left_bar, LEFT).shift(RIGHT * 0.26)
+            card_core = VGroup(bg, left_bar, t_main, t_sub)
+        else:
+            t_main = txt(headline, size=24, color=C_WHITE, max_w=5.8)
+            t_main.move_to([0.0, y, 0.0]).align_to(left_bar, LEFT).shift(RIGHT * 0.26)
+            card_core = VGroup(bg, left_bar, t_main)
+
+        chk_center = np.array([bg.get_right()[0] - 0.44, y, 0.0])
+        chk_col = C_GOLD if idx == len(raw_items) - 1 else C_MINT
+        chk_ring = Circle(
+            radius=0.23,
+            fill_color="#092723" if chk_col == C_MINT else "#221A0C",
+            fill_opacity=0.95,
+            stroke_color=chk_col,
+            stroke_width=2.6,
+        ).move_to(chk_center)
+        chk_tick = VMobject(stroke_color=chk_col, stroke_width=3.6, stroke_opacity=1.0)
+        chk_tick.set_points_as_corners([
+            np.array([chk_center[0] - 0.10, chk_center[1] - 0.01, 0.0]),
+            np.array([chk_center[0] - 0.02, chk_center[1] - 0.09, 0.0]),
+            np.array([chk_center[0] + 0.12, chk_center[1] + 0.09, 0.0]),
+        ])
+        chk = VGroup(chk_ring, chk_tick).set_z_index(12)
+        card_core.set_z_index(4)
+
+        sheen = Polygon(
+            [bg.get_left()[0] + 0.10, y - card_h / 2 + 0.04, 0.0],
+            [bg.get_left()[0] + 0.55, y - card_h / 2 + 0.04, 0.0],
+            [bg.get_left()[0] + 0.90, y + card_h / 2 - 0.04, 0.0],
+            [bg.get_left()[0] + 0.45, y + card_h / 2 - 0.04, 0.0],
+            fill_color=C_WHITE,
+            fill_opacity=0.14,
+            stroke_width=0,
+        ).set_z_index(14)
+
+        row_all = VGroup(seg, node, card_core, chk)
+        rows.append({
+            "seg": seg,
+            "node": node,
+            "card_core": card_core,
+            "check": chk,
+            "sheen": sheen,
+            "card_w": card_w,
+            "all": row_all,
+        })
+        prev_y = y - 0.26
+
+    # Ergonomic animation factories preserving exact timeline sync control
+    def _enter_hero():
+        return LaggedStart(
+            FadeIn(hero_box, scale=0.90),
+            FadeIn(hero_glint, shift=RIGHT * 0.4),
+            FadeIn(hero_kicker, shift=UP * 0.14),
+            FadeIn(hero_title_mob, shift=UP * 0.18),
+            FadeIn(hero_sub_mob, shift=UP * 0.14),
+            lag_ratio=0.12,
+        )
+
+    def _reflow_to_dock():
+        return AnimationGroup(
+            Transform(hero_box, dock_box),
+            Transform(hero_title_mob, dock_title),
+            Transform(hero_glint, dock_glint),
+            FadeOut(hero_kicker, shift=UP * 0.25),
+            FadeOut(hero_sub_mob, shift=RIGHT * 0.4),
+            FadeIn(dock_badge_mob, shift=LEFT * 0.35),
+            halo.animate.scale(0.65).move_to([0.0, dock_y, 0.0]),
+            rate_func=rate_functions.ease_in_out_cubic,
+        )
+
+    def _enter_row(idx: int):
+        row = rows[idx]
+        anims = [
+            Create(row["seg"], run_time=0.26),
+            FadeIn(row["node"], scale=0.6, run_time=0.28),
+            FadeIn(row["card_core"], shift=LEFT * 0.30, run_time=0.42, rate_func=rate_functions.ease_out_back),
+        ]
+        if idx > 0:
+            prev = rows[idx - 1]
+            anims.extend([
+                prev["card_core"].animate.set_opacity(0.55).scale(1.0 / 1.02),
+                prev["check"][0].animate.set_opacity(0.55),
+                prev["check"][1].animate.set_stroke(opacity=0.55),
+            ])
+        return AnimationGroup(*anims, lag_ratio=0.10)
+
+    def _spotlight_row(idx: int):
+        row = rows[idx]
+        return AnimationGroup(
+            row["card_core"].animate.scale(1.02),
+            Create(row["check"][0], run_time=0.26),
+            Create(row["check"][1], run_time=0.24),
+            FadeOut(row["sheen"], shift=RIGHT * (row["card_w"] - 1.05), run_time=0.44),
+            rate_func=rate_functions.ease_out_cubic,
+        )
+
+    def _unify_rows():
+        anims = []
+        for idx, row in enumerate(rows):
+            if idx < len(rows) - 1:
+                anims.extend([
+                    row["card_core"].animate.set_opacity(1.0),
+                    row["check"][0].animate.set_opacity(1.0),
+                    row["check"][1].animate.set_stroke(opacity=1.0),
+                ])
+            else:
+                anims.append(row["card_core"].animate.scale(1.0 / 1.02))
+        return AnimationGroup(*anims, rate_func=rate_functions.ease_out_cubic)
+
+    backdrop = VGroup(grid, halo)
+    docked_all = VGroup(backdrop, hero_box, hero_glint, hero_title_mob, dock_badge_mob, *[r["all"] for r in rows])
+    return {
+        "backdrop": backdrop,
+        "grid": grid,
+        "halo": halo,
+        "hero_box": hero_box,
+        "hero_glint": hero_glint,
+        "hero_kicker": hero_kicker,
+        "hero_title": hero_title_mob,
+        "hero_sub": hero_sub_mob,
+        "dock_box": dock_box,
+        "dock_glint": dock_glint,
+        "dock_title": dock_title,
+        "dock_badge": dock_badge_mob,
+        "rows": rows,
+        "enter_hero": _enter_hero,
+        "reflow_to_dock": _reflow_to_dock,
+        "enter_row": _enter_row,
+        "spotlight_row": _spotlight_row,
+        "unify_rows": _unify_rows,
+        "all": docked_all,
     }
 

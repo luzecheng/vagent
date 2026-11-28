@@ -356,3 +356,17 @@ def test_route_a_hyperframes_distilled_motifs_branching_and_correction():
     ]
 
 
+def test_spatial_reflow_checklist_routes_on_action_takeaway_acts():
+    script = (
+        "团队协作要想减少内耗，必须先把以下三条原则变成可执行的行动清单。\n\n"
+        "在关键决策场景下，做到这三点核心原则才能守住底线。"
+    )
+    dec = route_script(script)
+    assert len(dec.acts) == 2
+    assert [a.motif for a in dec.acts] == [
+        "build_spatial_reflow_checklist",
+        "build_spatial_reflow_checklist",
+    ]
+
+
+

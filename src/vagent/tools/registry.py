@@ -167,6 +167,7 @@ def default_registry() -> ToolRegistry:
             motifs=[
                 "build_relationship_graph",
                 "build_branching_tree",
+                "build_spatial_reflow_checklist",
                 "build_knowledge_network",
                 "build_foundation_plinth",
                 "build_two_axis_quadrant",
@@ -174,7 +175,7 @@ def default_registry() -> ToolRegistry:
             ],
             fallback_to=["manim_auto_sky", "cairo_native_stage"],
             cost_tier="free_local",
-            description="Manim 节点拓扑关系网、正交分支树展开、知识互联跃迁图、阶梯基座总结与二维正交象限结构图",
+            description="Manim 节点拓扑关系网、正交分支树展开、灵动空间回流清单、知识互联跃迁图、阶梯基座总结与二维正交象限结构图",
         ),
         health_check=lambda: _check_manim("manim_sky_structure"),
     ))
@@ -187,12 +188,13 @@ def default_registry() -> ToolRegistry:
             motifs=[
                 "build_selective_filter",
                 "build_cursor_correction",
+                "build_spatial_reflow_checklist",
                 "build_fork_stress_test",
                 "build_checklist_cards",
             ],
             fallback_to=["manim_auto_sky", "cairo_native_stage"],
             cost_tier="free_local",
-            description="Manim 认知滤镜、光标实时改错卡点、决策压力测试分叉与三问清单，配合机器人情绪表演",
+            description="Manim 认知滤镜、光标实时改错卡点、灵动空间回流清单、决策压力测试分叉与三问清单，配合机器人情绪表演",
         ),
         health_check=lambda: _check_manim("manim_sky_context"),
     ))
@@ -205,6 +207,7 @@ def default_registry() -> ToolRegistry:
             motifs=[
                 "build_state_transition",
                 "build_causal_loop",
+                "build_spatial_reflow_checklist",
                 "build_three_step_loop",
                 "build_repeated_game_tracks",
             ],

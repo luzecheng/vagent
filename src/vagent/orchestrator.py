@@ -345,6 +345,7 @@ def _pick_act_motif(strategy: TaskStrategy, text: str, available: list[str]) -> 
         return None
     s = str(text or "")
     correction_re = r"不只是.*而是|并不是.*而是|本质.*不是|误以为.*其实|错觉.*真相|表层误解|纠正|改写|misconception"
+    reflow_re = r"做到这.*点|以下.*点|行动清单|清单|三条原则|三个关键|核心原则|key takeaways|action checklist"
     if strategy == "curve_and_data":
         if re.search(correction_re, s, re.I) and "build_cursor_correction" in available:
             return "build_cursor_correction"
@@ -357,14 +358,20 @@ def _pick_act_motif(strategy: TaskStrategy, text: str, available: list[str]) -> 
     elif strategy == "contextual_demonstration":
         if re.search(correction_re, s, re.I) and "build_cursor_correction" in available:
             return "build_cursor_correction"
+        if re.search(reflow_re, s, re.I) and "build_spatial_reflow_checklist" in available:
+            return "build_spatial_reflow_checklist"
     elif strategy == "state_transition":
         if re.search(r"再投资|正反馈|闭环|循环运转|飞轮|本金.*收益.*新本金", s, re.I) and not re.search(r"v1|v2|v3|重构|流水线", s, re.I) and "build_causal_loop" in available:
             return "build_causal_loop"
+        if re.search(reflow_re, s, re.I) and "build_spatial_reflow_checklist" in available:
+            return "build_spatial_reflow_checklist"
     elif strategy == "relationship_structure":
         if re.search(r"知识.*连接|技能.*成长|经验.*连接|知识网络|能力跃迁|刻意练习", s, re.I) and "build_knowledge_network" in available:
             return "build_knowledge_network"
         if re.search(r"不仅适用于.*也适用于|双重|分支|延伸|拆解|同样适用于|branch|tree|hierarchy", s, re.I) and "build_branching_tree" in available:
             return "build_branching_tree"
+        if re.search(reflow_re, s, re.I) and "build_spatial_reflow_checklist" in available:
+            return "build_spatial_reflow_checklist"
         if re.search(r"基石|foundation|tomorrow'?s growth|总结", s, re.I) and "build_foundation_plinth" in available:
             return "build_foundation_plinth"
     return available[0]
