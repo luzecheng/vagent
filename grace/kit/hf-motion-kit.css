@@ -1,0 +1,103 @@
+/* Stage 2: Distilled Reusable Editorial Motion Kit CSS (9:16 Vertical-First, Safe-Zone Compliant)
+ * Synthesized from HyperFrames official cases: nyt-graph + decision-tree + product-promo
+ * with all observed visual/contrast/mobile-readability defects fixed.
+ */
+:root {
+  --hf-paper: #faf9f6;
+  --hf-whiteboard: #ffffff;
+  --hf-dark-stage: #111827;
+  --hf-ink: #111827;
+  --hf-muted: #4b5563;
+  --hf-hairline: #d1d5db;
+  --hf-bar-neutral: #475569;
+  --hf-accent: #2563eb;
+  --hf-warn: #dc2626;
+  --hf-ok: #059669;
+  --hf-gold: #d97706;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* 9:16 Universal Safe Box: x in [120, 888] above y=840; x in [120, 776] below y=840; y in [288, 1248] */
+.hf-surface-paper {
+  position: absolute;
+  inset: 0;
+  background-color: var(--hf-paper);
+}
+
+.hf-surface-whiteboard {
+  position: absolute;
+  inset: 0;
+  background-color: var(--hf-whiteboard);
+  background-image: radial-gradient(#d1d5db 1.5px, transparent 1.5px);
+  background-size: 24px 24px;
+}
+
+.hf-surface-dark-grid {
+  position: absolute;
+  inset: 0;
+  background-color: var(--hf-dark-stage);
+  background-image: radial-gradient(#263145 1.5px, transparent 1.5px);
+  background-size: 24px 24px;
+}
+
+/* Editorial Headline System (distilled from nyt-graph, scaled for 9:16 mobile >= 28px floor) */
+.hf-eyebrow {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--hf-accent);
+}
+
+.hf-headline {
+  font-family: "Outfit", "Inter", sans-serif;
+  font-size: 58px;
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--hf-ink);
+}
+
+.hf-subtitle {
+  font-family: "Inter", sans-serif;
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--hf-muted);
+}
+
+.hf-source {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 28px;
+  font-weight: 500;
+  color: var(--hf-muted);
+}
+
+/* High-contrast Caption Scrim (fixes product-promo white-on-white defect) */
+.hf-caption-group {
+  position: absolute;
+  left: 124px;
+  top: 1136px;
+  width: 650px;
+  visibility: hidden;
+  opacity: 0;
+}
+
+.hf-caption-scrim {
+  display: inline-block;
+  max-width: 650px;
+  padding: 14px 22px;
+  background: rgba(17, 24, 39, 0.88);
+  border-left: 6px solid #f59e0b;
+  border-radius: 0 10px 10px 0;
+  color: #f9fafb;
+  font-family: "Inter", sans-serif;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.35;
+}

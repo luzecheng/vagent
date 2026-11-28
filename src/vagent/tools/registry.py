@@ -16,7 +16,7 @@ from typing import Callable, Literal
 
 from pydantic import BaseModel, Field
 
-EngineKind = Literal["manim", "cairo", "remotion", "broll", "tts"]
+EngineKind = Literal["manim", "cairo", "remotion", "hyperframes", "broll", "tts"]
 
 
 class ToolHealth(BaseModel):
@@ -29,7 +29,7 @@ class ToolHealth(BaseModel):
 class ToolDescriptor(BaseModel):
     name: str
     engine: EngineKind
-    kind: Literal["manim_bespoke", "manim_auto", "cairo_stage", "remotion_stage", "broll", "tts"]
+    kind: Literal["manim_bespoke", "manim_auto", "cairo_stage", "remotion_stage", "hyperframes_stage", "broll", "tts"]
     strategies: list[str] = Field(default_factory=list)
     motifs: list[str] = Field(default_factory=list)
     fallback_to: list[str] = Field(default_factory=list)
@@ -82,6 +82,25 @@ def _check_remotion(name: str) -> ToolHealth:
     available = bool(npx and remotion_dir and Path(remotion_dir).is_dir())
     detail = remotion_dir if available else "optional heterogeneous backend (set VAGENT_REMOTION_DIR to enable)"
     return ToolHealth(name=name, engine="remotion", available=available, detail=detail)
+
+
+def _check_hyperframes(name: str) -> ToolHealth:
+    node = shutil.which("node")
+    env_cli = os.environ.get("VAGENT_HYPERFRAMES_CLI", "").strip()
+    plugin_cli = Path.home() / ".gemini/antigravity-cli/skills/hyperframes/scripts/plugin-cli.mjs"
+    hf_bin = shutil.which("hyperframes")
+    if env_cli and Path(env_cli).expanduser().is_file():
+        return ToolHealth(name=name, engine="hyperframes", available=True, detail=env_cli)
+    if node and plugin_cli.is_file():
+        return ToolHealth(name=name, engine="hyperframes", available=True, detail=str(plugin_cli))
+    if hf_bin:
+        return ToolHealth(name=name, engine="hyperframes", available=True, detail=hf_bin)
+    return ToolHealth(
+        name=name,
+        engine="hyperframes",
+        available=False,
+        detail="optional ～GRACE backend (install hyperframes CLI or set VAGENT_HYPERFRAMES_CLI)",
+    )
 
 
 class ToolRegistry:
@@ -229,6 +248,27 @@ def default_registry() -> ToolRegistry:
             description="真实终端/测试/性能 B-roll 片段叠加（robotfilm/broll.py）",
         ),
         health_check=lambda: _check_ffmpeg("broll_evidence_clip", "broll"),
+    ))
+    reg.register(ToolAdapter(
+        descriptor=ToolDescriptor(
+            name="hyperframes_stage",
+            engine="hyperframes",
+            kind="hyperframes_stage",
+            strategies=["curve_and_data", "relationship_structure", "contextual_demonstration", "state_transition"],
+            motifs=[
+                "editorialClipReveal",
+                "comboBarTrendChart",
+                "branchingTreeReveal",
+                "cursorCorrectionBeat",
+                "spatialReflowStage",
+                "seamBlurExit",
+                "bindCaptions",
+            ],
+            fallback_to=["manim_auto_sky", "cairo_native_stage"],
+            cost_tier="free_local",
+            description="可选 ～GRACE 全屏编辑风/杂志科普后端（HyperFrames + HFKit，1080×1920，与 Vagent 共享配音与发布流）",
+        ),
+        health_check=lambda: _check_hyperframes("hyperframes_stage"),
     ))
     reg.register(ToolAdapter(
         descriptor=ToolDescriptor(

@@ -65,7 +65,7 @@ class FailureRule(BaseModel):
 
 class ToolSpec(BaseModel):
     name: str
-    kind: Literal["manim_bespoke", "manim_auto", "cairo_stage", "remotion_stage", "broll", "tts"]
+    kind: Literal["manim_bespoke", "manim_auto", "cairo_stage", "remotion_stage", "hyperframes_stage", "broll", "tts"]
     motif: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
 

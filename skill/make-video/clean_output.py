@@ -10,15 +10,17 @@ from pathlib import Path
 
 ZH = ["robot2/robot2_portrait.mp4", "robot2_portrait.mp4", "story_portrait.mp4", "zh_shipinhao.mp4", "story_landscape.mp4"]
 EN = ["robot2/robot2_en_portrait.mp4", "robot2_en_portrait.mp4", "robot2/robot2_en_landscape.mp4", "robot2_en_landscape.mp4", "story_en_landscape.mp4", "en_x_9x16.mp4", "story_en_portrait.mp4"]
+GRACE_ZH = ["grace_portrait.mp4", "grace_zh/grace_portrait.mp4"]
+GRACE_EN = ["grace_en_portrait.mp4", "grace_en/grace_en_portrait.mp4"]
 SCRIPTS = ["script_zh.txt", "script_en.txt"]
 
 
 def is_episode(d: Path) -> bool:
-    return any((d / c).exists() for c in ZH + EN + SCRIPTS + ["publish_notes.md"])
+    return any((d / c).exists() for c in ZH + EN + GRACE_ZH + GRACE_EN + SCRIPTS + ["publish_notes.md"])
 
 
 def clean(d: Path, go: bool) -> None:
-    keep = [next((d / c for c in cands if (d / c).exists()), None) for cands in (ZH, EN)]
+    keep = [next((d / c for c in cands if (d / c).exists()), None) for cands in (ZH, EN, GRACE_ZH, GRACE_EN)]
     keep = [k for k in keep if k]
     keep += [d / c for c in SCRIPTS if (d / c).exists()]
     keep += ([d / "publish_notes.md"] if (d / "publish_notes.md").exists() else [])

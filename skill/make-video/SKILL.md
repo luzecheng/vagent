@@ -8,11 +8,12 @@ description: Turn a supplied script into an animated Robot video. Route scripts 
 Produce videos from one script with the local vagent tool. Everything stays on this computer:
 never upload, post or publish anything, and never send the videos anywhere.
 
-There are three styles. **Prop-Free Robot + Bespoke Below-the-Moon Manim Sky Stage is the single default and final form** (hard-locked 2026-11-26). Story and Classic are legacy: frozen, only used when the user explicitly asks for them. Whiteboard has no code.
+There are four styles. **Prop-Free Robot + Bespoke Below-the-Moon Manim Sky Stage is the single default and final form** (hard-locked 2026-11-26). **`～GRACE`** is an opt-in full-screen editorial style (HyperFrames + HFKit) used only when the user explicitly asks for `～GRACE` / `~GRACE` / `GRACE`. Story and Classic are legacy: frozen, only used when the user explicitly asks for them. Whiteboard has no code.
 
 | Style | When | Output |
 |---|---|---|
 | **Robot** (default, final, hard-locked) | always, unless the user asks otherwise | the white-line robot walks one clean continuous road through the colour night (`WORLD = "color"`, `WORLD_DECORATION = "default"` — navy sky, moon, soft lit clouds, pine hills), **with NO 9-grid ground props** (`PROPS = []`), expressive timed poses/actions, steady camera (`STEADY_CAMERA = True`), a **mandatory bespoke below-the-moon transparent Manim sky stage** (`robot2/manim_sky_zh.py` and `robot2/manim_sky_en.py`, `1000×600` at `x=40, y=385`, frosted midnight glass panel, coral/mint/gold semantic palette, bold legible typography) synced to `timeline*.json` for every rendered language, opening golden cover title (`COVER_TITLE = True`, crossfading cleanly into the sky stage after `LEAD_IN`), and clean single-language native subtitles (`BILINGUAL_SUBTITLES = False`, `SUBTITLE_PANEL = True`). See **2R** |
+| **`～GRACE`** (opt-in editorial engine) | only when the user explicitly asks for `～GRACE` / `~GRACE` / `GRACE` | full-screen `1080×1920` editorial/magazine explainer rendered via `hyperframes_stage` (`HyperFrames + HFKit`, `grace_portrait.mp4` / `grace_en_portrait.mp4`), sharing Vagent's exact CosyVoice 2 / Kokoro voiceover, `timeline*.json`, `publish_notes.md`, and `clean_output.py` tidying. See **2G** |
 | **Story** (legacy, frozen) | only when the user explicitly asks for 线条人 / 一笔 / 原来的故事版 | line-art story animation; see the short note in **2S**. Do not offer it. |
 | **Classic** (legacy, frozen) | only when the user explicitly asks for 原来的风格 / 信息图 / 经典版 | `zh_shipinhao.mp4`, `en_x_9x16.mp4`, covers, report; see **2C**. Do not offer it. |
 
@@ -161,6 +162,26 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
    - Run `.venv/bin/python -m robotfilm.robot_story <folder>` in the background (~3–4 min).
    - Extract key frames across the opening cover, early/mid/late Manim acts, and closing with `ffmpeg` and inspect them visually to verify: no text clipping, no overlap between Manim panel / moon / robot / subtitles, clean cover crossfade, and proper Chinese/English matching.
 5. **Report** as in 2S steps 4–6 (QA items, script files, videos, publishing overview and topics), and state plainly that you inspected extracted frames (motion smoothness is for the user to judge).
+
+## 2G. `～GRACE` style (opt-in: HyperFrames + HFKit full-screen editorial)
+
+Only use this style when the user explicitly requests `～GRACE` / `~GRACE` / `GRACE` (never override the default **Robot** style unless asked). `～GRACE` shares Vagent's exact voiceover, verbatim script check, publishing notes, and folder tidying, while replacing the visual renderer with `hyperframes_stage` (`<vagent>/grace/bridge.py` + bundled `grace/kit/hf-motion-kit.{js,css}`).
+
+1. **Shared Step 1 (Storyboard & Vagent Voiceover).**
+   - Follow Step 1 of **2R** verbatim: save `script_zh.txt` / `script_en.txt`, author `storyboard.json` (grouped into 4–6 clean `act` names), pass `vagent episode check <folder> --phase pre-tts`, and run `.venv/bin/python -m story.render <folder> --stills` to synthesize `build/voice*.wav` and `timeline*.json` (locked CosyVoice 2 `cv2:me` + Kokoro `am_michael`).
+2. **Scaffold the `～GRACE` HyperFrames project (`grace_<lang>/`).**
+   - Run `.venv/bin/python -m grace.bridge scaffold <folder> --lang zh` (and `--lang en` for Chinese sources).
+   - This copies bundled `gsap.min.js`, `hf-motion-kit.js`, `hf-motion-kit.css`, local SFX, and `voice.wav`, auto-generates Whisper-synced `compositions/g-captions.html` (zero orphan wraps), and writes `acts_timing.json`.
+3. **Author bespoke `1080×1920` editorial scenes using `HFKit`.**
+   - Keep all readable text inside the universal 9:16 safe zone (`x ∈ [120, 888]` above `y=840`, narrowing to `x ≤ 780` below `y=840`, `y ∈ [288, 1248]`, font size `≥ 28px` after any `scale`), use bundled fonts only (`Inter`, `Outfit`, `JetBrains Mono` + generic `sans-serif` — never name `"PingFang SC"` in CSS), deterministic GSAP `fromTo` (`immediateRender: false` on repeated targets), and `data-hold` on closing holds > 3s.
+   - Compose scenes with `window.HFKit` modules: `editorialClipReveal` (warm paper editorial open), `comboBarTrendChart` / SVG dual-curve math charts, `branchingTreeReveal` (dotted whiteboard tree), `cursorCorrectionBeat` (red squiggle → live retype → green `✓`), `spatialReflowStage` (hero compresses upward while 3 action cards stamp in), and `seamBlurExit` (320ms blur-out seam).
+   - Wire all scenes + `compositions/g-captions.html` + `assets/voice/voice.wav` + subtle SFX in `grace_<lang>/index.html`.
+4. **7-Gate Check, Visual QA, and Render.**
+   - Run `.venv/bin/python -m grace.bridge check <folder> --lang zh` and fix all errors/warnings until `ok: True` (`0 errors, 0 warnings` across `lint`, `runtime`, `layout`, `motion`, `contrast`, `craft`, `audio`).
+   - Run `.venv/bin/python -m grace.bridge snapshot <folder> --lang zh --at <key_seconds>` and inspect the captured PNGs visually before rendering.
+   - Optional browser preview: `.venv/bin/python -m grace.bridge preview <folder> --lang zh` (stop afterward with `--stop`).
+   - Render final MP4: `.venv/bin/python -m grace.bridge render <folder> --lang zh` → writes `<folder>/grace_portrait.mp4` (and `grace_en_portrait.mp4` for English).
+   - Write `publish_notes.md` and run `clean_output.py <folder> --go` (which preserves `grace*_portrait.mp4`, even alongside `robot2*_portrait.mp4` for A/B comparisons).
 
 ## 2S. Story style (legacy: 线条人 / 一笔, only when explicitly asked)
 
