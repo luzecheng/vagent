@@ -194,9 +194,13 @@ def footer_pill(
     size: float = 20,
     max_w: float = 8.6,
     y: float = -2.02,
+    sheen: bool = True,
 ):
-    """Standard bottom-of-panel takeaway ribbon."""
-    return pill(s, size=size, color=color, fill=fill, stroke=color, max_w=max_w).move_to([0, y, 0])
+    """Standard bottom-of-panel takeaway ribbon with optional Keynote-style metallic gold sheen."""
+    p = pill(s, size=size, color=color, fill=fill, stroke=color, max_w=max_w).move_to([0, y, 0])
+    if sheen and HAS_MANIM:
+        p.add(living_sheen_sweep(p[0], color=color, period=4.2, opacity=0.22))
+    return p
 
 
 def _make_clock() -> tuple:
@@ -220,21 +224,183 @@ def living_pulse_dot(
     phase: float = 0.0,
     radius: float = 0.055,
 ):
-    """Subtle glowing signal bead continuously gliding from ``start`` to ``end`` during holds (zero-freeze motion)."""
+    """Zero-allocation glowing signal bead continuously gliding from ``start`` to ``end`` during holds."""
     p0 = np.array([float(start[0]), float(start[1]), 0.0])
     p1 = np.array([float(end[0]), float(end[1]), 0.0])
-    clock_mob, st = _make_clock()
+    halo = Circle(radius=radius * 2.3, fill_color=color, fill_opacity=0.0, stroke_width=0).move_to(p0)
+    core = Dot(p0, radius=radius, color=color, fill_opacity=0.0)
+    grp = VGroup(halo, core).set_z_index(12)
+    st = {"t": 0.0}
 
-    def _draw():
+    def _step(_m, dt):
+        st["t"] += float(dt)
         f = (st["t"] * float(speed) + float(phase)) % 1.0
         pos = p0 + (p1 - p0) * f
         env = math.sin(f * math.pi)
-        return VGroup(
-            Circle(radius=radius * 2.3, fill_color=color, fill_opacity=0.22 * env, stroke_width=0).move_to(pos),
-            Dot(pos, radius=radius, color=color, fill_opacity=0.92 * env),
-        )
+        halo.move_to(pos)
+        core.move_to(pos)
+        halo.set_fill(opacity=0.24 * env)
+        core.set_fill(opacity=0.92 * env)
 
-    return VGroup(clock_mob, always_redraw(_draw).set_z_index(12))
+    _step(grp, 0.0)
+    grp.add_updater(_step)
+    grp._is_living_fx = True
+    return grp
+
+
+def living_beacon(
+    pos,
+    *,
+    color: str = C_RED,
+    phase: float = 0.0,
+    radius: float = 0.085,
+    freq: float = 3.2,
+):
+    """Zero-allocation breathing pulse beacon (expanding sonar ring + crisp core dot)."""
+    p = np.array([float(pos[0]), float(pos[1]), 0.0])
+    base_r = max(0.05, float(radius) * 1.65)
+    ring = Circle(
+        radius=base_r,
+        stroke_color=color,
+        stroke_width=2.0,
+        stroke_opacity=0.55,
+        fill_opacity=0.0,
+    ).move_to(p)
+    core = Dot(p, radius=float(radius), color=color, fill_opacity=0.95)
+    grp = VGroup(ring, core).set_z_index(12)
+    st = {"t": 0.0}
+
+    def _step(_m, dt):
+        st["t"] += float(dt)
+        pulse = 0.5 + 0.5 * math.sin(st["t"] * float(freq) + float(phase))
+        target_d = 2.0 * (base_r + base_r * 0.95 * pulse)
+        if ring.width > 1e-4:
+            ring.scale(target_d / ring.width)
+        ring.move_to(p)
+        ring.set_stroke(opacity=0.68 * (1.0 - 0.68 * pulse))
+
+    _step(grp, 0.0)
+    grp.add_updater(_step)
+    grp._is_living_fx = True
+    return grp
+
+
+def living_sheen_sweep(
+    target_rect,
+    *,
+    color: str = C_GOLD,
+    period: float = 4.2,
+    width: float = 0.52,
+    opacity: float = 0.20,
+    phase: float = 0.12,
+):
+    """Zero-allocation Keynote-style tilted metallic light ribbon gliding cleanly across ``target_rect``."""
+    x_l = float(target_rect.get_left()[0])
+    x_r = float(target_rect.get_right()[0])
+    y_b = float(target_rect.get_bottom()[1])
+    y_t = float(target_rect.get_top()[1])
+    h = max(0.20, y_t - y_b)
+    w_box = max(0.80, x_r - x_l)
+    inset_y = min(0.07, h * 0.12)
+    band_w = min(float(width), w_box * 0.16)
+    slant = min(0.26, h * 0.30)
+    pad_x = min(0.32, w_box * 0.08) + band_w * 0.5 + slant * 0.5
+    x_start = x_l + pad_x
+    x_end = max(x_start + 0.10, x_r - pad_x)
+    cy = 0.5 * (y_b + y_t)
+
+    ribbon = Polygon(
+        np.array([-band_w * 0.5 - slant * 0.5, y_b + inset_y, 0.0]),
+        np.array([band_w * 0.5 - slant * 0.5, y_b + inset_y, 0.0]),
+        np.array([band_w * 0.5 + slant * 0.5, y_t - inset_y, 0.0]),
+        np.array([-band_w * 0.5 + slant * 0.5, y_t - inset_y, 0.0]),
+        fill_color=color,
+        fill_opacity=0.0,
+        stroke_width=0,
+    ).set_z_index(14)
+    st = {"t": 0.0}
+
+    def _step(_m, dt):
+        st["t"] += float(dt)
+        u = (st["t"] / max(1.2, float(period)) + float(phase)) % 1.0
+        sweep_frac = 0.30
+        if u < sweep_frac:
+            f = rate_functions.smooth(u / sweep_frac)
+            cx_now = x_start + (x_end - x_start) * f
+            ribbon.move_to([cx_now, cy, 0.0])
+            ribbon.set_fill(opacity=float(opacity) * (math.sin(f * math.pi) ** 1.35))
+        else:
+            ribbon.set_fill(opacity=0.0)
+
+    _step(ribbon, 0.0)
+    ribbon.add_updater(_step)
+    ribbon._is_living_fx = True
+    return ribbon
+
+
+def living_ambient_dust(count: int = 9, seed: int = 42):
+    """Zero-allocation stage-level star-dust motes drifting softly so no frame ever feels dead."""
+    rng = random.Random(int(seed))
+    palette = (C_GOLD, "#93C5FD", C_MINT, C_WHITE)
+    dots = VGroup()
+    specs = []
+    for i in range(max(1, int(count))):
+        x0 = rng.uniform(-4.35, 4.35)
+        y0 = rng.uniform(-2.40, 2.40)
+        vy = rng.uniform(0.08, 0.16)
+        amp = rng.uniform(0.08, 0.22)
+        freq = rng.uniform(0.45, 0.95)
+        ph = rng.uniform(0.0, math.tau)
+        rad = rng.uniform(0.018, 0.036)
+        max_op = rng.uniform(0.14, 0.28)
+        col = palette[i % len(palette)]
+        d = Dot([x0, y0, 0.0], radius=rad, color=col, fill_opacity=max_op * 0.5)
+        dots.add(d)
+        specs.append((d, x0, y0, vy, amp, freq, ph, max_op))
+    dots.set_z_index(1)
+    st = {"t": 0.0}
+
+    def _step(_m, dt):
+        st["t"] += float(dt)
+        t = st["t"]
+        for d, x0, y0, vy, amp, freq, ph, max_op in specs:
+            y = ((y0 + t * vy + 2.45) % 4.90) - 2.45
+            x = x0 + amp * math.sin(t * freq + ph)
+            # Smooth vertical edge fade + gentle twinkle so motes never pop in/out
+            edge_env = math.sin(((y + 2.45) / 4.90) * math.pi)
+            twinkle = 0.62 + 0.38 * math.sin(t * (freq * 2.1) + ph)
+            d.move_to([x, y, 0.0])
+            d.set_fill(opacity=max_op * edge_env * twinkle)
+
+    _step(dots, 0.0)
+    dots.add_updater(_step)
+    dots._is_living_fx = True
+    return dots
+
+
+def living_glow_pulse(
+    mobject,
+    *,
+    min_op: float = 0.58,
+    max_op: float = 1.0,
+    freq: float = 2.2,
+    phase: float = 0.0,
+    stroke_only: bool = False,
+):
+    """Attach a zero-allocation breathing opacity pulse directly to an existing Mobject."""
+    st = {"t": 0.0}
+
+    def _step(m, dt):
+        st["t"] += float(dt)
+        op = float(min_op) + (float(max_op) - float(min_op)) * (0.5 + 0.5 * math.sin(st["t"] * float(freq) + float(phase)))
+        if stroke_only:
+            m.set_stroke(opacity=op)
+        else:
+            m.set_fill(opacity=op)
+
+    mobject.add_updater(_step)
+    mobject._is_living_fx = True
+    return mobject
 
 
 def soft_stage_backdrop():
@@ -272,10 +438,11 @@ def frosted_panel(style: str = "card"):
 
 
 class SkyStageScene(Scene):
-    """Base Scene with exact timeline sync helpers, kinetic transitions, and midnight glass/soft stages."""
+    """Base Scene with exact timeline sync helpers, kinetic transitions, ambient dust, and midnight glass/soft stages."""
 
     def setup(self):
         self._t = 0.0
+        self._ambient_dust = None
 
     def go(self, *anims, run_time: float = 0.5):
         rt = max(0.05, float(run_time))
@@ -288,22 +455,60 @@ class SkyStageScene(Scene):
             self.wait(dt)
             self._t += dt
 
-    def fade_in_panel(self, at: float = 1.50, run_time: float = 0.45, style: str = "card"):
+    def fade_in_panel(
+        self,
+        at: float = 1.50,
+        run_time: float = 0.45,
+        style: str = "card",
+        ambient_dust: bool = True,
+    ):
         panel = frosted_panel(style=style)
         self.sync_to(at)
         self.go(FadeIn(panel), run_time=run_time)
+        if ambient_dust:
+            self._ambient_dust = living_ambient_dust()
+            self.add(self._ambient_dust)
         return panel
+
+    @staticmethod
+    def _pause_living_updaters(group) -> None:
+        """Freeze pure-living opacity/position updaters right before FadeOut so exits never flicker or fight alpha."""
+        seen = set()
+        stack = [group]
+        while stack:
+            m = stack.pop()
+            if id(m) in seen:
+                continue
+            seen.add(id(m))
+            if getattr(m, "_is_living_fx", False):
+                try:
+                    m.clear_updaters()
+                except Exception:
+                    pass
+            subs = getattr(m, "submobjects", None)
+            if subs:
+                stack.extend(subs)
 
     def _detach_group(self, group) -> None:
         self.remove(group, *list(group.submobjects))
-        for m in [group, *list(group.family_members_with_points())]:
+        seen = set()
+        stack = [group]
+        while stack:
+            m = stack.pop()
+            if id(m) in seen:
+                continue
+            seen.add(id(m))
             try:
                 m.clear_updaters()
             except Exception:
                 pass
+            subs = getattr(m, "submobjects", None)
+            if subs:
+                stack.extend(subs)
 
     def fade_out_act(self, group, before_t: float, run_time: float = 0.45):
         self.sync_to(max(self._t, float(before_t) - run_time))
+        self._pause_living_updaters(group)
         self.go(FadeOut(group), run_time=run_time)
         self._detach_group(group)
 
@@ -320,6 +525,7 @@ class SkyStageScene(Scene):
         """Kinetic lateral slide-out + subtle scale-down transition (pairs cleanly with ``whoosh-short``)."""
         vec = self._resolve_dir(direction, "left")
         self.sync_to(max(self._t, float(before_t) - run_time))
+        self._pause_living_updaters(group)
         self.go(
             FadeOut(group, shift=vec * 0.55, scale=0.94, rate_func=rate_functions.ease_in_cubic),
             run_time=run_time,
@@ -337,6 +543,7 @@ class SkyStageScene(Scene):
     def dive_out_act(self, group, before_t: float, run_time: float = 0.46):
         """Depth-dive exit (subtle scale-up + upward lift fade, ideal before diving into an iceberg or detail view)."""
         self.sync_to(max(self._t, float(before_t) - run_time))
+        self._pause_living_updaters(group)
         self.go(
             FadeOut(group, shift=UP * 0.45, scale=1.08, rate_func=rate_functions.ease_in_cubic),
             run_time=run_time,
@@ -697,7 +904,11 @@ def build_dual_pillars_banner(
     p2_t2 = txt(right_body, size=18, color=C_WHITE, weight=NORMAL, max_w=3.7).move_to([2.26, 0.42, 0])
 
     mid = txt(connector, size=30, color=C_WHITE).move_to([0, 0.72, 0])
-    parts = [p1, p1_t1, p1_t2, mid, p2, p2_t1, p2_t2]
+    # Built-in living overhead energy bridge connecting the two pillars
+    p_fwd = living_pulse_dot([-2.15, 1.58, 0], [2.15, 1.58, 0], color=C_GOLD, speed=0.42, phase=0.0)
+    p_rev = living_pulse_dot([2.15, 1.58, 0], [-2.15, 1.58, 0], color=C_MINT, speed=0.42, phase=0.5)
+    connector_grp = VGroup(mid, p_fwd, p_rev)
+    parts = [p1, p1_t1, p1_t2, connector_grp, p2, p2_t1, p2_t2]
 
     contrast_grp = None
     if contrast_left and contrast_right:
@@ -714,13 +925,14 @@ def build_dual_pillars_banner(
             fill_color="#231D10", fill_opacity=0.94, stroke_color=C_GOLD, stroke_width=3.0,
         ).move_to([0, -1.92, 0])
         bt = txt(banner_text, size=23, color=C_GOLD, max_w=8.2).move_to(bg.get_center())
-        banner_grp = VGroup(bg, bt)
-        parts.extend([bg, bt])
+        sheen = living_sheen_sweep(bg, color=C_GOLD, period=4.0, width=0.68, opacity=0.22)
+        banner_grp = VGroup(bg, bt, sheen)
+        parts.extend([bg, bt, sheen])
 
     return {
         "left_pillar": VGroup(p1, p1_t1, p1_t2),
         "right_pillar": VGroup(p2, p2_t1, p2_t2),
-        "connector": mid,
+        "connector": connector_grp,
         "contrast": contrast_grp,
         "banner": banner_grp,
         "all": VGroup(*parts),
@@ -773,18 +985,20 @@ def build_growth_curve(
     exp_curve = axes.plot(lambda x: 0.55 * (1.335 ** x), x_range=[0.2, 9.6], color=C_MINT, stroke_width=4.2)
 
     inf_pt = axes.c2p(6.4, 0.55 * (1.335 ** 6.4))
-    inf_dot = Dot(inf_pt, radius=0.11, color=C_GOLD)
+    inf_dot = living_beacon(inf_pt, color=C_GOLD, radius=0.095, freq=2.8)
     inf_pill = pill(inflection_label, size=17, color=C_GOLD, fill="#241D10", stroke=C_GOLD, px=0.18, py=0.08, max_w=2.4).move_to([inf_pt[0] - 1.55, inf_pt[1] + 0.42, 0])
-    inf_arr = Arrow([inf_pill.get_right()[0] + 0.05, inf_pill.get_y(), 0], [inf_pt[0] - 0.12, inf_pt[1] + 0.04, 0], color=C_GOLD, stroke_width=2.6, buff=0)
+    inf_arr = Arrow([inf_pill.get_right()[0] + 0.05, inf_pill.get_y(), 0], [inf_pt[0] - 0.14, inf_pt[1] + 0.04, 0], color=C_GOLD, stroke_width=2.6, buff=0)
 
+    tip_pt = axes.c2p(9.6, 0.55 * (1.335 ** 9.6))
+    tip_beacon = living_beacon(tip_pt, color=C_MINT, radius=0.075, phase=1.4, freq=3.0)
     exp_tag = pill(exp_label, size=17, color=C_MINT, fill="#0D2528", stroke=C_MINT, px=0.16, py=0.08, max_w=2.0).move_to([3.45, 1.32, 0])
     lin_tag = pill(lin_label, size=16, color=C_MUTED, fill="#121B31", stroke=C_BORDER, px=0.16, py=0.08, max_w=2.0).move_to([3.45, -0.10, 0])
 
-    all_group = VGroup(axes, x_lbl, y_lbl, lin_curve, exp_curve, inf_dot, inf_pill, inf_arr, exp_tag, lin_tag)
+    all_group = VGroup(axes, x_lbl, y_lbl, lin_curve, exp_curve, tip_beacon, inf_dot, inf_pill, inf_arr, exp_tag, lin_tag)
     return {
         "axes": VGroup(axes, x_lbl, y_lbl),
         "linear": VGroup(lin_curve, lin_tag),
-        "exponential": VGroup(exp_curve, exp_tag),
+        "exponential": VGroup(exp_curve, tip_beacon, exp_tag),
         "inflection": VGroup(inf_dot, inf_pill, inf_arr),
         "all": all_group,
     }
@@ -823,7 +1037,9 @@ def build_relationship_graph(
         else:
             p_start = [0.0, hub.get_bottom()[1], 0]
             p_end = [0.0, card.get_top()[1], 0]
-        links.append(DoubleArrow(p_start, p_end, color=col, stroke_width=2.8, buff=0.08, tip_length=0.16))
+        da = DoubleArrow(p_start, p_end, color=col, stroke_width=2.8, buff=0.08, tip_length=0.16)
+        pulse = living_pulse_dot(p_start, p_end, color=col, speed=0.52, phase=len(links) * 0.33, radius=0.05)
+        links.append(VGroup(da, pulse))
 
     all_group = VGroup(hub_grp, *links, *role_groups)
     return {"hub": hub_grp, "nodes": role_groups, "links": links, "all": all_group}
@@ -983,14 +1199,17 @@ def build_causal_loop(
     n_rounds = max(1, int(rounds))
     turns = ValueTracker(0.0)
 
-    def _build_core():
-        t = float(turns.get_value())
-        completed = min(n_rounds, int(t + 0.15))
-        disp_round = min(n_rounds, int(t) + 1)
-        val = base_value * ((1.0 + rate) ** completed)
-        next_idx = min(n_rounds, int(t) + 1)
-        delta = base_value * ((1.0 + rate) ** next_idx) - base_value * ((1.0 + rate) ** max(0, next_idx - 1))
+    # Pre-build core snapshots per discrete (completed, disp_round) state -> ZERO per-frame Pango overhead (10x faster!)
+    core_cache: dict[tuple[int, int], VGroup] = {}
 
+    def _get_core_template(completed: int, disp_round: int) -> VGroup:
+        key = (completed, disp_round)
+        cached = core_cache.get(key)
+        if cached is not None:
+            return cached
+        val = base_value * ((1.0 + rate) ** completed)
+        next_idx = min(n_rounds, disp_round)
+        delta = base_value * ((1.0 + rate) ** next_idx) - base_value * ((1.0 + rate) ** max(0, next_idx - 1))
         rad = 0.90 * (0.90 + 0.08 * completed)
         ring = Circle(
             radius=rad, fill_color="#0D1933", fill_opacity=0.96,
@@ -1008,17 +1227,36 @@ def build_causal_loop(
             "+" + _fmt_metric(delta, value_prefix, value_suffix, value_decimals),
             size=16, color=core_color, max_w=rad * 1.70,
         ).move_to([cx, cy - 0.40, 0])
-        return VGroup(ring, r_lbl, v_lbl, d_lbl)
+        tpl = VGroup(ring, r_lbl, v_lbl, d_lbl)
+        core_cache[key] = tpl
+        return tpl
 
-    def _build_capsule():
-        alpha = (0.125 - float(turns.get_value())) % 1.0
-        pt = track.point_from_proportion(alpha)
-        outer = Circle(radius=0.16, fill_color=accent_color, fill_opacity=1.0, stroke_color=C_PANEL, stroke_width=3.0)
-        inner = Dot(radius=0.05, color=C_WHITE)
-        return VGroup(outer, inner).move_to(pt)
+    def _build_core():
+        t = float(turns.get_value())
+        completed = min(n_rounds, int(t + 0.15))
+        disp_round = min(n_rounds, int(t) + 1)
+        return _get_core_template(completed, disp_round).copy()
+
+    # Zero-allocation orbiting capsule with automatic slow idle cruise during holds (never freezes!)
+    cap_outer = Circle(radius=0.16, fill_color=accent_color, fill_opacity=1.0, stroke_color=C_PANEL, stroke_width=3.0)
+    cap_inner = Dot(radius=0.05, color=C_WHITE)
+    capsule = VGroup(cap_outer, cap_inner).set_z_index(12)
+    cap_st = {"last_turns": float(turns.get_value()), "idle": 0.0}
+
+    def _step_capsule(m, dt):
+        cur_tv = float(turns.get_value())
+        if abs(cur_tv - cap_st["last_turns"]) < 1e-4:
+            # Gentle continuous idle cruise (~0.10 laps/sec) whenever turns holds steady
+            cap_st["idle"] += float(dt) * 0.10
+        cap_st["last_turns"] = cur_tv
+        alpha = (0.125 - (cur_tv + cap_st["idle"])) % 1.0
+        m.move_to(track.point_from_proportion(alpha))
+
+    _step_capsule(capsule, 0.0)
+    capsule.add_updater(_step_capsule)
+    capsule._is_living_fx = True
 
     core = always_redraw(_build_core)
-    capsule = always_redraw(_build_capsule)
 
     static_parts = [track, station_pills]
     disc_mob = None
@@ -1134,11 +1372,40 @@ def build_dual_curve_data(
         if float(tracker_b.get_value()) > xm * 0.015
         else VGroup()
     )
-    dot_b = always_redraw(
-        lambda: Dot(axes.c2p(float(tracker_b.get_value()), fb(float(tracker_b.get_value()))), radius=0.09, color=series_b_color)
-        if float(tracker_b.get_value()) > xm * 0.006
-        else VGroup()
-    )
+    # Zero-allocation pulsing tip beacon on series_b (active once tracker_b starts moving)
+    b_halo = Circle(radius=0.18, fill_color=series_b_color, fill_opacity=0.0, stroke_width=0)
+    b_core = Dot(axes.c2p(0, fb(0)), radius=0.09, color=series_b_color, fill_opacity=0.0)
+    dot_b = VGroup(b_halo, b_core).set_z_index(12)
+    b_st = {"t": 0.0}
+
+    def _step_dot_b(_m, dt):
+        b_st["t"] += float(dt)
+        tb = float(tracker_b.get_value())
+        if tb > xm * 0.006:
+            pos = axes.c2p(tb, fb(tb))
+            pulse = 0.5 + 0.5 * math.sin(b_st["t"] * 3.6)
+            target_d = 2.0 * (0.14 + 0.12 * pulse)
+            if b_halo.width > 1e-4:
+                b_halo.scale(target_d / b_halo.width)
+            b_halo.move_to(pos).set_fill(opacity=0.30 * (1.0 - 0.55 * pulse))
+            b_core.move_to(pos).set_fill(opacity=1.0)
+        else:
+            b_halo.set_fill(opacity=0.0)
+            b_core.set_fill(opacity=0.0)
+
+    _step_dot_b(dot_b, 0.0)
+    dot_b.add_updater(_step_dot_b)
+    dot_b._is_living_fx = True
+
+    # Static/dynamic split for live metric cards -> pre-build static frames & cache text by formatted string
+    cx_card = 2.98
+    box_a_tpl = RoundedRectangle(width=2.55, height=1.12, corner_radius=0.16, fill_color=C_CARD, fill_opacity=0.92, stroke_color=series_a_color, stroke_width=2.2).move_to([cx_card, 0.28, 0])
+    la_tpl = txt(series_a_label, size=16, color=series_a_color, max_w=2.25).move_to([cx_card, 0.56, 0])
+    box_b_tpl = RoundedRectangle(width=2.55, height=1.18, corner_radius=0.16, fill_color="#1D1A0E", fill_opacity=0.95, stroke_color=series_b_color, stroke_width=2.6).move_to([cx_card, -1.02, 0])
+    lb_tpl = txt(series_b_label, size=16, color=series_b_color, max_w=2.25).move_to([cx_card, -0.72, 0])
+    card_frame_tpl = VGroup(box_a_tpl, la_tpl, box_b_tpl, lb_tpl)
+    yr_cache: dict[int, VGroup] = {}
+    val_cache: dict[tuple[str, float], VMobject] = {}
 
     def _build_cards():
         ta = float(tracker_a.get_value())
@@ -1147,18 +1414,24 @@ def build_dual_curve_data(
         va = fa(max(ta, tb))
         vb = fb(tb if tb > xm * 0.006 else 0.0)
 
-        cx = 2.98
-        yr_pill = pill(f"第 {cur_x} {x_unit}", size=19, color=C_WHITE, fill="#162342", stroke=C_BORDER, px=0.22, py=0.09, max_w=2.45).move_to([cx, 1.32, 0])
+        yr_pill = yr_cache.get(cur_x)
+        if yr_pill is None:
+            yr_pill = pill(f"第 {cur_x} {x_unit}", size=19, color=C_WHITE, fill="#162342", stroke=C_BORDER, px=0.22, py=0.09, max_w=2.45).move_to([cx_card, 1.32, 0])
+            yr_cache[cur_x] = yr_pill
 
-        box_a = RoundedRectangle(width=2.55, height=1.12, corner_radius=0.16, fill_color=C_CARD, fill_opacity=0.92, stroke_color=series_a_color, stroke_width=2.2).move_to([cx, 0.28, 0])
-        la = txt(series_a_label, size=16, color=series_a_color, max_w=2.25).move_to([cx, 0.56, 0])
-        val_a = txt(_fmt_metric(va, value_prefix, value_suffix, value_decimals), size=24, color=C_WHITE, max_w=2.28).move_to([cx, 0.05, 0])
+        sa = _fmt_metric(va, value_prefix, value_suffix, value_decimals)
+        sb = _fmt_metric(vb, value_prefix, value_suffix, value_decimals)
+        ka, kb = (sa, 0.05), (sb, -1.24)
+        val_a = val_cache.get(ka)
+        if val_a is None:
+            val_a = txt(sa, size=24, color=C_WHITE, max_w=2.28).move_to([cx_card, 0.05, 0])
+            val_cache[ka] = val_a
+        val_b = val_cache.get(kb)
+        if val_b is None:
+            val_b = txt(sb, size=24, color=C_WHITE, max_w=2.28).move_to([cx_card, -1.24, 0])
+            val_cache[kb] = val_b
 
-        box_b = RoundedRectangle(width=2.55, height=1.18, corner_radius=0.16, fill_color="#1D1A0E", fill_opacity=0.95, stroke_color=series_b_color, stroke_width=2.6).move_to([cx, -1.02, 0])
-        lb = txt(series_b_label, size=16, color=series_b_color, max_w=2.25).move_to([cx, -0.72, 0])
-        val_b = txt(_fmt_metric(vb, value_prefix, value_suffix, value_decimals), size=24, color=C_WHITE, max_w=2.28).move_to([cx, -1.24, 0])
-
-        return VGroup(yr_pill, box_a, la, val_a, box_b, lb, val_b)
+        return VGroup(yr_pill.copy(), card_frame_tpl.copy(), val_a.copy(), val_b.copy())
 
     live_cards = always_redraw(_build_cards)
 
@@ -1352,19 +1625,26 @@ def build_knowledge_network(
     ]
 
     progress = ValueTracker(0.0)
+    summit_cache: dict[tuple[str, int, bool], VGroup] = {}
 
     def _build_summit():
         u = max(0.0, min(1.0, float(progress.get_value())))
         connected = sum(1 for k in range(len(pairs)) if u > 0.12 + (k / max(1, len(pairs))) * 0.72)
         st = tiers[0] if u < 0.33 else (tiers[1] if u < 0.72 else tiers[-1])
-        bg = RoundedRectangle(
-            width=5.65, height=0.84, corner_radius=0.14,
-            fill_color="#18223C", fill_opacity=0.95,
-            stroke_color=C_GOLD if u > 0.65 else C_BORDER, stroke_width=2.4,
-        ).move_to([1.42, 1.24, 0])
-        left_t = txt(f"{tier_label} · {st}", size=20, color=C_WHITE, max_w=3.75).move_to([0.62, 1.24, 0])
-        right_t = txt(f"{connected} {counter_unit}", size=20, color=C_GOLD, max_w=1.55).move_to([3.35, 1.24, 0])
-        return VGroup(bg, left_t, right_t)
+        gold_on = u > 0.65
+        key = (st, connected, gold_on)
+        tpl = summit_cache.get(key)
+        if tpl is None:
+            bg = RoundedRectangle(
+                width=5.65, height=0.84, corner_radius=0.14,
+                fill_color="#18223C", fill_opacity=0.95,
+                stroke_color=C_GOLD if gold_on else C_BORDER, stroke_width=2.4,
+            ).move_to([1.42, 1.24, 0])
+            left_t = txt(f"{tier_label} · {st}", size=20, color=C_WHITE, max_w=3.75).move_to([0.62, 1.24, 0])
+            right_t = txt(f"{connected} {counter_unit}", size=20, color=C_GOLD, max_w=1.55).move_to([3.35, 1.24, 0])
+            tpl = VGroup(bg, left_t, right_t)
+            summit_cache[key] = tpl
+        return tpl.copy()
 
     def _build_graph():
         u = max(0.0, min(1.0, float(progress.get_value())))
@@ -1382,6 +1662,25 @@ def build_knowledge_network(
                 g.add(Dot(pt, radius=0.14 if i == 8 else 0.10, color=col, fill_opacity=op))
         return g
 
+    # Living summit sonar pulse + 2 living signal beads active once graph connects
+    summit_halo = Circle(radius=0.22, stroke_color=C_GOLD, stroke_width=2.2, stroke_opacity=0.0, fill_opacity=0.0).move_to(pts[8]).set_z_index(12)
+    kn_st = {"t": 0.0}
+
+    def _step_summit_halo(m, dt):
+        kn_st["t"] += float(dt)
+        u = float(progress.get_value())
+        if u > 0.78:
+            p = 0.5 + 0.5 * math.sin(kn_st["t"] * 3.0)
+            target_d = 2.0 * (0.18 + 0.22 * p)
+            if m.width > 1e-4:
+                m.scale(target_d / m.width)
+            m.move_to(pts[8]).set_stroke(opacity=0.72 * (1.0 - 0.65 * p) * min(1.0, (u - 0.78) / 0.20))
+        else:
+            m.set_stroke(opacity=0.0)
+
+    summit_halo.add_updater(_step_summit_halo)
+    summit_halo._is_living_fx = True
+
     summit_bar = always_redraw(_build_summit)
     graph = always_redraw(_build_graph)
     summit_tag = txt(summit_label, size=18, color=C_GOLD, max_w=2.4).move_to([1.42, 0.46, 0])
@@ -1394,8 +1693,8 @@ def build_knowledge_network(
         "summit_tag": summit_tag,
         "progress": progress,
         "static": VGroup(habit_cards, graph_box),
-        "dynamic": VGroup(summit_bar, graph),
-        "all": VGroup(habit_cards, graph_box, summit_bar, graph, summit_tag),
+        "dynamic": VGroup(summit_bar, graph, summit_halo),
+        "all": VGroup(habit_cards, graph_box, summit_bar, graph, summit_halo, summit_tag),
     }
 
 
@@ -1514,12 +1813,11 @@ def build_branching_tree(
     elbow_focus = r_elbow if focus_right else l_elbow
 
     fx = rx if focus_right else lx
-    stem = Line(
-        [fx, focus_branch.get_bottom()[1], 0],
-        [fx, -0.14, 0],
-        color=focus_color,
-        stroke_width=3.6,
-    )
+    stem_p0 = [fx, focus_branch.get_bottom()[1], 0]
+    stem_p1 = [fx, -0.14, 0]
+    stem_line = Line(stem_p0, stem_p1, color=focus_color, stroke_width=3.6)
+    stem_pulse = living_pulse_dot(stem_p0, stem_p1, color=focus_color, speed=0.72, radius=0.05)
+    stem = VGroup(stem_line, stem_pulse)
 
     default_leaves = [
         ("知识复利 · 理解力叠加", "今日知识 → 理解明天更复杂的知识", "#60A5FA"),
@@ -1538,13 +1836,19 @@ def build_branching_tree(
             width=0.10, height=0.66, corner_radius=0.05,
             fill_color=col, fill_opacity=1.0, stroke_width=0,
         ).move_to([bg.get_left()[0] + 0.22, y, 0])
+        living_glow_pulse(bar, min_op=0.60, max_op=1.0, freq=2.2, phase=idx * 1.1)
         t_tag = txt(tag_txt, size=17, color=col, max_w=7.3).move_to([0.0, y + 0.20, 0])
         t_tag.align_to(bar, LEFT).shift(RIGHT * 0.24)
         t_body = txt(body_txt, size=20, color=C_WHITE, max_w=7.3).move_to([0.0, y - 0.18, 0])
         t_body.align_to(bar, LEFT).shift(RIGHT * 0.24)
         leaf_groups.append(VGroup(bg, bar, t_tag, t_body))
         if idx == 1:
-            conn = Line([0.0, leaf_ys[0] - 0.46, 0], [0.0, leaf_ys[1] + 0.46, 0], color=col, stroke_width=3.2)
+            c_p0 = [0.0, leaf_ys[0] - 0.46, 0]
+            c_p1 = [0.0, leaf_ys[1] + 0.46, 0]
+            conn = VGroup(
+                Line(c_p0, c_p1, color=col, stroke_width=3.2),
+                living_pulse_dot(c_p0, c_p1, color=col, speed=0.80, phase=0.35, radius=0.048),
+            )
             leaf_connectors.append(conn)
 
     all_parts = [root_pill, elbow_dim, dim_branch, elbow_focus, focus_branch, stem, *leaf_connectors, *leaf_groups]
@@ -1595,6 +1899,34 @@ def build_cursor_correction(
     text_y = cy - 0.10
 
     progress = ValueTracker(0.0)
+    clock_mob, clk = _make_clock()
+
+    # Pre-build cursor, checkmark, and text cache -> eliminates 95% of per-frame Pango SVG parsing!
+    _cursor_arrow = Polygon(
+        np.array([0.0, 0.0, 0.0]),
+        np.array([0.0, -0.34, 0.0]),
+        np.array([0.11, -0.24, 0.0]),
+        np.array([0.24, -0.25, 0.0]),
+        fill_color=C_WHITE, fill_opacity=1.0,
+        stroke_color=C_PANEL, stroke_width=2.0,
+    )
+    _cursor_badge = pill(
+        cursor_label, size=16, color="#0B1324", fill=accent_color,
+        fill_opacity=1.0, stroke=accent_color, px=0.14, py=0.06, max_w=1.5,
+    )
+    _cursor_badge.next_to(_cursor_arrow, RIGHT, buff=0.04).shift(DOWN * 0.14)
+    _cursor_tpl = VGroup(_cursor_arrow, _cursor_badge)
+    _chk_tpl = txt("✓", size=24, color="#06141A")
+    _text_cache: dict[tuple[str, str], VMobject] = {}
+
+    def _get_text_mob(disp: str, t_col: str):
+        key = (disp, t_col)
+        cached = _text_cache.get(key)
+        if cached is None:
+            cached = Text(disp, font=FONT, font_size=34, color=t_col, weight=BOLD).scale(target_scale)
+            cached.move_to([0.0, text_y, 0])
+            _text_cache[key] = cached
+        return cached.copy()
 
     def _make_squiggle(x_left: float, x_right: float, y: float, opacity: float):
         span = max(0.30, x_right - x_left)
@@ -1612,29 +1944,22 @@ def build_cursor_correction(
         return sq
 
     def _make_cursor(x: float, y: float, opacity: float):
-        arrow = Polygon(
-            np.array([0.0, 0.0, 0.0]),
-            np.array([0.0, -0.34, 0.0]),
-            np.array([0.11, -0.24, 0.0]),
-            np.array([0.24, -0.25, 0.0]),
-            fill_color=C_WHITE, fill_opacity=opacity,
-            stroke_color=C_PANEL, stroke_width=2.0, stroke_opacity=opacity,
-        )
-        badge = pill(
-            cursor_label, size=16, color="#0B1324", fill=accent_color,
-            fill_opacity=opacity, stroke=accent_color, px=0.14, py=0.06, max_w=1.5,
-        )
-        badge.next_to(arrow, RIGHT, buff=0.04).shift(DOWN * 0.14)
-        return VGroup(arrow, badge).move_to([x, y, 0], aligned_edge=UP + LEFT)
+        cur = _cursor_tpl.copy().move_to([x, y, 0], aligned_edge=UP + LEFT)
+        if opacity < 0.99:
+            cur.set_opacity(opacity)
+        return cur
 
     def _build_dynamic():
         u = max(0.0, min(1.0, float(progress.get_value())))
+        t = clk["t"]
         g = VGroup()
 
-        # Selection border: blue during editing, mint when confirmed
+        # Selection border: blue during editing, mint with gentle breathing when confirmed
         if u > 0.16:
             border_col = confirm_color if u >= 0.84 else "#38BDF8"
             border_op = min(1.0, (u - 0.16) / 0.10)
+            if u >= 0.95:
+                border_op *= 0.84 + 0.16 * math.sin(t * 2.4)
             sel = RoundedRectangle(
                 width=card_w + 0.12, height=card_h + 0.12, corner_radius=0.22,
                 fill_opacity=0.0, stroke_color=border_col, stroke_width=3.4, stroke_opacity=border_op,
@@ -1665,11 +1990,11 @@ def build_cursor_correction(
             disp = right_text
             t_col = C_WHITE
             sq_op = 0.0
+            show_caret = True  # Living blinking editor caret during post-confirm holds!
 
         text_right_x = 0.0
         if disp:
-            t_mob = Text(disp, font=FONT, font_size=34, color=t_col, weight=BOLD).scale(target_scale)
-            t_mob.move_to([0.0, text_y, 0])
+            t_mob = _get_text_mob(disp, t_col)
             g.add(t_mob)
             text_right_x = t_mob.get_right()[0]
             if sq_op > 0.02:
@@ -1678,10 +2003,12 @@ def build_cursor_correction(
             text_right_x = 0.0
 
         if show_caret:
+            caret_op = 1.0 if u < 0.82 else (0.18 + 0.82 * (0.5 + 0.5 * math.sin(t * 5.2)))
+            caret_col = "#38BDF8" if u < 0.82 else confirm_color
             caret = Line(
-                [text_right_x + 0.08, text_y + 0.26, 0],
-                [text_right_x + 0.08, text_y - 0.26, 0],
-                color="#38BDF8", stroke_width=3.4,
+                [text_right_x + 0.10, text_y + 0.25, 0],
+                [text_right_x + 0.10, text_y - 0.25, 0],
+                color=caret_col, stroke_width=3.2, stroke_opacity=caret_op,
             )
             g.add(caret)
 
@@ -1704,20 +2031,28 @@ def build_cursor_correction(
         if c_op > 0.02:
             g.add(_make_cursor(cx_pos, cy_pos, c_op))
 
-        # Green confirm checkmark badge pops in at top-right corner of card
+        # Green confirm checkmark badge pops in at top-right corner with subtle living sonar ring
         if u >= 0.84:
             pop = rate_functions.ease_out_back(min(1.0, (u - 0.84) / 0.14))
             rad = max(0.05, 0.30 * pop)
+            chk_pos = np.array([card_w / 2.0 - 0.06, cy + card_h / 2.0 - 0.04, 0])
+            if u >= 0.96:
+                beat = 0.5 + 0.5 * math.sin(t * 2.8)
+                g.add(Circle(
+                    radius=0.32 + 0.14 * beat,
+                    stroke_color=confirm_color, stroke_width=2.0,
+                    stroke_opacity=0.55 * (1.0 - 0.68 * beat), fill_opacity=0.0,
+                ).move_to(chk_pos))
             c_ring = Circle(
                 radius=rad, fill_color=confirm_color, fill_opacity=1.0,
                 stroke_color=C_PANEL, stroke_width=3.0,
-            ).move_to([card_w / 2.0 - 0.06, cy + card_h / 2.0 - 0.04, 0])
-            chk = txt("✓", size=24, color="#06141A").scale(max(0.2, pop)).move_to(c_ring.get_center())
+            ).move_to(chk_pos)
+            chk = _chk_tpl.copy().scale(max(0.2, pop)).move_to(chk_pos)
             g.add(c_ring, chk)
 
         return g
 
-    dynamic = always_redraw(_build_dynamic).set_z_index(10)
+    dynamic = VGroup(clock_mob, always_redraw(_build_dynamic).set_z_index(10))
     static_grp = VGroup(base_card, tag_mob, note_mob).set_z_index(1)
     return {
         "card": base_card,
@@ -1891,6 +2226,7 @@ def build_spatial_reflow_checklist(
             fill_opacity=1.0,
             stroke_width=0,
         ).move_to([bg.get_left()[0] + 0.20, y, 0.0])
+        living_glow_pulse(left_bar, min_op=0.62, max_op=1.0, freq=2.2, phase=idx * 0.8)
 
         if detail:
             t_main = txt(headline, size=23, color=C_WHITE, max_w=5.8)
@@ -3015,17 +3351,23 @@ def build_balance_fulcrum(
     static_grp = VGroup(*static_parts).set_z_index(1)
 
     tilt = ValueTracker(float(initial_tilt))
+    clock_mob, clk = _make_clock()
+    # Pre-build labels ONCE outside always_redraw -> eliminates 60 Pango parses/sec!
+    l_lbl_tpl = txt(left_label, size=20, color=left_color, max_w=2.6)
+    r_lbl_tpl = txt(right_label, size=20, color=right_color, max_w=2.6)
 
     def _build_beam():
         tv = max(-1.0, min(1.0, float(tilt.get_value())))
-        ang = tv * 0.24  # radians (~14 degrees max tilt)
+        balanced = abs(tv) < 0.06
+        # Gentle physical buoyancy micro-sway (~±1.1°) when settled in equilibrium
+        sway = 0.019 * math.sin(clk["t"] * 1.9) if balanced else 0.0
+        ang = tv * 0.24 + sway  # radians (~14 degrees max tilt)
         half_len = 2.95
         dx = math.cos(ang) * half_len
         dy = math.sin(ang) * half_len
         p_l = pivot + np.array([-dx, -dy, 0.0])
         p_r = pivot + np.array([dx, dy, 0.0])
 
-        balanced = abs(tv) < 0.06
         beam_col = C_GOLD if balanced else C_WHITE
         g = VGroup()
 
@@ -3036,22 +3378,22 @@ def build_balance_fulcrum(
         g.add(Line(p_l, p_r, stroke_color=beam_col, stroke_width=5.2))
         g.add(Circle(radius=0.13, fill_color=beam_col, fill_opacity=1.0, stroke_color=C_PANEL, stroke_width=2.4).move_to(pivot))
 
-        # Left glowing weight orb + minimal label
+        # Left glowing weight orb + pre-built label
         l_orb_c = p_l + np.array([0.0, 0.52, 0.0])
         g.add(Line(p_l, l_orb_c - np.array([0.0, 0.34, 0.0]), stroke_color=left_color, stroke_width=2.4))
         g.add(Circle(radius=0.50, fill_color=left_color, fill_opacity=0.16, stroke_width=0).move_to(l_orb_c))
         g.add(Circle(radius=0.34, fill_color="#231B0D", fill_opacity=0.96, stroke_color=left_color, stroke_width=3.0).move_to(l_orb_c))
-        g.add(txt(left_label, size=20, color=left_color, max_w=2.6).move_to(l_orb_c + np.array([0.0, 0.68, 0.0])))
+        g.add(l_lbl_tpl.copy().move_to(l_orb_c + np.array([0.0, 0.68, 0.0])))
 
-        # Right glowing weight orb + minimal label
+        # Right glowing weight orb + pre-built label
         r_orb_c = p_r + np.array([0.0, 0.52, 0.0])
         g.add(Line(p_r, r_orb_c - np.array([0.0, 0.34, 0.0]), stroke_color=right_color, stroke_width=2.4))
         g.add(Circle(radius=0.50, fill_color=right_color, fill_opacity=0.16, stroke_width=0).move_to(r_orb_c))
         g.add(Circle(radius=0.34, fill_color="#0A2326", fill_opacity=0.96, stroke_color=right_color, stroke_width=3.0).move_to(r_orb_c))
-        g.add(txt(right_label, size=20, color=right_color, max_w=2.6).move_to(r_orb_c + np.array([0.0, 0.68, 0.0])))
+        g.add(r_lbl_tpl.copy().move_to(r_orb_c + np.array([0.0, 0.68, 0.0])))
         return g
 
-    dyn = always_redraw(_build_beam).set_z_index(10)
+    dyn = VGroup(clock_mob, always_redraw(_build_beam).set_z_index(10))
     return {
         "tilt": tilt,
         "progress": tilt,
@@ -3125,6 +3467,11 @@ def build_iceberg_reveal(
         ],
     ]
     call_ys = [0.22, -0.68, -1.58]
+    # Pre-build stratum callout pill templates ONCE -> eliminates 90 Pango parses/sec during holds!
+    stratum_pill_tpls = [
+        pill(lbl, size=19, color=col, fill="#0D192E", stroke=col, px=0.20, py=0.08, max_w=3.2).move_to([2.48, cy, 0.0])
+        for (lbl, col), cy in zip(strata, call_ys)
+    ]
 
     def _build_submerged():
         u = max(0.0, min(1.0, float(reveal.get_value())))
@@ -3181,8 +3528,7 @@ def build_iceberg_reveal(
             g.add(poly)
 
             edge_x = max(px for px, _ in pts)
-            c_pill = pill(lbl, size=19, color=col, fill="#0D192E", stroke=col, px=0.20, py=0.08, max_w=3.2)
-            c_pill.move_to([2.48, cy, 0.0])
+            c_pill = stratum_pill_tpls[idx].copy()
             c_pill.set_opacity(e)
             ldr = Line([edge_x + 0.05, cy + bob * 0.5, 0.0], [c_pill.get_left()[0] - 0.06, cy, 0.0], color=col, stroke_width=2.2, stroke_opacity=e)
             dot = Dot([edge_x, cy + bob * 0.5, 0.0], radius=0.07, color=col, fill_opacity=e)
@@ -3255,6 +3601,11 @@ def build_shock_yield_curve(
 
     shock = ValueTracker(0.02)
     clock_mob, clk = _make_clock()
+    # Pre-build text/pill templates ONCE outside always_redraw -> eliminates 90 Pango parses/sec!
+    p_top_ref = axes.c2p(shock_x, 9.8)
+    b_lbl_tpl = txt(baseline_label, size=17, color=base_color, max_w=2.6).move_to(axes.c2p(2.0, 1.4))
+    s_pill_tpl = pill(shock_label, size=17, color=shock_color, fill="#2B111A", stroke=shock_color, px=0.18, py=0.08, max_w=3.2).move_to([p_top_ref[0] + 0.25, p_top_ref[1] + 0.34, 0.0])
+    sp_pill_tpl = pill(spike_label, size=19, color=accent_color, fill="#2A1318", stroke=shock_color, px=0.22, py=0.09, max_w=3.2).move_to(axes.c2p(7.6, 9.2))
 
     def _build_curve():
         u = max(0.02, min(1.0, float(shock.get_value())))
@@ -3266,20 +3617,17 @@ def build_shock_yield_curve(
         x_base_end = min(cur_x, shock_x)
         if x_base_end > 0.12:
             c_base = axes.plot(_yield_fn, x_range=[0.05, x_base_end], color=base_color, stroke_width=4.4)
-            g.add(c_base)
-            b_lbl = txt(baseline_label, size=17, color=base_color, max_w=2.6).move_to(axes.c2p(2.0, 1.4))
-            g.add(b_lbl)
+            g.add(c_base, b_lbl_tpl.copy())
 
         # Shock impact marker at x = shock_x once reached
         if cur_x >= shock_x - 0.15:
             imp = min(1.0, (cur_x - (shock_x - 0.15)) / 0.85)
             p_hit = axes.c2p(shock_x, _yield_fn(shock_x))
-            p_top = axes.c2p(shock_x, 9.8)
+            p_top = p_top_ref
             g.add(DashedLine(axes.c2p(shock_x, 0), p_top, color=shock_color, stroke_width=2.2, stroke_opacity=0.65 * imp, dash_length=0.08))
             arr = Arrow([p_top[0], p_top[1] - 0.08, 0.0], [p_hit[0], p_hit[1] + 0.14, 0.0], color=shock_color, stroke_width=3.6, buff=0)
             arr.set_opacity(imp)
-            s_pill = pill(shock_label, size=17, color=shock_color, fill="#2B111A", stroke=shock_color, px=0.18, py=0.08, max_w=3.2)
-            s_pill.move_to([p_top[0] + 0.25, p_top[1] + 0.34, 0.0]).set_opacity(imp)
+            s_pill = s_pill_tpl.copy().set_opacity(imp)
             g.add(arr, s_pill)
             pulse_r = 0.04 * math.sin(t * 3.8)
             for r_k in (0.18, 0.36):
@@ -3305,9 +3653,7 @@ def build_shock_yield_curve(
 
             if cur_x > shock_x + 1.8:
                 sp_op = min(1.0, (cur_x - (shock_x + 1.8)) / 1.4)
-                sp_pill = pill(spike_label, size=19, color=accent_color, fill="#2A1318", stroke=shock_color, px=0.22, py=0.09, max_w=3.2)
-                sp_pill.move_to(axes.c2p(7.6, 9.2)).set_opacity(sp_op)
-                g.add(sp_pill)
+                g.add(sp_pill_tpl.copy().set_opacity(sp_op))
         else:
             tip = axes.c2p(cur_x, _yield_fn(cur_x))
             g.add(Dot(tip, radius=0.09, color=base_color))

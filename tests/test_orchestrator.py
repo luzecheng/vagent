@@ -524,9 +524,14 @@ def test_cinema_95_living_helpers_kinetic_transitions_and_sfx(tmp_path):
 
     assert callable(mk.soft_stage_backdrop)
     assert callable(mk.living_pulse_dot)
+    assert callable(mk.living_beacon)
+    assert callable(mk.living_sheen_sweep)
+    assert callable(mk.living_ambient_dust)
+    assert callable(mk.living_glow_pulse)
     assert hasattr(mk.SkyStageScene, "slide_out_act")
     assert hasattr(mk.SkyStageScene, "slide_in_act")
     assert hasattr(mk.SkyStageScene, "dive_out_act")
+    assert hasattr(mk.SkyStageScene, "_pause_living_updaters")
 
     ep = tmp_path / "ep_cinema"
     (ep / "robot2").mkdir(parents=True)
