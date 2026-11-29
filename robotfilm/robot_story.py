@@ -564,6 +564,78 @@ class Film(WordsFilm):
         self._plan_holds()
         self._plan_foreground()
         self._plan_camera()
+        self._plan_moods()
+
+    # ---------- emotional sky mood lighting (cinema atmosphere) ----------
+    MOOD_TINTS = {
+        "calm": (0.10, 0.24, 0.56, 0.0),         # pure default midnight navy
+        "tension": (0.74, 0.14, 0.24, 0.22),     # subtle crimson-burgundy risk/conflict tension
+        "warning": (0.78, 0.22, 0.16, 0.22),     # warm red-orange alert
+        "warm": (0.88, 0.58, 0.20, 0.16),        # warm amber-gold hope/cooperation/reform
+        "clarity": (0.16, 0.62, 0.68, 0.15),     # crisp teal-cyan synthesis/verification
+    }
+
+    @classmethod
+    def _infer_shot_mood(cls, shot: dict, beat: dict) -> str:
+        explicit = str(beat.get("mood") or shot.get("mood") or "").strip().lower()
+        if explicit in cls.MOOD_TINTS:
+            return explicit
+        parts = [
+            str(shot.get("act") or ""),
+            str(shot.get("narration") or ""),
+            str(shot.get("narration_zh") or ""),
+            str(shot.get("narration_en") or ""),
+        ]
+        for k in ("diagram_zh", "diagram_en"):
+            d = shot.get(k)
+            if isinstance(d, dict):
+                parts.append(str(d.get("title") or ""))
+        blob = " ".join(parts).lower()
+        tension_kw = (
+            "冲突", "风险", "危机", "争执", "对抗", "极端", "失灵", "恐慌", "收益率", "债务",
+            "分歧", "争斗", "不确定", "压力", "警告", "破裂", "tension", "risk", "crisis",
+            "conflict", "clash", "yield", "shock", "debt", "spike", "gridlock", "dysfunction",
+            "extreme", "warning", "uncertain", "turmoil", "fragile",
+        )
+        clarity_kw = (
+            "检验", "验证", "真相", "清晰", "共识", "结论", "规律", "框架",
+            "verify", "clarity", "truth", "consensus", "framework", "evidence",
+        )
+        warm_kw = (
+            "合作", "温和", "希望", "成长", "复利", "桥梁", "改革", "共赢", "解方", "突破",
+            "cooperat", "moderate", "hope", "compound", "bridge", "reform", "solution", "warm",
+        )
+        if any(w in blob for w in tension_kw):
+            return "tension"
+        if any(w in blob for w in clarity_kw):
+            return "clarity"
+        if any(w in blob for w in warm_kw):
+            return "warm"
+        return "calm"
+
+    def _plan_moods(self):
+        self.shot_moods = [
+            self._infer_shot_mood(sh, self.beat(i))
+            for i, sh in enumerate(self.shots)
+        ]
+
+    def _mood_tint_at(self, t: float) -> tuple[float, float, float, float] | None:
+        if not getattr(self.ep, "MOOD_LIGHTING", True) or not self.shots:
+            return None
+        i = self.shot_at(t)
+        sh = self.shots[i]
+        cur = self.MOOD_TINTS.get(self.shot_moods[i], self.MOOD_TINTS["calm"])
+        fade = 0.70  # half-window of a 1.4s smooth crossfade across shot boundaries
+        rgba = cur
+        if i > 0 and (t - sh["start"]) < fade:
+            prev = self.MOOD_TINTS.get(self.shot_moods[i - 1], self.MOOD_TINTS["calm"])
+            k = 0.5 + 0.5 * ramp(t, sh["start"], sh["start"] + fade)
+            rgba = tuple(prev[c] * (1.0 - k) + cur[c] * k for c in range(4))
+        elif i + 1 < len(self.shots) and (sh["end"] - t) < fade:
+            nxt = self.MOOD_TINTS.get(self.shot_moods[i + 1], self.MOOD_TINTS["calm"])
+            k = 0.5 * ramp(t, sh["end"] - fade, sh["end"])
+            rgba = tuple(cur[c] * (1.0 - k) + nxt[c] * k for c in range(4))
+        return rgba if rgba[3] > 0.002 else None
 
     # ---------- still camera: the robot walks into or out of a frame that holds still ----------
     def _plan_holds(self):
@@ -1131,7 +1203,14 @@ class Film(WordsFilm):
         # Keep world background camera synchronized with the foreground subject
         # so hills, sky, props and robot footing remain locked to the horizon.
         world_cam = self.world_camera(cam)
-        self.world.draw(cr, travel, t, world_cam, mode="default" if artifact_focus else mode)
+        self.world.draw(
+            cr,
+            travel,
+            t,
+            world_cam,
+            mode="default" if artifact_focus else mode,
+            mood_tint=self._mood_tint_at(t),
+        )
         cr.save()                                 # the camera moves the props, the robot and what it does ...
         z, ax, ay = cam
         cr.translate(ax, ay)
@@ -1674,11 +1753,16 @@ def _extract_manim_sfx_events(script_path: Path, duration: float) -> list[tuple[
         if m_sync:
             cur_t = float(m_sync.group(1))
             continue
-        m_out = re.search(r"fade_out_act\([^)]*before_t\s*=\s*([0-9.]+)", s)
+        m_out = re.search(r"(fade_out_act|slide_out_act|dive_out_act)\([^)]*before_t\s*=\s*([0-9.]+)", s)
         if m_out:
-            t_out = float(m_out.group(1))
-            raw_events.append((max(0.0, t_out - 0.16), "whoosh-short", 0.24))
+            kind_out = m_out.group(1)
+            t_out = float(m_out.group(2))
+            gain_out = 0.25 if kind_out in ("slide_out_act", "dive_out_act") else 0.24
+            raw_events.append((max(0.0, t_out - 0.16), "whoosh-short", gain_out))
             cur_t = t_out
+            continue
+        if "slide_in_act(" in s:
+            raw_events.append((cur_t + 0.04, "whoosh-short", 0.20))
             continue
         if "reflow_to_dock" in s:
             raw_events.append((cur_t, "whoosh-short", 0.22))
@@ -1691,7 +1775,12 @@ def _extract_manim_sfx_events(script_path: Path, duration: float) -> list[tuple[
             rt = float(m_rt.group(1)) if m_rt else 3.5
             raw_events.append((cur_t + 0.15, "click", 0.24))
             raw_events.append((cur_t + rt * 0.84, "chime", 0.26))
-        elif ".animate.set_value(" in s and any(k in s for k in ('"beam"', "'beam'", '"focus"', "'focus'", '"tilt"', "'tilt'", '"shock"', "'shock'")):
+        elif ".animate.set_value(" in s and ('"shock"' in s or "'shock'" in s):
+            m_rt = re.search(r"run_time\s*=\s*([0-9.]+)", s)
+            rt = float(m_rt.group(1)) if m_rt else 1.8
+            raw_events.append((cur_t + rt * 0.22, "impact-bass-1", 0.30))
+            raw_events.append((cur_t + rt * 0.82, "chime", 0.24))
+        elif ".animate.set_value(" in s and any(k in s for k in ('"beam"', "'beam'", '"focus"', "'focus'", '"tilt"', "'tilt'")):
             m_rt = re.search(r"run_time\s*=\s*([0-9.]+)", s)
             rt = float(m_rt.group(1)) if m_rt else 1.8
             raw_events.append((cur_t + 0.06, "whoosh-short", 0.22))
@@ -1703,8 +1792,8 @@ def _extract_manim_sfx_events(script_path: Path, duration: float) -> list[tuple[
         elif "self.go(" in s and cur_t > 2.2 and cur_t < max(0.0, duration - 1.5):
             raw_events.append((cur_t, "click", 0.18))
 
-    # Deduplicate nearby cues (prioritizing higher-priority whoosh/chime/pop over generic click)
-    prio = {"chime": 4, "whoosh-short": 3, "impact-bass-1": 3, "pop": 2, "click": 1}
+    # Deduplicate nearby cues (prioritizing sub-bass impact and chime over generic clicks)
+    prio = {"impact-bass-1": 5, "chime": 4, "whoosh-short": 3, "pop": 2, "click": 1}
     raw_events.sort(key=lambda item: (item[0], -prio.get(item[1], 0)))
     deduped: list[tuple[float, str, float]] = []
     for t, name, gain in raw_events:
@@ -1920,9 +2009,12 @@ def _render(folder, args):
         surf.write_to_png(str(cover_png))
         render_duration = float(tl["duration"])
         sfx_events = _resolve_sfx_events(beats, tl, lang, clip_start, folder=folder)
+        ambient_override = getattr(beats, "AMBIENT_MUSIC", None)
+        use_music = configmod.music() if ambient_override is None else bool(ambient_override)
         final, stats = mix(source_voice, render_duration, 19, folder / "build" / f"robot2_{lang}",
-                           music=configmod.music(), sfx_events=sfx_events)
-        print(f"audio mix {lang}: {stats['final_lufs']:.1f} LUFS, sfx={stats.get('sfx_count', 0)} cues", flush=True)
+                           music=use_music, sfx_events=sfx_events)
+        music_note = f", music={stats['music_lufs']:.1f} LUFS" if stats.get("music_lufs") is not None else ""
+        print(f"audio mix {lang}: {stats['final_lufs']:.1f} LUFS{music_note}, sfx={stats.get('sfx_count', 0)} cues", flush=True)
         fps = FPS
         if args.preview:
             W, H, fps = W // 2, H // 2, 15

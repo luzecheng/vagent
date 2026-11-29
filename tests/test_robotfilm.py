@@ -1,5 +1,6 @@
 """Robot story film: stations (props placed along the road) and the robot's footing on them."""
 import types
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -50,7 +51,7 @@ def test_the_robot_never_climbs_stairs_that_are_not_shown(tmp_path):
     assert on_down, "the test should have the robot on the down stairs during shot 1"
 
 
-def _talky_film(tmp_path):
+def _talky_film(tmp_path, *, steady_camera=True):
     """Shot 1 talks, 2 walks in then talks, 3 talks, 4 is a quote shot."""
     _props_sheet(tmp_path / "robot2/frames/道具图_v1.png")
     shots, t = [], 0.0
@@ -60,7 +61,7 @@ def _talky_film(tmp_path):
             s["quote"] = "金句"
         shots.append(s)
         t += d
-    mod = types.SimpleNamespace(BEATS={2: dict(walk=1.5)}, MACHINE=None,
+    mod = types.SimpleNamespace(BEATS={2: dict(walk=1.5)}, MACHINE=None, STEADY_CAMERA=steady_camera,
                                 PROPS=["a", "b", "c", "d", "e", "stairs", "g", "h", "i"])
     return Film(tmp_path, {"duration": t, "shots": shots}, 1080, 1920, mod, "zh", svg_diagrams=False)
 
@@ -76,7 +77,7 @@ def test_camera_moves_smoothly_and_never_shows_past_the_frame(tmp_path):
 
 
 def test_camera_is_closest_on_quotes(tmp_path):
-    film = _talky_film(tmp_path)
+    film = _talky_film(tmp_path, steady_camera=False)
     s4 = film.shots[3]
     talk_peaks = [film.zoom(s["end"] - 1e-3) for s in film.shots[:3]]
     assert film.zoom(s4["end"] - 1e-3) > max(talk_peaks)
@@ -233,7 +234,7 @@ def test_secondary_actor_is_rendered_with_independent_pose_and_position(tmp_path
 
 
 def test_shot_sizes_change_and_quotes_get_a_close_up(tmp_path):
-    film = _talky_film(tmp_path)
+    film = _talky_film(tmp_path, steady_camera=False)
     size = [film.camera(s["end"] - 1e-3)[0] for s in film.shots]
     assert size[1] < 1.2, "a shot that arrives somewhere ends wide enough to show the place"
     assert size[3] >= 2.0, "the quote shot is a close-up"
@@ -500,3 +501,93 @@ def test_sky_overlay_resolves_video_and_disables_legacy_auto_manim(tmp_path):
     # Unconfigured language without storyboard stays None
     en_film = Film(tmp_path, tl, 1080, 1920, mod, "en")
     assert en_film.sky_overlay is None
+
+
+def test_bespoke_sky_cache_changes_when_its_timeline_changes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from robotfilm import manim_selector
+
+    calls = []
+
+    def fake_manim(command, **kwargs):
+        media = Path(command[command.index("--media_dir") + 1])
+        media.mkdir(parents=True, exist_ok=True)
+        (media / "SkyExplainFull.mov").write_bytes(f"video {len(calls)}".encode())
+        calls.append(command)
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(manim_selector, "_manim_bin", lambda: "manim")
+    monkeypatch.setattr(manim_selector.subprocess, "run", fake_manim)
+    script = tmp_path / "sky.py"
+    timeline = tmp_path / "timeline.json"
+    script.write_text("# reads timeline.json\n")
+    timeline.write_text('{"duration":30}')
+    args = (script, "SkyExplainFull", tmp_path / "cache", 30)
+    first = manim_selector._render_sky_script(*args, timeline_path=timeline)
+    assert manim_selector._render_sky_script(*args, timeline_path=timeline) == first
+    timeline.write_text('{"duration":28}')
+    assert manim_selector._render_sky_script(*args, timeline_path=timeline) != first
+    assert len(calls) == 2
+
+
+def test_layout_review_flags_moon_overlap_for_a_tilted_shot(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from robotfilm import robot_story
+
+    monkeypatch.setattr(robot_story, "prepare_sky_overlay", lambda *a, **kw: {
+        "video": tmp_path / "unused.mov", "x": 40, "y": 385, "width": 1000, "height": 600,
+    })
+    rows = [{"id": 1, "start": 0.0, "end": 3.0, "voice_end": 2.7, "narration": "练习写代码。"},
+            {"id": 2, "start": 3.0, "end": 6.0, "voice_end": 5.5, "narration": "镜头降低。"}]
+    timeline = {"duration": 6.0, "shots": rows, "cover": {"title": "检查图解"}}
+    beats = SimpleNamespace(PROPS=[], MACHINE=None, BEATS={1: {"walk": 1.0}, 2: {"angle": "low"}})
+    film = robot_story.Film(tmp_path, timeline, 1080, 1920, beats, "zh")
+    assert film.background_modes[1] == "default"
+    samples = robot_story.layout_samples(film)
+    assert any(label == "cover fade" for label, _ in samples)
+    assert any(label.startswith("2 / ") for label, _ in samples)
+    warnings = robot_story.sky_layout_warnings(film, samples)
+    assert len(warnings) == 1 and warnings[0].startswith("2 / ")
+
+
+def test_emotional_sky_mood_lighting_tints_world_and_crossfades_smoothly(tmp_path):
+    import cairo
+    from types import SimpleNamespace
+    from robotfilm.world import World
+    from robotfilm import robot_story
+
+    def render_sky_rgb(tint):
+        w = World(360, 640, palette="color")
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 360, 640)
+        w.draw(cairo.Context(surf), 0.0, 2.0, mood_tint=tint)
+        surf.flush()
+        arr = np.ndarray((640, 360, 4), np.uint8, surf.get_data())
+        # Cairo ARGB32 on little-endian macOS is BGRA in memory: channel 2 = Red, channel 0 = Blue
+        sky_band = arr[80:220, 40:320]
+        return float(sky_band[..., 2].mean()), float(sky_band[..., 0].mean())
+
+    base_r, _ = render_sky_rgb(None)
+    tens_r, _ = render_sky_rgb(robot_story.Film.MOOD_TINTS["tension"])
+    assert tens_r > base_r + 12.0, f"tension mood tint must noticeably warm the red sky channel ({base_r} -> {tens_r})"
+
+    rows = [
+        {"id": 1, "start": 0.0, "end": 4.0, "voice_end": 3.8, "narration": "平静地观察世界。"},
+        {"id": 2, "start": 4.0, "end": 8.0, "voice_end": 7.8, "narration": "政治对抗推高了短期国债收益率和市场风险。"},
+        {"id": 3, "start": 8.0, "end": 12.0, "voice_end": 11.8, "narration": "两派温和力量合作推动改革。"},
+    ]
+    tl = {"duration": 12.0, "shots": rows}
+    beats = SimpleNamespace(PROPS=[], MACHINE=None, BEATS={1: {}, 2: {}, 3: {}})
+    film = robot_story.Film(tmp_path, tl, 1080, 1920, beats, "zh")
+    assert film.shot_moods == ["calm", "tension", "warm"]
+    # Calm midpoint has no tint; tension midpoint has full tension alpha; boundary smoothly crossfades
+    assert film._mood_tint_at(2.0) is None
+    mid_tens = film._mood_tint_at(6.0)
+    edge_tens = film._mood_tint_at(4.0)
+    assert mid_tens is not None and edge_tens is not None
+    assert 0.05 < edge_tens[3] < mid_tens[3]
+
+    # Explicit beat mood and MOOD_LIGHTING=False both work cleanly
+    beats_off = SimpleNamespace(PROPS=[], MACHINE=None, MOOD_LIGHTING=False, BEATS={1: {"mood": "tension"}, 2: {}, 3: {}})
+    film_off = robot_story.Film(tmp_path / "off", tl, 1080, 1920, beats_off, "zh")
+    assert film_off.shot_moods[0] == "tension"
+    assert film_off._mood_tint_at(2.0) is None

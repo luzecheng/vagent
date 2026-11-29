@@ -512,8 +512,42 @@ def test_visual_metaphor_first_motifs_are_registered_routed_and_sfx_extracted(tm
     events = _resolve_sfx_events(beats, tl, "zh", folder=ep)
     names = [e[1] for e in events]
     assert "whoosh-short" in names
+    assert "impact-bass-1" in names
     assert "chime" in names
     assert len(events) >= 6
+
+
+def test_cinema_95_living_helpers_kinetic_transitions_and_sfx(tmp_path):
+    from types import SimpleNamespace
+    import robotfilm.manim_kit as mk
+    from robotfilm.robot_story import _resolve_sfx_events
+
+    assert callable(mk.soft_stage_backdrop)
+    assert callable(mk.living_pulse_dot)
+    assert hasattr(mk.SkyStageScene, "slide_out_act")
+    assert hasattr(mk.SkyStageScene, "slide_in_act")
+    assert hasattr(mk.SkyStageScene, "dive_out_act")
+
+    ep = tmp_path / "ep_cinema"
+    (ep / "robot2").mkdir(parents=True)
+    sky = ep / "robot2/manim_sky_zh.py"
+    sky.write_text(
+        'self.fade_in_panel(at=1.50, run_time=0.45, style="soft")\n'
+        'self.sync_to(5.0)\n'
+        'self.dive_out_act(g1, before_t=7.2)\n'
+        'self.slide_in_act(g2, direction="right")\n'
+        'self.sync_to(10.0)\n'
+        'self.go(m["shock"].animate.set_value(1.0), run_time=2.2)\n'
+        'self.slide_out_act(g2, before_t=15.0, direction="left")\n',
+        encoding="utf-8",
+    )
+    beats = SimpleNamespace(MANIM_SKY_OVERLAY={"zh": {"script": "robot2/manim_sky_zh.py"}})
+    tl = {"duration": 18.0, "shots": [{"id": 1, "start": 0.0, "end": 18.0}]}
+    events = _resolve_sfx_events(beats, tl, "zh", folder=ep)
+    names = [e[1] for e in events]
+    assert "pop" in names
+    assert "impact-bass-1" in names
+    assert names.count("whoosh-short") >= 2
 
 
 

@@ -199,8 +199,66 @@ def footer_pill(
     return pill(s, size=size, color=color, fill=fill, stroke=color, max_w=max_w).move_to([0, y, 0])
 
 
-def frosted_panel():
-    """Standard 9.56x5.56 high-contrast midnight glass backdrop (0.78 opacity for crisp mobile legibility)."""
+def _make_clock() -> tuple:
+    """Return ``(clock_mob, state)`` whose ``state['t']`` advances deterministically by ``dt`` every frame."""
+    state = {"t": 0.0}
+    clock_mob = VMobject()
+
+    def _tick(_m, dt):
+        state["t"] += float(dt)
+
+    clock_mob.add_updater(_tick)
+    return clock_mob, state
+
+
+def living_pulse_dot(
+    start,
+    end,
+    *,
+    color: str = C_GOLD,
+    speed: float = 0.55,
+    phase: float = 0.0,
+    radius: float = 0.055,
+):
+    """Subtle glowing signal bead continuously gliding from ``start`` to ``end`` during holds (zero-freeze motion)."""
+    p0 = np.array([float(start[0]), float(start[1]), 0.0])
+    p1 = np.array([float(end[0]), float(end[1]), 0.0])
+    clock_mob, st = _make_clock()
+
+    def _draw():
+        f = (st["t"] * float(speed) + float(phase)) % 1.0
+        pos = p0 + (p1 - p0) * f
+        env = math.sin(f * math.pi)
+        return VGroup(
+            Circle(radius=radius * 2.3, fill_color=color, fill_opacity=0.22 * env, stroke_width=0).move_to(pos),
+            Dot(pos, radius=radius, color=color, fill_opacity=0.92 * env),
+        )
+
+    return VGroup(clock_mob, always_redraw(_draw).set_z_index(12))
+
+
+def soft_stage_backdrop():
+    """Silky feathered borderless midnight aura that melts seamlessly into the starry night sky (no hard box edge)."""
+    layers = VGroup()
+    steps = 14
+    for i in range(steps):
+        f = i / float(steps - 1)  # 0.0 = widest outer feather, 1.0 = inner core
+        w = 9.85 - 1.75 * f
+        h = 5.85 - 1.75 * f
+        cr = 0.98 - 0.42 * f
+        # Gentle per-layer alpha that compounds smoothly to ~0.64 in the center without visible ring steps
+        op = 0.042 + 0.048 * (f ** 1.2)
+        layers.add(RoundedRectangle(
+            width=w, height=h, corner_radius=cr,
+            fill_color=C_PANEL, fill_opacity=op, stroke_width=0,
+        ))
+    return layers.set_z_index(0)
+
+
+def frosted_panel(style: str = "card"):
+    """Standard 9.56x5.56 midnight glass backdrop (``style='card'`` crisp 0.78 box, ``style='soft'`` borderless vignette)."""
+    if str(style).lower() in ("soft", "borderless", "vignette"):
+        return soft_stage_backdrop()
     return RoundedRectangle(
         width=9.56,
         height=5.56,
@@ -214,7 +272,7 @@ def frosted_panel():
 
 
 class SkyStageScene(Scene):
-    """Base Scene with exact timeline sync helpers and standard frosted panel."""
+    """Base Scene with exact timeline sync helpers, kinetic transitions, and midnight glass/soft stages."""
 
     def setup(self):
         self._t = 0.0
@@ -230,17 +288,60 @@ class SkyStageScene(Scene):
             self.wait(dt)
             self._t += dt
 
-    def fade_in_panel(self, at: float = 1.50, run_time: float = 0.45):
-        panel = frosted_panel()
+    def fade_in_panel(self, at: float = 1.50, run_time: float = 0.45, style: str = "card"):
+        panel = frosted_panel(style=style)
         self.sync_to(at)
         self.go(FadeIn(panel), run_time=run_time)
         return panel
 
+    def _detach_group(self, group) -> None:
+        self.remove(group, *list(group.submobjects))
+        for m in [group, *list(group.family_members_with_points())]:
+            try:
+                m.clear_updaters()
+            except Exception:
+                pass
+
     def fade_out_act(self, group, before_t: float, run_time: float = 0.45):
         self.sync_to(max(self._t, float(before_t) - run_time))
         self.go(FadeOut(group), run_time=run_time)
-        # Ensure any independently added static/dynamic submobjects and always_redraw updaters are fully detached
-        self.remove(group, *list(group.submobjects))
+        self._detach_group(group)
+
+    @staticmethod
+    def _resolve_dir(direction, default_name: str):
+        if direction is None:
+            direction = default_name
+        if isinstance(direction, str):
+            mapping = {"left": LEFT, "right": RIGHT, "up": UP, "down": DOWN}
+            return mapping.get(direction.strip().lower(), mapping[default_name])
+        return direction
+
+    def slide_out_act(self, group, before_t: float, direction="left", run_time: float = 0.44):
+        """Kinetic lateral slide-out + subtle scale-down transition (pairs cleanly with ``whoosh-short``)."""
+        vec = self._resolve_dir(direction, "left")
+        self.sync_to(max(self._t, float(before_t) - run_time))
+        self.go(
+            FadeOut(group, shift=vec * 0.55, scale=0.94, rate_func=rate_functions.ease_in_cubic),
+            run_time=run_time,
+        )
+        self._detach_group(group)
+
+    def slide_in_act(self, group, from_dir="right", run_time: float = 0.50, *, direction=None):
+        """Kinetic lateral slide-in with smooth deceleration."""
+        vec = self._resolve_dir(direction if direction is not None else from_dir, "right")
+        self.go(
+            FadeIn(group, shift=-vec * 0.48, scale=0.96, rate_func=rate_functions.ease_out_cubic),
+            run_time=run_time,
+        )
+
+    def dive_out_act(self, group, before_t: float, run_time: float = 0.46):
+        """Depth-dive exit (subtle scale-up + upward lift fade, ideal before diving into an iceberg or detail view)."""
+        self.sync_to(max(self._t, float(before_t) - run_time))
+        self.go(
+            FadeOut(group, shift=UP * 0.45, scale=1.08, rate_func=rate_functions.ease_in_cubic),
+            run_time=run_time,
+        )
+        self._detach_group(group)
 
 
 # ---------------------------------------------------------------------------
@@ -523,8 +624,10 @@ def build_fork_stress_test(
     bot_t2 = txt(bot_body, size=18, color=C_WHITE, weight=NORMAL, max_w=3.7).move_to([2.45, -1.23, 0])
 
     hub_grp = VGroup(hub, hub_t1, hub_t2, hub_no)
-    top_grp = VGroup(top_arr, top_card, top_t1, top_t2)
-    bot_grp = VGroup(bot_arr, bot_card, bot_t1, bot_t2)
+    top_pulse = living_pulse_dot([-1.34, 0.45, 0], [0.30, 0.98, 0], color=top_color, speed=0.55, phase=0.0)
+    bot_pulse = living_pulse_dot([-1.34, -0.35, 0], [0.30, -0.93, 0], color=bot_color, speed=0.55, phase=0.45)
+    top_grp = VGroup(top_arr, top_card, top_t1, top_t2, top_pulse)
+    bot_grp = VGroup(bot_arr, bot_card, bot_t1, bot_t2, bot_pulse)
     return {"hub": hub_grp, "top": top_grp, "bottom": bot_grp, "all": VGroup(hub_grp, top_grp, bot_grp)}
 
 
@@ -2994,53 +3097,28 @@ def build_iceberg_reveal(
         fill_color="#071A2F", fill_opacity=0.58, stroke_width=0,
     ).move_to([0.0, water_y - 1.46, 0.0])
 
-    # Crisp shimmering waterline
-    w_pts = [
-        np.array([-4.30 + 8.60 * (i / 40.0), water_y + 0.035 * math.sin(i * 0.65), 0.0])
-        for i in range(41)
-    ]
-    waterline = VMobject(stroke_color=water_color, stroke_width=3.2, stroke_opacity=0.88)
-    waterline.set_points_smoothly(w_pts)
-    water_glow = VMobject(stroke_color=water_color, stroke_width=9.0, stroke_opacity=0.16)
-    water_glow.set_points_smoothly(w_pts)
-
-    # Above-water tip (crisp sunlit faceted triangle, 15% of total mass)
-    tip_left = Polygon(
-        np.array([cx - 0.96, water_y, 0.0]),
-        np.array([cx - 0.06, 2.02, 0.0]),
-        np.array([cx + 0.14, water_y, 0.0]),
-        fill_color="#FEF3C7", fill_opacity=0.92, stroke_color=tip_color, stroke_width=2.2,
-    )
-    tip_right = Polygon(
-        np.array([cx + 0.14, water_y, 0.0]),
-        np.array([cx - 0.06, 2.02, 0.0]),
-        np.array([cx + 1.04, water_y, 0.0]),
-        fill_color="#D97706", fill_opacity=0.72, stroke_color=tip_color, stroke_width=2.2,
-    )
+    # Above-water static callout tags
     tip_tag = pill(surface_label, size=20, color=tip_color, fill="#1E180B", stroke=tip_color, px=0.22, py=0.09, max_w=3.2)
     tip_tag.move_to([2.35, 1.54, 0.0])
     tip_leader = Line([cx + 0.45, 1.48, 0.0], [tip_tag.get_left()[0] - 0.08, 1.54, 0.0], color=tip_color, stroke_width=2.2)
     tip_sub_mob = txt(surface_sub, size=15, color=C_MUTED, weight=NORMAL, max_w=2.8).move_to([2.35, 1.06, 0.0]) if surface_sub else VGroup()
     wl_lbl = txt(waterline_label, size=15, color=water_color, weight=NORMAL, max_w=2.2).move_to([-3.60, water_y + 0.24, 0.0])
 
-    static_grp = VGroup(ocean_bg, water_glow, waterline, tip_left, tip_right, tip_leader, tip_tag, tip_sub_mob, wl_lbl).set_z_index(2)
+    static_grp = VGroup(ocean_bg, tip_leader, tip_tag, tip_sub_mob, wl_lbl).set_z_index(2)
 
     reveal = ValueTracker(0.0)
+    clock_mob, clk = _make_clock()
 
     # Three massive crystalline submerged facets spanning y in [0.68 -> -2.06]
-    # Stratum polygons widen dramatically underwater, then taper to a deep crystalline keel
     stratum_polys = [
-        # Upper submerged shelf (y: 0.68 -> -0.22)
         [
             (cx - 0.96, water_y), (cx + 1.04, water_y),
             (cx + 1.88, -0.22), (cx - 1.98, -0.22),
         ],
-        # Mid submerged mass (y: -0.22 -> -1.16)
         [
             (cx - 1.98, -0.22), (cx + 1.88, -0.22),
             (cx + 1.52, -1.16), (cx - 1.66, -1.16),
         ],
-        # Deep crystalline keel (y: -1.16 -> -2.06)
         [
             (cx - 1.66, -1.16), (cx + 1.52, -1.16),
             (cx + 0.25, -2.06), (cx - 0.38, -2.00),
@@ -3050,25 +3128,40 @@ def build_iceberg_reveal(
 
     def _build_submerged():
         u = max(0.0, min(1.0, float(reveal.get_value())))
+        t = clk["t"]
+        bob = 0.032 * math.sin(t * 1.45)  # Living vertical ocean buoyancy bob
         g = VGroup()
 
-        # Subtle ghost outline of entire submerged iceberg even before lighting up
+        # Living sunlit tip floating gently with the submerged crystal
+        tip_left = Polygon(
+            np.array([cx - 0.96, water_y + bob, 0.0]),
+            np.array([cx - 0.06, 2.02 + bob, 0.0]),
+            np.array([cx + 0.14, water_y + bob, 0.0]),
+            fill_color="#FEF3C7", fill_opacity=0.92, stroke_color=tip_color, stroke_width=2.2,
+        )
+        tip_right = Polygon(
+            np.array([cx + 0.14, water_y + bob, 0.0]),
+            np.array([cx - 0.06, 2.02 + bob, 0.0]),
+            np.array([cx + 1.04, water_y + bob, 0.0]),
+            fill_color="#D97706", fill_opacity=0.72, stroke_color=tip_color, stroke_width=2.2,
+        )
+        g.add(tip_left, tip_right)
+
+        # Subtle ghost outline of entire submerged iceberg
         full_hull = Polygon(
-            np.array([cx - 0.96, water_y, 0.0]),
-            np.array([cx + 1.04, water_y, 0.0]),
-            np.array([cx + 1.88, -0.22, 0.0]),
-            np.array([cx + 1.52, -1.16, 0.0]),
-            np.array([cx + 0.25, -2.06, 0.0]),
-            np.array([cx - 0.38, -2.00, 0.0]),
-            np.array([cx - 1.66, -1.16, 0.0]),
-            np.array([cx - 1.98, -0.22, 0.0]),
+            np.array([cx - 0.96, water_y + bob, 0.0]),
+            np.array([cx + 1.04, water_y + bob, 0.0]),
+            np.array([cx + 1.88, -0.22 + bob, 0.0]),
+            np.array([cx + 1.52, -1.16 + bob, 0.0]),
+            np.array([cx + 0.25, -2.06 + bob, 0.0]),
+            np.array([cx - 0.38, -2.00 + bob, 0.0]),
+            np.array([cx - 1.66, -1.16 + bob, 0.0]),
+            np.array([cx - 1.98, -0.22 + bob, 0.0]),
             fill_color="#0D2847", fill_opacity=0.35 + 0.32 * u,
             stroke_color=water_color, stroke_width=2.0, stroke_opacity=0.30 + 0.55 * u,
         )
         g.add(full_hull)
-
-        # Facet ridge line down the submerged crystal for 3D depth
-        g.add(Line([cx + 0.14, water_y, 0.0], [cx + 0.02, -2.02, 0.0], stroke_color=water_color, stroke_width=1.6, stroke_opacity=0.25 + 0.35 * u))
+        g.add(Line([cx + 0.14, water_y + bob, 0.0], [cx + 0.02, -2.02 + bob, 0.0], stroke_color=water_color, stroke_width=1.6, stroke_opacity=0.25 + 0.35 * u))
 
         # Progressively illuminate each depth stratum + right-hand callout pill
         n = len(strata)
@@ -3079,24 +3172,35 @@ def build_iceberg_reveal(
             if lu <= 0.02:
                 continue
             e = rate_functions.ease_out_cubic(lu)
+            shimmer = 0.03 * math.sin(t * 2.0 + idx * 1.4)
             poly = Polygon(
-                *[np.array([px, py, 0.0]) for px, py in pts],
-                fill_color=col, fill_opacity=0.22 * e,
+                *[np.array([px, py + bob, 0.0]) for px, py in pts],
+                fill_color=col, fill_opacity=max(0.05, (0.22 + shimmer) * e),
                 stroke_color=col, stroke_width=2.6, stroke_opacity=0.88 * e,
             )
             g.add(poly)
 
-            # Right-hand anchor badge aligned cleanly with leader line
             edge_x = max(px for px, _ in pts)
             c_pill = pill(lbl, size=19, color=col, fill="#0D192E", stroke=col, px=0.20, py=0.08, max_w=3.2)
             c_pill.move_to([2.48, cy, 0.0])
             c_pill.set_opacity(e)
-            ldr = Line([edge_x + 0.05, cy, 0.0], [c_pill.get_left()[0] - 0.06, cy, 0.0], color=col, stroke_width=2.2, stroke_opacity=e)
-            dot = Dot([edge_x, cy, 0.0], radius=0.07, color=col, fill_opacity=e)
+            ldr = Line([edge_x + 0.05, cy + bob * 0.5, 0.0], [c_pill.get_left()[0] - 0.06, cy, 0.0], color=col, stroke_width=2.2, stroke_opacity=e)
+            dot = Dot([edge_x, cy + bob * 0.5, 0.0], radius=0.07, color=col, fill_opacity=e)
             g.add(ldr, dot, c_pill)
+
+        # Living shimmering ocean waterline drawn cleanly across the ice boundary
+        w_pts = [
+            np.array([-4.30 + 8.60 * (i / 36.0), water_y + 0.04 * math.sin(i * 0.62 - t * 2.2), 0.0])
+            for i in range(37)
+        ]
+        water_glow = VMobject(stroke_color=water_color, stroke_width=9.0, stroke_opacity=0.18)
+        water_glow.set_points_smoothly(w_pts)
+        waterline = VMobject(stroke_color=water_color, stroke_width=3.2, stroke_opacity=0.90)
+        waterline.set_points_smoothly(w_pts)
+        g.add(water_glow, waterline)
         return g
 
-    dyn = always_redraw(_build_submerged).set_z_index(10)
+    dyn = VGroup(clock_mob, always_redraw(_build_submerged).set_z_index(10))
     return {
         "reveal": reveal,
         "progress": reveal,
@@ -3150,9 +3254,11 @@ def build_shock_yield_curve(
         return min(9.4, 2.6 + surge)
 
     shock = ValueTracker(0.02)
+    clock_mob, clk = _make_clock()
 
     def _build_curve():
         u = max(0.02, min(1.0, float(shock.get_value())))
+        t = clk["t"]
         cur_x = u * 9.6
         g = VGroup()
 
@@ -3170,25 +3276,31 @@ def build_shock_yield_curve(
             p_hit = axes.c2p(shock_x, _yield_fn(shock_x))
             p_top = axes.c2p(shock_x, 9.8)
             g.add(DashedLine(axes.c2p(shock_x, 0), p_top, color=shock_color, stroke_width=2.2, stroke_opacity=0.65 * imp, dash_length=0.08))
-            # Dramatic shock arrow striking down into the curve
             arr = Arrow([p_top[0], p_top[1] - 0.08, 0.0], [p_hit[0], p_hit[1] + 0.14, 0.0], color=shock_color, stroke_width=3.6, buff=0)
             arr.set_opacity(imp)
             s_pill = pill(shock_label, size=17, color=shock_color, fill="#2B111A", stroke=shock_color, px=0.18, py=0.08, max_w=3.2)
             s_pill.move_to([p_top[0] + 0.25, p_top[1] + 0.34, 0.0]).set_opacity(imp)
             g.add(arr, s_pill)
-            # Impact ripple rings at hit point
+            pulse_r = 0.04 * math.sin(t * 3.8)
             for r_k in (0.18, 0.36):
-                g.add(Circle(radius=r_k * imp, fill_opacity=0.0, stroke_color=shock_color, stroke_width=2.0, stroke_opacity=0.75 * imp).move_to(p_hit))
+                g.add(Circle(radius=max(0.06, (r_k + pulse_r) * imp), fill_opacity=0.0, stroke_color=shock_color, stroke_width=2.0, stroke_opacity=0.75 * imp).move_to(p_hit))
 
-        # Segment 2: spiking crimson curve + translucent shaded crimson risk-premium area
+        # Segment 2: spiking crimson curve + translucent shaded crimson risk-premium area + live Bloomberg pulse
         if cur_x > shock_x + 0.08:
-            c_spike = axes.plot(_yield_fn, x_range=[shock_x, cur_x], color=shock_color, stroke_width=5.2)
+            def _live_fn(x: float) -> float:
+                base_v = _yield_fn(x)
+                if x > shock_x + 0.5:
+                    w = min(1.0, (x - shock_x) / 5.4)
+                    return min(9.5, base_v + 0.11 * w * math.sin(t * 3.2 - x * 0.7))
+                return base_v
+
+            c_spike = axes.plot(_live_fn, x_range=[shock_x, cur_x], color=shock_color, stroke_width=5.2)
             area = axes.get_area(c_spike, x_range=[shock_x, cur_x], color=shock_color, opacity=0.24)
             g.add(area, c_spike)
 
-            # Pulsing red terminal dot + floating spike callout
-            tip = axes.c2p(cur_x, _yield_fn(cur_x))
-            g.add(Circle(radius=0.22, fill_color=shock_color, fill_opacity=0.26, stroke_width=0).move_to(tip))
+            tip = axes.c2p(cur_x, _live_fn(cur_x))
+            beat = 0.5 + 0.5 * math.sin(t * 4.4)
+            g.add(Circle(radius=0.19 + 0.14 * beat, fill_color=shock_color, fill_opacity=0.30 - 0.14 * beat, stroke_width=0).move_to(tip))
             g.add(Dot(tip, radius=0.10, color=shock_color))
 
             if cur_x > shock_x + 1.8:
@@ -3202,7 +3314,7 @@ def build_shock_yield_curve(
 
         return g
 
-    dyn = always_redraw(_build_curve).set_z_index(10)
+    dyn = VGroup(clock_mob, always_redraw(_build_curve).set_z_index(10))
     return {
         "shock": shock,
         "progress": shock,
@@ -3270,15 +3382,17 @@ def build_particle_sieve(
         })
 
     flow = ValueTracker(0.0)
+    clock_mob, clk = _make_clock()
 
     def _build_flow():
         u = max(0.0, min(1.0, float(flow.get_value())))
+        t = clk["t"]
         g = VGroup()
         hit_x = sieve_x - 0.34
 
         for p in particles:
-            # Continuous cycling stream so every frame shows incoming, bouncing, and passing particles simultaneously
-            lu = (u * 1.45 + p["phase"]) % 1.0
+            # Continuous living stream even during wait()/sync_to() holds
+            lu = (u * 1.45 + t * 0.24 + p["phase"]) % 1.0
             if p["valid"]:
                 if lu < 0.46:
                     f = lu / 0.46
@@ -3313,9 +3427,10 @@ def build_particle_sieve(
                     stroke_color=reject_color, stroke_width=2.2, stroke_opacity=op,
                 ).move_to([px, py, 0.0]))
 
-        # Collector core on the right grows & brightens smoothly with u
+        # Collector core breathes gently once charged
         charge = min(1.0, u * 1.15)
-        core_r = 0.80 + 0.24 * charge
+        breath = 0.035 * math.sin(t * 2.6) * charge
+        core_r = 0.80 + 0.24 * charge + breath
         g.add(Circle(radius=core_r + 0.30 * charge, fill_color=pass_color, fill_opacity=0.16 * charge, stroke_width=0).move_to(core_pos))
         g.add(Circle(
             radius=core_r, fill_color="#0A2429", fill_opacity=0.95,
@@ -3324,7 +3439,7 @@ def build_particle_sieve(
         g.add(txt(output_label, size=20, color=C_WHITE, max_w=core_r * 1.72).move_to(core_pos))
         return g
 
-    dyn = always_redraw(_build_flow).set_z_index(10)
+    dyn = VGroup(clock_mob, always_redraw(_build_flow).set_z_index(10))
     return {
         "flow": flow,
         "progress": flow,

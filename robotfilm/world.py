@@ -179,10 +179,26 @@ class World:
         k = f - i
         return (h[i] * (1 - k) + h[(i + 1) % len(h)] * k) * self.H
 
-    def draw(self, cr, travel: float, t: float, cam=WIDE, mode: str = "default") -> None:
+    def moon_disc(self):
+        return self.W * 0.72, self.horizon * 0.22, 34 * self.u
+
+    def draw(
+        self,
+        cr,
+        travel: float,
+        t: float,
+        cam=WIDE,
+        mode: str = "default",
+        mood_tint: tuple[float, float, float, float] | None = None,
+    ) -> None:
         """The world through the camera `cam` (z, ax, ay): far layers follow its push-ins only a little (sky 0.1,
         far ridge 0.3, near ridge 0.55, fireflies 0.75), the ground and everything on it fully, as a real lens
-        moving closer sees it -- the sky does not rush at you."""
+        moving closer sees it -- the sky does not rush at you.
+
+        ``mood_tint`` is an optional ``(r, g, b, alpha)`` emotional sky wash that gently tints the night sky
+        and horizon glow (e.g. subtle crimson-violet for risk/tension, warm amber for consensus/clarity) while
+        keeping stars, moon, clouds, hills, and foreground subjects razor-crisp.
+        """
         W, H, hz, u = self.W, self.H, self.horizon, self.u
         c = self.c
         g = cairo.LinearGradient(0, 0, 0, hz)
@@ -194,6 +210,21 @@ class World:
         cr.set_source(g)
         cr.rectangle(0, -H, W, 3 * H)          # beyond the frame too: a tilted camera never shows an edge
         cr.fill()
+        if mood_tint is not None and len(mood_tint) == 4 and float(mood_tint[3]) > 0.002:
+            mr, mg, mb, ma = (
+                float(mood_tint[0]),
+                float(mood_tint[1]),
+                float(mood_tint[2]),
+                max(0.0, min(0.35, float(mood_tint[3]))),
+            )
+            mg_grad = cairo.LinearGradient(0, 0, 0, hz * 1.08)
+            mg_grad.add_color_stop_rgba(0.0, mr, mg, mb, ma * 0.42)
+            mg_grad.add_color_stop_rgba(0.55, mr, mg, mb, ma * 0.85)
+            mg_grad.add_color_stop_rgba(0.92, mr, mg, mb, ma * 1.12)
+            mg_grad.add_color_stop_rgba(1.0, mr, mg, mb, 0.0)
+            cr.set_source(mg_grad)
+            cr.rectangle(0, -H, W, hz * 1.08 + H)
+            cr.fill()
         with _through(cr, cam, 0.1):
             share = c.get("star_share", 1.0)
             for n, (x, y, r, ph) in enumerate(self.stars if not self.minimal else self.stars[:36]):
@@ -205,12 +236,12 @@ class World:
                     cr.set_source_rgba(*c["stars"][n % len(c["stars"])], a)
                     cr.fill()
             if not self.minimal:
-                mx, my = W * 0.72, hz * 0.22
+                mx, my, radius = self.moon_disc()
                 for k in range(6, 0, -1):
-                    cr.arc(mx, my, 34 * u * (1 + k * 0.45), 0, 2 * math.pi)
+                    cr.arc(mx, my, radius * (1 + k * 0.45), 0, 2 * math.pi)
                     cr.set_source_rgba(*c["moon_glow"], 0.035)
                     cr.fill()
-                cr.arc(mx, my, 34 * u, 0, 2 * math.pi)
+                cr.arc(mx, my, radius, 0, 2 * math.pi)
                 cr.set_source_rgba(*c["moon"], 0.95)
                 cr.fill()
             if self.clouds is not None and not self.minimal:

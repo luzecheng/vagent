@@ -13,7 +13,7 @@ import soundfile as sf
 from .music import SR, compose, duck_gain
 
 VOICE_LUFS = float(os.environ.get("VAGENT_VOICE_LUFS", "-16.0"))
-MUSIC_BELOW_VOICE_LU = 14.0  # music sits this far under the voice before ducking
+MUSIC_BELOW_VOICE_LU = 16.0  # velvety midnight ambient bed well below spoken voice before ducking
 
 
 def _loudness(path: Path) -> dict:
