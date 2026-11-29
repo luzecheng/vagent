@@ -35,6 +35,16 @@ DIAGRAM_MOTIFS = frozenset({
 })
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?%?")
 QUOTE_DROP = re.compile(r"[\s，、,。．.！!？?：:；;“”\"'’]")
+STIFF_UNCONTRACTED = re.compile(
+    r"\b(?:do not|does not|did not|should not|would not|could not|cannot|is not|are not|will not|we are|you are|it is|that is)\b",
+    re.IGNORECASE,
+)
+ESSAY_TRANSITIONS = re.compile(
+    r"\b(?:furthermore|moreover|therefore|consequently|in conclusion|nevertheless|additionally|in addition)\b",
+    re.IGNORECASE,
+)
+STIFF_OPENERS = re.compile(r"^(?:of course,|in the end,|however,|meanwhile,)\s", re.IGNORECASE)
+LITERAL_ORDINALS = re.compile(r"^(?:first|second|third|fourth|fifth),\s", re.IGNORECASE)
 
 
 class CheckFatal(RuntimeError):
@@ -230,8 +240,52 @@ def _check_storyboard_text(board: Storyboard, report: Report) -> None:
         missing = [shot.id for shot, has in zip(board.shots, english) if not has]
         _add(report, "warn", "SB008", f"英文只覆盖了部分镜头；缺 narration_en 的镜头：{missing}",
              "storyboard.json")
+    _check_spoken_english(board, report)
     _check_diagrams(board, report)
     _check_diagram_plan_freshness(report.folder, report)
+
+
+def _check_spoken_english(board: Storyboard, report: Report) -> None:
+    """Warn (SB011) when English narration reads like stiff written translationese instead of spoken speech."""
+    en_shots = [(shot.id, shot.narration_en.strip()) for shot in board.shots if shot.narration_en.strip()]
+    if not en_shots:
+        return
+
+    uncontracted_hits: list[str] = []
+    essay_hits: list[str] = []
+    stiff_openers: list[int] = []
+    ordinal_openers: list[int] = []
+    long_shots: list[str] = []
+
+    for sid, text in en_shots:
+        for m in STIFF_UNCONTRACTED.finditer(text):
+            uncontracted_hits.append(f"镜{sid}:'{m.group(0)}'")
+        for m in ESSAY_TRANSITIONS.finditer(text):
+            essay_hits.append(f"镜{sid}:'{m.group(0)}'")
+        if STIFF_OPENERS.search(text):
+            stiff_openers.append(sid)
+        if LITERAL_ORDINALS.search(text):
+            ordinal_openers.append(sid)
+        words = re.findall(r"[A-Za-z0-9]+(?:['’][A-Za-z]+)?", text)
+        if len(words) > 24:
+            long_shots.append(f"镜{sid}({len(words)}词)")
+
+    notes: list[str] = []
+    if len(uncontracted_hits) >= 2:
+        sample = "、".join(uncontracted_hits[:4])
+        notes.append(f"未缩略书面表达较多（{sample}），建议改用 don't/doesn't/it's 等口语缩略")
+    if essay_hits:
+        sample = "、".join(essay_hits[:3])
+        notes.append(f"含书面论文连接词（{sample}），建议改用自然口语过渡")
+    if len(stiff_openers) >= 2:
+        notes.append(f"多处书面直译句首（镜头 {stiff_openers[:4]}），建议改用更自然的口语起句")
+    if len(ordinal_openers) >= 3:
+        notes.append(f"连续出现中式直译序数词（First/Second/Third...，镜头 {ordinal_openers[:5]}），建议改用 One:/Two: 或更自然的口播节奏")
+    if long_shots:
+        notes.append(f"单镜英文偏长（{'、'.join(long_shots[:3])}），建议拆短到 6–16 词一口气说完")
+
+    if notes:
+        _add(report, "warn", "SB011", "英文旁白偏书面/直译：" + "；".join(notes), "storyboard.json")
 
 
 def _check_quote_and_highlight(shot, report: Report) -> None:
@@ -475,6 +529,21 @@ def _check_one_beat(beat_id, beat, props, shot_ids, all_keys, keys_dynamic, repo
     else:
         for index, station in enumerate(stations, 1):
             _check_station(beat_id, index, station, props, shot_ids, all_keys, keys_dynamic, report)
+
+    front = beat.get("front")
+    if front is DYNAMIC:
+        _add(report, "warn", "BEATS009", "front 是动态写法，跳过正面姿态检查", where)
+    elif front is not None:
+        if not isinstance(front, (tuple, list)) or len(front) != 2:
+            _add(report, "error", "BEATS004", "front 需要 (转身秒数, [姿态切换秒数])", where)
+        else:
+            at, fades = front
+            if at is DYNAMIC or fades is DYNAMIC or (isinstance(fades, (tuple, list)) and DYNAMIC in fades):
+                _add(report, "warn", "BEATS009", "front 的时间是动态写法，跳过时间检查", where)
+            elif not _is_number(at) or at < 0 or not isinstance(fades, (tuple, list)):
+                _add(report, "error", "BEATS004", "front 需要非负的转身时间和切换时间列表", where)
+            elif any(not _is_number(t) or t < at for t in fades) or list(fades) != sorted(fades):
+                _add(report, "error", "BEATS004", "front 的切换时间必须按顺序排列并从转身开始", where)
 
     hold = beat.get("hold")
     if hold is DYNAMIC:
@@ -843,6 +912,11 @@ def _check_one_timeline(timeline: dict, board: Storyboard, folder: Path, lang: s
     voice = folder / "build" / f"voice{tag}.wav"
     if not voice.exists():
         _add(report, "error", "VOICE001", f"有 timeline 但缺少 build/voice{tag}.wav", "build/")
+    elif timeline.get("voice_sha256"):
+        from ..run_manifest import sha256_file
+
+        if timeline["voice_sha256"] != sha256_file(voice):
+            _add(report, "error", "VOICE002", "时间线和音轨来自不同的配音结果，请重新生成时间线", name)
 
 
 # ---------------------------------------------------------------- output

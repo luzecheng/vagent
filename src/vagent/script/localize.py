@@ -42,10 +42,16 @@ Chinese (zh): keep the author's wording and viewpoint. Only make light edits tha
 when spoken (e.g. a missing connective, an awkward repetition). Never change the meaning, never add claims,
 never soften or strengthen the opinion. Most sentences should be returned unchanged.
 
-English (en): do NOT translate literally. Rewrite each line the way a native speaker in the X (Twitter)
-crypto / investing / mindset community would say it: concise, punchy, rhythmic, plain words, no clichés,
-no hashtags, no emojis. Keep the same idea, order and stance; keep every number exactly as given and do
-not add numbers, facts, or promises that are not in the Chinese. One English line per Chinese sentence id.
+English (en): do NOT translate literally. Transcreate each line into natural, conversational spoken English
+as if a sharp creator is talking directly to a friend in a YouTube Short or podcast:
+- Use everyday spoken contractions (don't, doesn't, isn't, won't, you're, we're, it's, that's, here's).
+- Break up Chinese sentence structures; speak directly to "you" / "we" with plain active verbs and short
+  punchy clauses (6–16 words per beat).
+- Avoid stiff written transitions (Furthermore, Therefore, Moreover, Of course, In the end) and robotic
+  ordinal lists (First, ... Second, ... Third, ... Fourth, ... Fifth, ...); use natural spoken pacing
+  (One: ... Two: ... or First, ask... Next, ask...).
+- No clichés, no hashtags, no emojis. Keep the exact same core idea, order, stance, and numbers — never
+  add facts, numbers, or promises that are not in the Chinese. One English line per Chinese sentence id.
 """
 
 

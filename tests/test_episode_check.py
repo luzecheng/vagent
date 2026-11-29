@@ -553,7 +553,9 @@ def test_robot_story_checks_pre_render_strictly_then_proceeds(tmp_path, monkeypa
     monkeypatch.setattr(rs, "load_beats", lambda folder: object())
     monkeypatch.setattr(rs, "merged_timeline", lambda folder, lang: {"duration": 4.0, "shots": []})
     monkeypatch.setattr(rs, "normalize_timeline", lambda timeline: timeline)
-    monkeypatch.setattr(rs, "sheet", lambda film, out, at: None)
+    monkeypatch.setattr(rs, "sheet", lambda film, out, **kwargs: None)
+    monkeypatch.setattr(rs, "layout_samples", lambda film: [])
+    monkeypatch.setattr(rs, "sky_layout_warnings", lambda film, samples: [])
 
     class FakeFilm:
         renderer_trace = []
@@ -897,3 +899,44 @@ def test_invalid_utf8_is_a_clean_error(tmp_path):
     path.write_bytes(b"\xff\xfe")
     parsed = parse(path)
     assert parsed.error and "读不了" in parsed.error
+
+
+@pytest.mark.parametrize("front", [True, (0.1, None), (0.6, [0.2]), (0.6, [1.2, 0.9])])
+def test_rejects_front_settings_that_break_rendering(tmp_path, front):
+    folder = _episode(tmp_path)
+    beats = folder / "robot2/beats.py"
+    beats.write_text(BEATS_OK.replace('dict(walk=2.0, pose="think")',
+                                     f'dict(walk=2.0, pose="think", front={front!r})'))
+    report = check_folder(folder, phase="pre-render")
+    assert any(row.code == "BEATS004" and "front" in row.message for row in report.issues)
+
+
+def test_pre_render_rejects_voice_from_another_timeline(tmp_path):
+    folder = _episode(tmp_path, timeline={**TIMELINE_OK, "voice_sha256": "wrong-file"})
+    report = check_folder(folder, phase="pre-render")
+    assert "VOICE002" in _codes(report)
+
+
+def test_sb011_warns_on_stiff_written_english_translationese(tmp_path):
+    board = _board([
+        {"id": 1, "narration": "第一句。", "scene": "walk",
+         "narration_en": "Of course, we should not just ask for a conclusion; furthermore, it does not guarantee accuracy."},
+        {"id": 2, "narration": "第二句。", "scene": "walk",
+         "narration_en": "In the end, you should not hand over your judgment."},
+    ])
+    report = check_folder(_episode(tmp_path, board=board), phase="pre-tts")
+    assert any(i.code == "SB011" and i.level == "warn" for i in report.issues)
+
+
+def test_sb011_passes_natural_conversational_english(tmp_path):
+    diagram = {"kind": "flow", "motif": "generic", "labels": ["想法", "工具"], "icons": []}
+    board = _board([
+        {"id": 1, "narration": "第一句。", "scene": "walk",
+         "narration_en": "Don't just ask AI for a quick answer.",
+         "diagram_zh": diagram, "diagram_en": diagram},
+        {"id": 2, "narration": "第二句。", "scene": "walk",
+         "narration_en": "Make it show its work—evidence you can actually test.",
+         "diagram_zh": diagram, "diagram_en": diagram},
+    ])
+    report = check_folder(_episode(tmp_path, board=board), phase="pre-tts")
+    assert not any(i.code == "SB011" for i in report.issues)
