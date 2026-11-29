@@ -591,3 +591,32 @@ def test_emotional_sky_mood_lighting_tints_world_and_crossfades_smoothly(tmp_pat
     film_off = robot_story.Film(tmp_path / "off", tl, 1080, 1920, beats_off, "zh")
     assert film_off.shot_moods[0] == "tension"
     assert film_off._mood_tint_at(2.0) is None
+
+
+def test_cover_subtitle_wraps_within_safe_margins_and_never_clips(tmp_path):
+    import cairo
+    from types import SimpleNamespace
+    from robotfilm import robot_story
+
+    tl = {
+        "duration": 6.0,
+        "cover": {
+            "title": "What's an AI Harness?",
+            "subtitle": "Models bring intelligence. Harnesses turn it into action.",
+        },
+        "shots": [{"id": 1, "start": 0.0, "end": 6.0, "voice_end": 5.5, "narration": "Hello."}],
+    }
+    beats = SimpleNamespace(PROPS=[], MACHINE=None, BEATS={1: {}})
+    film = robot_story.Film(tmp_path, tl, 1080, 1920, beats, "en")
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1080, 1920)
+    cr = cairo.Context(surf)
+    film._cover(cr, 0.2)
+    surf.flush()
+    img = np.ndarray((1920, 1080, 4), np.uint8, surf.get_data())
+    # Subtitle sits around y in [650..900]; check pure white subtitle text pixels (R,G,B > 210)
+    sub_band = img[650:900, :, :]
+    white_mask = (sub_band[..., 0] > 210) & (sub_band[..., 1] > 210) & (sub_band[..., 2] > 210)
+    assert white_mask.sum() > 200, "cover subtitle should render visibly"
+    # Left 30px and right 30px edges MUST be completely clear of clipped subtitle glyphs
+    assert white_mask[:, :30].sum() == 0, "cover subtitle clipped on left edge!"
+    assert white_mask[:, -30:].sum() == 0, "cover subtitle clipped on right edge!"

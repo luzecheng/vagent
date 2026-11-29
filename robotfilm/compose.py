@@ -218,10 +218,12 @@ class Film:
         cr.set_source(shade)
         cr.paint()
         cx = W * PW["x"] if self.portrait else W / 2
+        safe_w = max(120 * u, min(cx - 48 * u, W - cx - 48 * u) * 2.0)
         title_width = float(getattr(getattr(self, "ep", None), "COVER_TITLE_WIDTH", PW["title_width"] if self.portrait else 0.8))
         title_size = float(getattr(getattr(self, "ep", None), "COVER_TITLE_SIZE", 112 if self.portrait else 96))
         title_top = float(getattr(getattr(self, "ep", None), "COVER_TITLE_TOP", PW["title_top"] if self.portrait else 0.86))
-        rows, size = quote_lines(cr, cover["title"], W * (title_width if self.portrait else 0.8), title_size * u)
+        title_max_w = min(W * (title_width if self.portrait else 0.8), safe_w)
+        rows, size = quote_lines(cr, cover["title"], title_max_w, title_size * u)
         # portrait: where the 「一笔」 film puts it (story/render.py); landscape: below the robot's feet, where
         # subtitles go later
         top = H * title_top if self.portrait else H * 0.86 - len(rows) * size * 1.3
@@ -229,8 +231,12 @@ class Film:
             text(cr, row, size, cx, top + size * 0.65 + n * size * 1.3, GOLD, a=a, weight=cairo.FONT_WEIGHT_BOLD, glow=a)
         if cover.get("subtitle"):
             subtitle_size = float(getattr(getattr(self, "ep", None), "COVER_SUBTITLE_SIZE", 42 if self.portrait else 44))
-            text(cr, cover["subtitle"], subtitle_size * u, cx, top + len(rows) * size * 1.3 + 34 * u,
-                 WHITE, a=a * 0.95)
+            sub_width = float(getattr(getattr(self, "ep", None), "COVER_SUBTITLE_WIDTH", PW["width"] if self.portrait else 0.82))
+            sub_max_w = min(W * sub_width, safe_w)
+            sub_rows, sub_size = fit_rows(cr, str(cover["subtitle"]), subtitle_size * u, sub_max_w)
+            sub_y0 = top + len(rows) * size * 1.3 + 34 * u
+            for n, srow in enumerate(sub_rows):
+                text(cr, srow, sub_size, cx, sub_y0 + n * sub_size * 1.38, WHITE, a=a * 0.95)
 
     show_cover = True        # the title card over the first seconds
     show_quotes = True       # the gold quote lines
