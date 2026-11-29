@@ -345,14 +345,18 @@ def _pick_act_motif(strategy: TaskStrategy, text: str, available: list[str]) -> 
         return None
     s = str(text or "")
 
-    # Visual-Metaphor-First cross-strategy matching (zero-sentence geometric/physical idioms)
+    # Plan A + C: Hard-Matched Concrete Visual Primitives FIRST (strict 1-to-1 physical/domain isomorphism;
+    # never slap arbitrary labels onto generic abstract shapes)
     metaphor_rules: tuple[tuple[str, str], ...] = (
+        (r"推高.*收益率|收益率.*飙升|风险补偿|风险溢价|市场风险|冲击.*拉升|yield.*spike|pushing up yields|risk premium|bond yields", "build_shock_yield_curve"),
+        (r"冰山|水面之下|表面.*深层|不会.*自动消失|选举会改变谁.*不会让问题|深层问题|iceberg|beneath the surface|won't.*disappear", "build_iceberg_reveal"),
+        (r"去伪存真|筛选|过滤.*噪音|粒子.*筛|事实、数据和实践来检验|实践检验|sieve|filter out|separate.*signal", "build_particle_sieve"),
         (r"专注|分心|失焦|噪音|干扰|聚焦|信噪比|只看重点|focus|distract|signal.*noise|blur out", "build_spotlight_defocus"),
         (r"灾难化|过度焦虑|放大风险|创伤|疤痕|多年以后|长远来看|放大担忧|catastroph|scar|zoom out|blown out of proportion", "build_scale_distortion"),
         (r"绕弯|直达|一目了然|省去|直击本质|直接看到|绕远路|detour|straight to|shortcut|direct hit", "build_direct_vs_detour"),
         (r"四千周|有限时间|珍惜时间|剩余时间|时间流逝|寿命|倒计时|有限资源|配额|four thousand weeks|finite time|budget|weeks left", "build_dot_matrix_budget"),
         (r"选择决定|备选方案|人生是选择|分叉|不同路径|取舍|机会成本|不同的人生|alternatives|rule out|fork|paths|choices shape", "build_choice_bifurcation"),
-        (r"视角|立场|角度|盲区|没有绝对事实|换个角度|逻辑严密.*不一定|perspective|angle|blind spot|different view|looks logical", "build_perspective_morph"),
+        (r"视角|立场|角度|没有绝对事实|换个角度|逻辑严密.*不一定|perspective|angle|different view", "build_perspective_morph"),
         (r"平衡|权衡|天平|杠杆|边界|责任交给|提效.*责任|效率.*判断|balance|trade-?off|fulcrum|leverage|judgment", "build_balance_fulcrum"),
     )
     for pattern, motif in metaphor_rules:

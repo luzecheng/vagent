@@ -456,6 +456,9 @@ def test_visual_metaphor_first_motifs_are_registered_routed_and_sfx_extracted(tm
     from robotfilm.robot_story import _resolve_sfx_events
 
     expected = (
+        "iceberg_reveal",
+        "shock_yield_curve",
+        "particle_sieve",
         "spotlight_defocus",
         "scale_distortion",
         "direct_vs_detour",
@@ -469,43 +472,48 @@ def test_visual_metaphor_first_motifs_are_registered_routed_and_sfx_extracted(tm
         assert name in mk.METAPHOR_MOTIFS
         assert callable(getattr(mk, f"build_{name}"))
 
-    # Act-level semantic metaphor routing
+    # Act-level semantic metaphor routing (Plan A + C: concrete domain-native primitives first)
     cases = [
+        ("选举会改变谁来处理问题，却不会让深层问题自动消失。", "build_iceberg_reveal"),
+        ("如果财政争执引发偿付疑虑，投资者会要求更高的风险补偿，推高短期国债收益率。", "build_shock_yield_curve"),
+        ("最终仍然需要通过事实、数据和实践来检验，去伪存真。", "build_particle_sieve"),
         ("专注就是让不重要的噪音和干扰全部失焦。", "build_spotlight_defocus"),
         ("很多时候你只是在灾难化想象，多年以后创伤只是一道疤痕。", "build_scale_distortion"),
         ("与其绕弯解释，不如用画面直达本质。", "build_direct_vs_detour"),
         ("人生只有四千周，珍惜有限时间。", "build_dot_matrix_budget"),
         ("人生是选择出来的，今天的选择会分叉出不同的未来路径。", "build_choice_bifurcation"),
-        ("换个视角看问题，逻辑严密也不一定代表没有盲区。", "build_perspective_morph"),
+        ("换个视角看问题，逻辑严密也不一定代表没有立场差异。", "build_perspective_morph"),
         ("借助 AI 提高效率，但保持平衡不把判断责任交给 AI。", "build_balance_fulcrum"),
     ]
     for sample, want_motif in cases:
         dec = route_script(sample)
         assert dec.acts[0].motif == want_motif, (sample, dec.acts[0].motif, want_motif)
 
-    # Automatic Micro-SFX extraction for visual-metaphor tracker animations
+    # Automatic Micro-SFX extraction for concrete + visual-metaphor tracker animations
     ep = tmp_path / "ep_metaphor"
     (ep / "robot2").mkdir(parents=True)
     sky = ep / "robot2/manim_sky_zh.py"
     sky.write_text(
         'self.fade_in_panel(at=1.50, run_time=0.45)\n'
         'self.sync_to(3.0)\n'
-        'self.go(m1["focus"].animate.set_value(1.0), run_time=2.4)\n'
-        'self.sync_to(9.0)\n'
-        'self.go(m2["beam"].animate.set_value(1.0), run_time=2.0)\n'
-        'self.sync_to(15.0)\n'
+        'self.go(m0["reveal"].animate.set_value(1.0), run_time=2.2)\n'
+        'self.sync_to(8.0)\n'
+        'self.go(m1["shock"].animate.set_value(1.0), run_time=2.4)\n'
+        'self.sync_to(14.0)\n'
+        'self.go(m2["flow"].animate.set_value(1.0), run_time=2.0)\n'
+        'self.sync_to(19.0)\n'
         'self.go(m3["stage"].animate.set_value(1.0), run_time=1.5)\n'
-        'self.sync_to(20.0)\n'
+        'self.sync_to(24.0)\n'
         'self.go(m4["tilt"].animate.set_value(0.0), run_time=2.0)\n',
         encoding="utf-8",
     )
     beats = SimpleNamespace(MANIM_SKY_OVERLAY={"zh": {"script": "robot2/manim_sky_zh.py"}})
-    tl = {"duration": 26.0, "shots": [{"id": 1, "start": 0.0, "end": 26.0}]}
+    tl = {"duration": 30.0, "shots": [{"id": 1, "start": 0.0, "end": 30.0}]}
     events = _resolve_sfx_events(beats, tl, "zh", folder=ep)
     names = [e[1] for e in events]
     assert "whoosh-short" in names
     assert "chime" in names
-    assert len(events) >= 5
+    assert len(events) >= 6
 
 
 

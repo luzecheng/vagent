@@ -1691,12 +1691,12 @@ def _extract_manim_sfx_events(script_path: Path, duration: float) -> list[tuple[
             rt = float(m_rt.group(1)) if m_rt else 3.5
             raw_events.append((cur_t + 0.15, "click", 0.24))
             raw_events.append((cur_t + rt * 0.84, "chime", 0.26))
-        elif ".animate.set_value(" in s and any(k in s for k in ('"beam"', "'beam'", '"focus"', "'focus'", '"tilt"', "'tilt'")):
+        elif ".animate.set_value(" in s and any(k in s for k in ('"beam"', "'beam'", '"focus"', "'focus'", '"tilt"', "'tilt'", '"shock"', "'shock'")):
             m_rt = re.search(r"run_time\s*=\s*([0-9.]+)", s)
             rt = float(m_rt.group(1)) if m_rt else 1.8
             raw_events.append((cur_t + 0.06, "whoosh-short", 0.22))
             raw_events.append((cur_t + rt * 0.78, "chime", 0.26))
-        elif ".animate.set_value(" in s and any(k in s for k in ('"stage"', "'stage'", '"expand"', "'expand'", '"grow"', "'grow'", '"spent"', "'spent'")):
+        elif ".animate.set_value(" in s and any(k in s for k in ('"stage"', "'stage'", '"expand"', "'expand'", '"grow"', "'grow'", '"spent"', "'spent'", '"reveal"', "'reveal'", '"flow"', "'flow'")):
             raw_events.append((cur_t + 0.08, "whoosh-short", 0.22))
         elif ".animate.set_value(" in s and ("compress" in s or "meter" in s or "tracker_b" in s):
             raw_events.append((cur_t + 0.05, "pop", 0.22))

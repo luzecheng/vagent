@@ -62,10 +62,16 @@ MOTIFS = (
     "choice_bifurcation",
     "perspective_morph",
     "balance_fulcrum",
+    "iceberg_reveal",
+    "shock_yield_curve",
+    "particle_sieve",
 )
 
-# Pure visual-metaphor primitives that pass the Mute-Text Test (<= 4 short anchor labels)
+# Concrete visual-metaphor & physical-mechanism primitives (domain-native, never generic label-slapping)
 METAPHOR_MOTIFS = (
+    "iceberg_reveal",
+    "shock_yield_curve",
+    "particle_sieve",
     "spotlight_defocus",
     "scale_distortion",
     "direct_vs_detour",
@@ -194,16 +200,16 @@ def footer_pill(
 
 
 def frosted_panel():
-    """Standard 9.56x5.56 frosted midnight glass backdrop."""
+    """Standard 9.56x5.56 high-contrast midnight glass backdrop (0.78 opacity for crisp mobile legibility)."""
     return RoundedRectangle(
         width=9.56,
         height=5.56,
         corner_radius=0.28,
         fill_color=C_PANEL,
-        fill_opacity=0.54,
+        fill_opacity=0.78,
         stroke_color=C_BORDER,
-        stroke_width=1.8,
-        stroke_opacity=0.55,
+        stroke_width=2.0,
+        stroke_opacity=0.72,
     )
 
 
@@ -2950,5 +2956,382 @@ def build_balance_fulcrum(
         "dynamic": dyn,
         "all": VGroup(static_grp, dyn),
     }
+
+
+# ---------------------------------------------------------------------------
+# Plan C: High-Semantics Concrete Domain Primitives (Zero Generic Label-Slapping)
+# Every primitive has an immediately recognizable 0.1s physical/domain shape:
+#   - build_iceberg_reveal: 15% surface tip vs 85% submerged faceted iceberg strata
+#   - build_shock_yield_curve: external shock bolt spiking a financial yield/risk curve red
+#   - build_particle_sieve: 24 streaming particles filtered by a golden reality mesh
+# ---------------------------------------------------------------------------
+
+def build_iceberg_reveal(
+    *,
+    surface_label: str = "选举换人",
+    surface_sub: str = "表面变化",
+    waterline_label: str = "水面之下",
+    layers: list[tuple[str, str]] | None = None,
+    tip_color: str = C_GOLD,
+    water_color: str = "#38BDF8",
+) -> dict:
+    """Iconic Iceberg metaphor: small glowing tip above water (15%) vs massive faceted submerged mass (85%) lighting up in 3 strata.
+
+    Animate by playing ``reveal.animate.set_value(1.0)`` (0.0 = only surface tip visible, 1.0 = all 3 submerged strata illuminated).
+    """
+    strata = list(layers or [
+        ("债务压力", C_RED),
+        ("财富与价值观分歧", C_GOLD),
+        ("地缘 · 气候 · 技术挑战", "#38BDF8"),
+    ])[:3]
+
+    water_y = 0.68
+    cx = -1.15  # Shift iceberg slightly left so right-hand depth callouts sit cleanly with zero crowding
+
+    # Deep ocean tint below waterline inside safe bounds
+    ocean_bg = RoundedRectangle(
+        width=8.60, height=2.92, corner_radius=0.16,
+        fill_color="#071A2F", fill_opacity=0.58, stroke_width=0,
+    ).move_to([0.0, water_y - 1.46, 0.0])
+
+    # Crisp shimmering waterline
+    w_pts = [
+        np.array([-4.30 + 8.60 * (i / 40.0), water_y + 0.035 * math.sin(i * 0.65), 0.0])
+        for i in range(41)
+    ]
+    waterline = VMobject(stroke_color=water_color, stroke_width=3.2, stroke_opacity=0.88)
+    waterline.set_points_smoothly(w_pts)
+    water_glow = VMobject(stroke_color=water_color, stroke_width=9.0, stroke_opacity=0.16)
+    water_glow.set_points_smoothly(w_pts)
+
+    # Above-water tip (crisp sunlit faceted triangle, 15% of total mass)
+    tip_left = Polygon(
+        np.array([cx - 0.96, water_y, 0.0]),
+        np.array([cx - 0.06, 2.02, 0.0]),
+        np.array([cx + 0.14, water_y, 0.0]),
+        fill_color="#FEF3C7", fill_opacity=0.92, stroke_color=tip_color, stroke_width=2.2,
+    )
+    tip_right = Polygon(
+        np.array([cx + 0.14, water_y, 0.0]),
+        np.array([cx - 0.06, 2.02, 0.0]),
+        np.array([cx + 1.04, water_y, 0.0]),
+        fill_color="#D97706", fill_opacity=0.72, stroke_color=tip_color, stroke_width=2.2,
+    )
+    tip_tag = pill(surface_label, size=20, color=tip_color, fill="#1E180B", stroke=tip_color, px=0.22, py=0.09, max_w=3.2)
+    tip_tag.move_to([2.35, 1.54, 0.0])
+    tip_leader = Line([cx + 0.45, 1.48, 0.0], [tip_tag.get_left()[0] - 0.08, 1.54, 0.0], color=tip_color, stroke_width=2.2)
+    tip_sub_mob = txt(surface_sub, size=15, color=C_MUTED, weight=NORMAL, max_w=2.8).move_to([2.35, 1.06, 0.0]) if surface_sub else VGroup()
+    wl_lbl = txt(waterline_label, size=15, color=water_color, weight=NORMAL, max_w=2.2).move_to([-3.60, water_y + 0.24, 0.0])
+
+    static_grp = VGroup(ocean_bg, water_glow, waterline, tip_left, tip_right, tip_leader, tip_tag, tip_sub_mob, wl_lbl).set_z_index(2)
+
+    reveal = ValueTracker(0.0)
+
+    # Three massive crystalline submerged facets spanning y in [0.68 -> -2.06]
+    # Stratum polygons widen dramatically underwater, then taper to a deep crystalline keel
+    stratum_polys = [
+        # Upper submerged shelf (y: 0.68 -> -0.22)
+        [
+            (cx - 0.96, water_y), (cx + 1.04, water_y),
+            (cx + 1.88, -0.22), (cx - 1.98, -0.22),
+        ],
+        # Mid submerged mass (y: -0.22 -> -1.16)
+        [
+            (cx - 1.98, -0.22), (cx + 1.88, -0.22),
+            (cx + 1.52, -1.16), (cx - 1.66, -1.16),
+        ],
+        # Deep crystalline keel (y: -1.16 -> -2.06)
+        [
+            (cx - 1.66, -1.16), (cx + 1.52, -1.16),
+            (cx + 0.25, -2.06), (cx - 0.38, -2.00),
+        ],
+    ]
+    call_ys = [0.22, -0.68, -1.58]
+
+    def _build_submerged():
+        u = max(0.0, min(1.0, float(reveal.get_value())))
+        g = VGroup()
+
+        # Subtle ghost outline of entire submerged iceberg even before lighting up
+        full_hull = Polygon(
+            np.array([cx - 0.96, water_y, 0.0]),
+            np.array([cx + 1.04, water_y, 0.0]),
+            np.array([cx + 1.88, -0.22, 0.0]),
+            np.array([cx + 1.52, -1.16, 0.0]),
+            np.array([cx + 0.25, -2.06, 0.0]),
+            np.array([cx - 0.38, -2.00, 0.0]),
+            np.array([cx - 1.66, -1.16, 0.0]),
+            np.array([cx - 1.98, -0.22, 0.0]),
+            fill_color="#0D2847", fill_opacity=0.35 + 0.32 * u,
+            stroke_color=water_color, stroke_width=2.0, stroke_opacity=0.30 + 0.55 * u,
+        )
+        g.add(full_hull)
+
+        # Facet ridge line down the submerged crystal for 3D depth
+        g.add(Line([cx + 0.14, water_y, 0.0], [cx + 0.02, -2.02, 0.0], stroke_color=water_color, stroke_width=1.6, stroke_opacity=0.25 + 0.35 * u))
+
+        # Progressively illuminate each depth stratum + right-hand callout pill
+        n = len(strata)
+        for idx, ((lbl, col), pts, cy) in enumerate(zip(strata, stratum_polys, call_ys)):
+            t0 = idx / float(n)
+            t1 = (idx + 0.85) / float(n)
+            lu = max(0.0, min(1.0, (u - t0) / max(0.05, t1 - t0)))
+            if lu <= 0.02:
+                continue
+            e = rate_functions.ease_out_cubic(lu)
+            poly = Polygon(
+                *[np.array([px, py, 0.0]) for px, py in pts],
+                fill_color=col, fill_opacity=0.22 * e,
+                stroke_color=col, stroke_width=2.6, stroke_opacity=0.88 * e,
+            )
+            g.add(poly)
+
+            # Right-hand anchor badge aligned cleanly with leader line
+            edge_x = max(px for px, _ in pts)
+            c_pill = pill(lbl, size=19, color=col, fill="#0D192E", stroke=col, px=0.20, py=0.08, max_w=3.2)
+            c_pill.move_to([2.48, cy, 0.0])
+            c_pill.set_opacity(e)
+            ldr = Line([edge_x + 0.05, cy, 0.0], [c_pill.get_left()[0] - 0.06, cy, 0.0], color=col, stroke_width=2.2, stroke_opacity=e)
+            dot = Dot([edge_x, cy, 0.0], radius=0.07, color=col, fill_opacity=e)
+            g.add(ldr, dot, c_pill)
+        return g
+
+    dyn = always_redraw(_build_submerged).set_z_index(10)
+    return {
+        "reveal": reveal,
+        "progress": reveal,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
+
+def build_shock_yield_curve(
+    *,
+    y_label: str = "短期国债收益率",
+    x_label: str = "时间",
+    baseline_label: str = "平稳区间",
+    shock_label: str = "政治对抗 · 偿付疑虑",
+    spike_label: str = "风险溢价飙升 ↑",
+    base_color: str = C_MINT,
+    shock_color: str = C_RED,
+    accent_color: str = C_GOLD,
+) -> dict:
+    """Domain-native financial/macro shock transmission chart: calm flat baseline struck by a political/risk shock, spiking crimson upward.
+
+    Animate by playing ``shock.animate.set_value(0.42)`` (calm baseline) then ``shock.animate.set_value(1.0)`` (shock impact + red yield spike).
+    """
+    axes = Axes(
+        x_range=[0, 10, 2],
+        y_range=[0, 10, 2.5],
+        x_length=7.40,
+        y_length=3.35,
+        tips=False,
+        axis_config={"color": C_BORDER, "stroke_width": 2.6, "include_numbers": False},
+    ).move_to([0.15, -0.24, 0.0])
+
+    grid = VGroup()
+    for yv in (2.5, 5.0, 7.5, 10.0):
+        grid.add(DashedLine(axes.c2p(0, yv), axes.c2p(10, yv), color=C_BORDER, stroke_width=1.2, stroke_opacity=0.38, dash_length=0.09))
+
+    yl = txt(y_label, size=17, color=C_MUTED, max_w=2.35)
+    yl.move_to([axes.get_left()[0] + yl.width / 2.0, axes.get_top()[1] + 0.36, 0.0])
+    xl = txt(x_label, size=16, color=C_MUTED, weight=NORMAL, max_w=2.0).move_to([axes.get_right()[0] - 0.32, axes.get_bottom()[1] - 0.28, 0.0])
+    static_grp = VGroup(axes, grid, yl, xl).set_z_index(2)
+
+    shock_x = 4.2
+
+    def _yield_fn(x: float) -> float:
+        if x <= shock_x:
+            return 2.6 + 0.22 * math.sin(x * 1.4)
+        dx = x - shock_x
+        # Sharp risk-premium surge with realistic jitter
+        surge = 5.4 * (1.0 - math.exp(-dx * 0.68)) + 0.32 * math.sin(dx * 3.1)
+        return min(9.4, 2.6 + surge)
+
+    shock = ValueTracker(0.02)
+
+    def _build_curve():
+        u = max(0.02, min(1.0, float(shock.get_value())))
+        cur_x = u * 9.6
+        g = VGroup()
+
+        # Segment 1: calm baseline up to min(cur_x, shock_x)
+        x_base_end = min(cur_x, shock_x)
+        if x_base_end > 0.12:
+            c_base = axes.plot(_yield_fn, x_range=[0.05, x_base_end], color=base_color, stroke_width=4.4)
+            g.add(c_base)
+            b_lbl = txt(baseline_label, size=17, color=base_color, max_w=2.6).move_to(axes.c2p(2.0, 1.4))
+            g.add(b_lbl)
+
+        # Shock impact marker at x = shock_x once reached
+        if cur_x >= shock_x - 0.15:
+            imp = min(1.0, (cur_x - (shock_x - 0.15)) / 0.85)
+            p_hit = axes.c2p(shock_x, _yield_fn(shock_x))
+            p_top = axes.c2p(shock_x, 9.8)
+            g.add(DashedLine(axes.c2p(shock_x, 0), p_top, color=shock_color, stroke_width=2.2, stroke_opacity=0.65 * imp, dash_length=0.08))
+            # Dramatic shock arrow striking down into the curve
+            arr = Arrow([p_top[0], p_top[1] - 0.08, 0.0], [p_hit[0], p_hit[1] + 0.14, 0.0], color=shock_color, stroke_width=3.6, buff=0)
+            arr.set_opacity(imp)
+            s_pill = pill(shock_label, size=17, color=shock_color, fill="#2B111A", stroke=shock_color, px=0.18, py=0.08, max_w=3.2)
+            s_pill.move_to([p_top[0] + 0.25, p_top[1] + 0.34, 0.0]).set_opacity(imp)
+            g.add(arr, s_pill)
+            # Impact ripple rings at hit point
+            for r_k in (0.18, 0.36):
+                g.add(Circle(radius=r_k * imp, fill_opacity=0.0, stroke_color=shock_color, stroke_width=2.0, stroke_opacity=0.75 * imp).move_to(p_hit))
+
+        # Segment 2: spiking crimson curve + translucent shaded crimson risk-premium area
+        if cur_x > shock_x + 0.08:
+            c_spike = axes.plot(_yield_fn, x_range=[shock_x, cur_x], color=shock_color, stroke_width=5.2)
+            area = axes.get_area(c_spike, x_range=[shock_x, cur_x], color=shock_color, opacity=0.24)
+            g.add(area, c_spike)
+
+            # Pulsing red terminal dot + floating spike callout
+            tip = axes.c2p(cur_x, _yield_fn(cur_x))
+            g.add(Circle(radius=0.22, fill_color=shock_color, fill_opacity=0.26, stroke_width=0).move_to(tip))
+            g.add(Dot(tip, radius=0.10, color=shock_color))
+
+            if cur_x > shock_x + 1.8:
+                sp_op = min(1.0, (cur_x - (shock_x + 1.8)) / 1.4)
+                sp_pill = pill(spike_label, size=19, color=accent_color, fill="#2A1318", stroke=shock_color, px=0.22, py=0.09, max_w=3.2)
+                sp_pill.move_to(axes.c2p(7.6, 9.2)).set_opacity(sp_op)
+                g.add(sp_pill)
+        else:
+            tip = axes.c2p(cur_x, _yield_fn(cur_x))
+            g.add(Dot(tip, radius=0.09, color=base_color))
+
+        return g
+
+    dyn = always_redraw(_build_curve).set_z_index(10)
+    return {
+        "shock": shock,
+        "progress": shock,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
+
+def build_particle_sieve(
+    *,
+    input_label: str = "海量观点 / 推演",
+    sieve_label: str = "事实 · 数据 · 实践",
+    output_label: str = "可靠结论",
+    reject_label: str = "未经证实 ✗",
+    pass_label: str = "检验通过 ✓",
+    sieve_color: str = C_GOLD,
+    pass_color: str = C_MINT,
+    reject_color: str = C_RED,
+    seed: int = 202615,
+) -> dict:
+    """Physical particle-sieve filter: 24 streaming particles hit a golden vertical mesh — 16 red/hollow noise particles deflect away while 8 mint verified particles pass through into a glowing core.
+
+    Animate by playing ``flow.animate.set_value(1.0)``.
+    """
+    rng = random.Random(int(seed))
+    sieve_x = -0.10
+    core_pos = np.array([2.95, 0.0, 0.0])
+
+    # Golden vertical sieve mesh (two crisp rails + horizontal filter bars)
+    mesh = VGroup(
+        RoundedRectangle(
+            width=0.56, height=3.30, corner_radius=0.14,
+            fill_color="#1D190D", fill_opacity=0.78, stroke_color=sieve_color, stroke_width=2.6,
+        ).move_to([sieve_x, 0.0, 0.0]),
+    )
+    for y_slot in np.linspace(-1.32, 1.32, 9):
+        mesh.add(Line([sieve_x - 0.24, y_slot, 0.0], [sieve_x + 0.24, y_slot, 0.0], stroke_color=sieve_color, stroke_width=1.8, stroke_opacity=0.65))
+
+    sieve_tag = pill(sieve_label, size=18, color=sieve_color, fill="#1E180C", stroke=sieve_color, px=0.20, py=0.08, max_w=3.4)
+    sieve_tag.move_to([sieve_x, 2.04, 0.0])
+    in_tag = txt(input_label, size=18, color=C_MUTED, max_w=2.8).move_to([-2.90, 1.88, 0.0])
+    rej_tag = txt(reject_label, size=17, color=reject_color, max_w=2.6).move_to([-2.40, -1.96, 0.0])
+    pass_tag = txt(pass_label, size=17, color=pass_color, max_w=2.6).move_to([2.95, -1.56, 0.0])
+
+    static_grp = VGroup(mesh, sieve_tag, in_tag, rej_tag, pass_tag).set_z_index(4)
+
+    # Precompute 30 deterministic continuous-stream particles: 10 verified (pass), 20 noise (bounce)
+    particles: list[dict] = []
+    for i in range(30):
+        is_valid = (i % 3 == 0)
+        y0 = rng.uniform(-1.32, 1.32)
+        x0 = -4.05
+        phase = (i / 30.0) + rng.uniform(-0.02, 0.02)
+        bounce_dy = rng.uniform(-1.15, -0.35) if y0 >= 0.0 else rng.uniform(-0.85, -0.25)
+        bounce_dx = rng.uniform(-1.95, -0.80)
+        particles.append({
+            "valid": is_valid,
+            "x0": x0,
+            "y0": y0,
+            "phase": phase % 1.0,
+            "bdx": bounce_dx,
+            "bdy": bounce_dy,
+            "r": 0.090 if is_valid else rng.uniform(0.062, 0.082),
+        })
+
+    flow = ValueTracker(0.0)
+
+    def _build_flow():
+        u = max(0.0, min(1.0, float(flow.get_value())))
+        g = VGroup()
+        hit_x = sieve_x - 0.34
+
+        for p in particles:
+            # Continuous cycling stream so every frame shows incoming, bouncing, and passing particles simultaneously
+            lu = (u * 1.45 + p["phase"]) % 1.0
+            if p["valid"]:
+                if lu < 0.46:
+                    f = lu / 0.46
+                    px = p["x0"] + (hit_x - p["x0"]) * f
+                    py = p["y0"]
+                    tx = max(p["x0"], px - 0.38)
+                    ty = py
+                else:
+                    f = rate_functions.ease_in_out_cubic((lu - 0.46) / 0.54)
+                    px = hit_x + (core_pos[0] - hit_x) * f
+                    py = p["y0"] * (1.0 - f) + core_pos[1] * f
+                    f_prev = max(0.0, f - 0.14)
+                    tx = hit_x + (core_pos[0] - hit_x) * f_prev
+                    ty = p["y0"] * (1.0 - f_prev) + core_pos[1] * f_prev
+                fade_end = 1.0 if lu < 0.90 else max(0.0, (1.0 - lu) / 0.10)
+                g.add(Line([tx, ty, 0.0], [px, py, 0.0], stroke_color=pass_color, stroke_width=2.6, stroke_opacity=0.45 * fade_end))
+                g.add(Circle(radius=p["r"] * 1.9, fill_color=pass_color, fill_opacity=0.22 * fade_end, stroke_width=0).move_to([px, py, 0.0]))
+                g.add(Dot([px, py, 0.0], radius=p["r"], color=pass_color, fill_opacity=0.96 * fade_end))
+            else:
+                if lu < 0.46:
+                    f = lu / 0.46
+                    px = p["x0"] + (hit_x - p["x0"]) * f
+                    py = p["y0"]
+                    op = 0.88
+                else:
+                    f = rate_functions.ease_out_cubic((lu - 0.46) / 0.54)
+                    px = hit_x + p["bdx"] * f
+                    py = max(-1.72, p["y0"] + p["bdy"] * f)
+                    op = max(0.18, 0.88 * (1.0 - 0.72 * f))
+                g.add(Circle(
+                    radius=p["r"], fill_color=reject_color, fill_opacity=0.30 * op,
+                    stroke_color=reject_color, stroke_width=2.2, stroke_opacity=op,
+                ).move_to([px, py, 0.0]))
+
+        # Collector core on the right grows & brightens smoothly with u
+        charge = min(1.0, u * 1.15)
+        core_r = 0.80 + 0.24 * charge
+        g.add(Circle(radius=core_r + 0.30 * charge, fill_color=pass_color, fill_opacity=0.16 * charge, stroke_width=0).move_to(core_pos))
+        g.add(Circle(
+            radius=core_r, fill_color="#0A2429", fill_opacity=0.95,
+            stroke_color=pass_color, stroke_width=2.8 + 1.8 * charge,
+        ).move_to(core_pos))
+        g.add(txt(output_label, size=20, color=C_WHITE, max_w=core_r * 1.72).move_to(core_pos))
+        return g
+
+    dyn = always_redraw(_build_flow).set_z_index(10)
+    return {
+        "flow": flow,
+        "progress": flow,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
 
 
