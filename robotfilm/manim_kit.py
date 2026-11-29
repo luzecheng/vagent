@@ -55,6 +55,27 @@ MOTIFS = (
     "spatial_reflow_checklist",
     "distance_compress_meters",
     "recharge_breather",
+    "spotlight_defocus",
+    "scale_distortion",
+    "direct_vs_detour",
+    "dot_matrix_budget",
+    "choice_bifurcation",
+    "perspective_morph",
+    "balance_fulcrum",
+)
+
+# Pure visual-metaphor primitives that pass the Mute-Text Test (<= 4 short anchor labels)
+METAPHOR_MOTIFS = (
+    "spotlight_defocus",
+    "scale_distortion",
+    "direct_vs_detour",
+    "dot_matrix_budget",
+    "choice_bifurcation",
+    "perspective_morph",
+    "balance_fulcrum",
+    "rolling_snowball",
+    "dual_curve_data",
+    "causal_loop",
 )
 
 import math
@@ -212,6 +233,8 @@ class SkyStageScene(Scene):
     def fade_out_act(self, group, before_t: float, run_time: float = 0.45):
         self.sync_to(max(self._t, float(before_t) - run_time))
         self.go(FadeOut(group), run_time=run_time)
+        # Ensure any independently added static/dynamic submobjects and always_redraw updaters are fully detached
+        self.remove(group, *list(group.submobjects))
 
 
 # ---------------------------------------------------------------------------
@@ -2120,4 +2143,812 @@ def build_recharge_breather(
         "dynamic": dynamic_grp,
         "all": VGroup(static_grp, dynamic_grp),
     }
+
+
+# ---------------------------------------------------------------------------
+# Visual-Metaphor-First Primitives (Zero-Sentence / Mute-Text-Test Motifs)
+# Every primitive conveys its semantics via geometry, proportion, and motion
+# with at most 2–4 ultra-short anchor labels (never sentences inside boxes).
+# ---------------------------------------------------------------------------
+
+def build_spotlight_defocus(
+    *,
+    noise_label: str = "分心",
+    focus_label: str = "专注",
+    accent_color: str = C_GOLD,
+    core_color: str = C_MINT,
+    seed: int = 202611,
+) -> dict:
+    """Optical defocus metaphor: noisy surrounding clutter fades out until only one sharp golden target remains.
+
+    Animate by playing ``focus.animate.set_value(1.0)`` (0.0 = noisy/distracted, 1.0 = laser focused).
+    """
+    rng = random.Random(int(seed))
+    # Precompute deterministic peripheral distractors strictly outside the central focal window
+    clutter: list[tuple[str, float, float, float, float]] = []
+    for _ in range(44):
+        x = rng.uniform(-4.15, 4.15)
+        y = rng.uniform(-2.05, 1.85)
+        if abs(x) < 1.68 and abs(y - 0.02) < 1.05:
+            continue
+        kind = rng.choice(["bar", "dot", "ring", "tick"])
+        w = rng.uniform(0.18, 0.72)
+        h = rng.uniform(0.06, 0.24)
+        clutter.append((kind, x, y, w, h))
+
+    focus = ValueTracker(0.0)
+
+    def _build_dynamic():
+        u = max(0.0, min(1.0, float(focus.get_value())))
+        e = rate_functions.ease_in_out_cubic(u)
+        g = VGroup()
+
+        # 1. Peripheral noise field (crisp & distracting at u=0 -> soft faded ghost at u=1)
+        noise_op = max(0.04, 0.62 * (1.0 - 0.90 * e))
+        # Subtle stadium/banner noise lines across upper edge
+        for row_y in (1.72, 1.46, -1.86):
+            g.add(Line([-4.10, row_y, 0.0], [4.10, row_y, 0.0], stroke_color="#64748B", stroke_width=1.4, stroke_opacity=noise_op * 0.55))
+        for kind, x, y, w, h in clutter:
+            if kind == "bar":
+                g.add(RoundedRectangle(
+                    width=w, height=h, corner_radius=0.03,
+                    fill_color="#94A3B8", fill_opacity=noise_op * 0.42,
+                    stroke_color="#94A3B8", stroke_width=1.2, stroke_opacity=noise_op * 0.85,
+                ).move_to([x, y, 0.0]))
+            elif kind == "dot":
+                g.add(Dot([x, y, 0.0], radius=0.045 + 0.03 * e, color="#94A3B8", fill_opacity=noise_op * 0.80))
+            elif kind == "ring":
+                g.add(Circle(
+                    radius=0.14 + 0.04 * e, fill_opacity=0.0,
+                    stroke_color="#64748B", stroke_width=1.4, stroke_opacity=noise_op * 0.75,
+                ).move_to([x, y, 0.0]))
+            else:
+                g.add(Line([x - w * 0.35, y, 0.0], [x + w * 0.35, y, 0.0], stroke_color="#CBD5E1", stroke_width=1.6, stroke_opacity=noise_op * 0.72))
+
+        # 2. Central optical viewfinder / goalframe + luminous core orb
+        cy = 0.02
+        fw, fh = 3.10 - 0.20 * e, 1.82 - 0.10 * e
+        # Soft ambient glow behind focal target
+        for k, rad in enumerate((1.55, 1.12, 0.72)):
+            g.add(Circle(
+                radius=rad, fill_color=accent_color,
+                fill_opacity=(0.035 + 0.055 * e) * (k + 1) / 3.0,
+                stroke_width=0,
+            ).move_to([0.0, cy, 0.0]))
+
+        # Open golden goalframe / focal aperture (top + left + right + subtle bottom ticks)
+        frame_col = accent_color if e > 0.25 else "#94A3B8"
+        frame_sw = 2.4 + 2.4 * e
+        frame_op = 0.48 + 0.52 * e
+        p_bl = np.array([-fw / 2, cy - fh / 2, 0.0])
+        p_tl = np.array([-fw / 2, cy + fh / 2, 0.0])
+        p_tr = np.array([fw / 2, cy + fh / 2, 0.0])
+        p_br = np.array([fw / 2, cy - fh / 2, 0.0])
+        goal = VMobject(stroke_color=frame_col, stroke_width=frame_sw, stroke_opacity=frame_op)
+        goal.set_points_as_corners([p_bl, p_tl, p_tr, p_br])
+        g.add(goal)
+
+        # Corner optical lock brackets
+        blen = 0.28
+        for sx, sy in ((-1, 1), (1, 1), (-1, -1), (1, -1)):
+            cx0, cy0 = sx * (fw / 2 + 0.14), cy + sy * (fh / 2 + 0.14)
+            brk = VMobject(stroke_color=accent_color, stroke_width=2.6, stroke_opacity=0.20 + 0.80 * e)
+            brk.set_points_as_corners([
+                np.array([cx0 - sx * blen, cy0, 0.0]),
+                np.array([cx0, cy0, 0.0]),
+                np.array([cx0, cy0 - sy * blen, 0.0]),
+            ])
+            g.add(brk)
+
+        # Focal core orb (ball / signal) at lower-center of frame
+        orb_y = cy - fh * 0.24
+        g.add(Circle(
+            radius=0.18 + 0.03 * e, fill_color=core_color if e > 0.45 else C_WHITE,
+            fill_opacity=0.85 + 0.15 * e, stroke_color=accent_color, stroke_width=2.6,
+        ).move_to([0.0, orb_y, 0.0]))
+
+        # Minimal 2-word anchor label crossfading from noise_label -> focus_label
+        if u < 0.45:
+            lbl = txt(noise_label, size=32, color="#E2E8F0", max_w=2.5).move_to([0.0, cy + 0.22, 0.0])
+            lbl.set_opacity(max(0.0, 1.0 - u / 0.45))
+            g.add(lbl)
+        if u > 0.35:
+            lbl2 = txt(focus_label, size=34, color=accent_color, max_w=2.6).move_to([0.0, cy + 0.22, 0.0])
+            lbl2.set_opacity(min(1.0, (u - 0.35) / 0.35))
+            g.add(lbl2)
+
+        return g
+
+    dyn = always_redraw(_build_dynamic).set_z_index(10)
+    return {"focus": focus, "progress": focus, "dynamic": dyn, "all": dyn}
+
+
+def build_scale_distortion(
+    *,
+    mode: str = "halo",
+    core_label: str = "现实",
+    outer_label: str = "灾难化想象",
+    observer_label: str = "",
+    left_label: str = "此刻感受",
+    right_label: str = "多年以后",
+    scar_label: str = "一道疤痕",
+    core_color: str = C_MINT,
+    outer_color: str = C_RED,
+    tree_color: str = "#F5E6C8",
+) -> dict:
+    """Proportion & scale metaphor in two modes:
+
+    - ``mode="halo"``: tiny crisp reality dot vs giant pulsing concentric dashed explosion rings (catastrophizing / risk blast radius).
+    - ``mode="growth"``: split frame comparing a thin sapling with a huge notch vs a towering grown tree where that exact notch is a tiny glowing scar.
+
+    Animate by playing ``expand.animate.set_value(1.0)`` (or ``grow`` / ``progress``).
+    """
+    tracker = ValueTracker(0.0)
+    use_growth = str(mode).lower() == "growth"
+
+    if not use_growth:
+        def _build_halo():
+            u = max(0.0, min(1.0, float(tracker.get_value())))
+            e = rate_functions.ease_out_cubic(u)
+            g = VGroup()
+
+            cx, cy = (0.95, -0.05) if observer_label else (0.0, -0.08)
+            if observer_label:
+                ox = -3.15
+                g.add(Line([ox + 0.38, cy, 0.0], [cx - 0.16, cy, 0.0], stroke_color=C_BORDER, stroke_width=2.0, stroke_opacity=0.65))
+                obs_ring = Circle(radius=0.34, fill_color=C_CARD, fill_opacity=0.95, stroke_color=C_MUTED, stroke_width=2.2).move_to([ox, cy, 0.0])
+                obs_dot = Dot([ox, cy, 0.0], radius=0.09, color=C_WHITE)
+                obs_txt = txt(observer_label, size=18, color=C_MUTED, max_w=1.8).move_to([ox, cy - 0.62, 0.0])
+                g.add(obs_ring, obs_dot, obs_txt)
+
+            # Giant expanding concentric dashed rings around the tiny core
+            if e > 0.02:
+                for ring_i, (base_r, n_seg, op_scale, sw) in enumerate((
+                    (0.72, 16, 0.78, 2.6),
+                    (1.20, 22, 0.56, 2.2),
+                    (1.68, 28, 0.38, 1.8),
+                    (2.08, 34, 0.24, 1.5),
+                )):
+                    rad = 0.20 + (base_r - 0.20) * e
+                    rot = u * (0.45 if ring_i % 2 == 0 else -0.35)
+                    # Translucent tint fill on innermost two rings
+                    if ring_i < 2:
+                        g.add(Circle(
+                            radius=rad, fill_color=outer_color,
+                            fill_opacity=0.055 * e * (2 - ring_i), stroke_width=0,
+                        ).move_to([cx, cy, 0.0]))
+                    seg_ang = (2.0 * math.pi) / n_seg
+                    for k in range(n_seg):
+                        a0 = k * seg_ang + rot
+                        g.add(Arc(
+                            radius=rad, start_angle=a0, angle=seg_ang * 0.52,
+                            arc_center=np.array([cx, cy, 0.0]),
+                            stroke_color=outer_color, stroke_width=sw, stroke_opacity=op_scale * e,
+                        ))
+                o_lbl = txt(outer_label, size=22, color=outer_color, max_w=3.8).move_to([cx, cy + 2.26, 0.0])
+                o_lbl.set_opacity(min(1.0, e * 1.4))
+                g.add(o_lbl)
+
+            # Tiny crisp reality dot at center (stays tiny to dramatize 10x proportion gap!)
+            g.add(Circle(radius=0.22, fill_color=core_color, fill_opacity=0.22, stroke_width=0).move_to([cx, cy, 0.0]))
+            g.add(Dot([cx, cy, 0.0], radius=0.11, color=core_color))
+            c_lbl = txt(core_label, size=18, color=C_WHITE, max_w=2.4).move_to([cx, cy - 0.38, 0.0])
+            g.add(c_lbl)
+            return g
+
+        dyn = always_redraw(_build_halo).set_z_index(10)
+        return {"expand": tracker, "grow": tracker, "progress": tracker, "dynamic": dyn, "all": dyn}
+
+    # Mode = "growth": Split Sapling (huge notch) vs Towering Tree (tiny glowing ember scar)
+    def _build_growth():
+        u = max(0.0, min(1.0, float(tracker.get_value())))
+        e = rate_functions.ease_out_cubic(u)
+        g = VGroup()
+
+        lx, rx = -2.25, 1.95
+        ground_y = -1.52
+
+        # Clean editorial split divider + ground baseline
+        g.add(Line([-0.28, -2.05, 0.0], [-0.28, 2.00, 0.0], stroke_color=C_BORDER, stroke_width=1.6, stroke_opacity=0.45))
+        g.add(Line([-4.15, ground_y, 0.0], [4.15, ground_y, 0.0], stroke_color=C_BORDER, stroke_width=1.6, stroke_opacity=0.45))
+
+        # Left side: thin curved sapling with huge glowing notch taking up 75% of trunk
+        sap = VMobject(stroke_color=tree_color, stroke_width=9.0, stroke_opacity=0.88)
+        sap.set_points_smoothly([
+            np.array([lx - 0.10, ground_y, 0.0]),
+            np.array([lx - 0.08, ground_y + 1.05, 0.0]),
+            np.array([lx + 0.16, ground_y + 1.78, 0.0]),
+            np.array([lx + 0.72, ground_y + 1.38, 0.0]),
+            np.array([lx + 1.02, ground_y + 0.62, 0.0]),
+        ])
+        g.add(sap)
+        # Huge notch cut out of the thin sapling at y = ground_y + 0.88
+        scar_y = ground_y + 0.88
+        g.add(Ellipse(width=0.22, height=0.34, fill_color=C_PANEL, fill_opacity=1.0, stroke_color=outer_color, stroke_width=2.6).move_to([lx - 0.04, scar_y, 0.0]))
+        g.add(txt(left_label, size=20, color=C_MUTED, max_w=3.2).move_to([lx + 0.15, -1.98, 0.0]))
+
+        # Right side: towering thick tree growing via e (0 -> 1)
+        trunk_h = 0.65 + 1.28 * e
+        trunk_w = 0.22 + 0.44 * e
+        trunk_pts = [
+            np.array([rx - trunk_w * 0.62, ground_y, 0.0]),
+            np.array([rx - trunk_w * 0.45, ground_y + trunk_h, 0.0]),
+            np.array([rx + trunk_w * 0.45, ground_y + trunk_h, 0.0]),
+            np.array([rx + trunk_w * 0.62, ground_y, 0.0]),
+        ]
+        g.add(Polygon(*trunk_pts, fill_color=tree_color, fill_opacity=0.92, stroke_width=0))
+
+        # Procedural organic crown branches blooming cleanly inside top safe margin
+        if e > 0.18:
+            b_e = min(1.0, (e - 0.18) / 0.82)
+            crown_y = ground_y + trunk_h - 0.05
+            branch_specs = [
+                (-1.52, 0.96, 5.8), (-1.12, 1.14, 5.0), (-0.64, 1.28, 4.8),
+                (-0.14, 1.34, 4.6), (0.36, 1.30, 4.8), (0.84, 1.18, 5.0),
+                (1.30, 1.00, 5.4), (1.64, 0.80, 4.8),
+            ]
+            for dx, dy, sw in branch_specs:
+                p0 = np.array([rx + dx * 0.08, crown_y, 0.0])
+                pm = np.array([rx + dx * 0.52 * b_e, crown_y + dy * 0.56 * b_e, 0.0])
+                p1 = np.array([rx + dx * b_e, crown_y + dy * b_e, 0.0])
+                br = VMobject(stroke_color=tree_color, stroke_width=sw * (0.4 + 0.6 * b_e), stroke_opacity=0.88)
+                br.set_points_smoothly([p0, pm, p1])
+                g.add(br)
+                # Secondary twigs
+                if b_e > 0.45:
+                    tw_e = (b_e - 0.45) / 0.55
+                    for side in (-1, 1):
+                        tp = p1 + np.array([side * 0.26 * tw_e, 0.22 * tw_e, 0.0])
+                        g.add(Line(pm * 0.35 + p1 * 0.65, tp, stroke_color=tree_color, stroke_width=2.2, stroke_opacity=0.72 * tw_e))
+
+        # The EXACT same scar now looks tiny inside the massive trunk!
+        g.add(Ellipse(width=0.14, height=0.22, fill_color=outer_color, fill_opacity=0.92, stroke_color=C_GOLD, stroke_width=1.8).move_to([rx, scar_y, 0.0]))
+        if e > 0.55:
+            s_op = min(1.0, (e - 0.55) / 0.35)
+            g.add(Line([rx - 0.14, scar_y, 0.0], [rx - 0.85, scar_y, 0.0], stroke_color=outer_color, stroke_width=1.8, stroke_opacity=s_op))
+            s_lbl = txt(scar_label, size=17, color=outer_color, max_w=1.6).move_to([rx - 1.32, scar_y, 0.0])
+            s_lbl.set_opacity(s_op)
+            g.add(s_lbl)
+
+        g.add(txt(right_label, size=20, color=C_GOLD, max_w=3.2).move_to([rx, -1.98, 0.0]))
+        return g
+
+    dyn = always_redraw(_build_growth).set_z_index(10)
+    return {"expand": tracker, "grow": tracker, "progress": tracker, "dynamic": dyn, "all": dyn}
+
+
+def build_direct_vs_detour(
+    *,
+    start_label: str = "你",
+    end_label: str = "观众",
+    direct_label: str = "画面 · 直达",
+    detour_label: str = "绕弯解释",
+    beam_color: str = C_GOLD,
+    end_color: str = C_MINT,
+) -> dict:
+    """Tangled meandering detour curves vs one luminous straight beam striking the target with ripples.
+
+    Animate by playing ``beam.animate.set_value(1.0)``.
+    """
+    sx, ex, cy = -3.45, 3.45, -0.05
+    # Precompute 3 subtle tangled detour curves between start & end
+    detours = VGroup()
+    specs = [
+        (1.38, 1.5, 0.0, 0.34),
+        (-1.18, 2.0, 0.6, 0.28),
+        (0.82, 2.5, -0.4, 0.22),
+    ]
+    for amp, freq, phase, op in specs:
+        pts = [
+            np.array([
+                sx + (ex - sx) * (i / 36.0),
+                cy + math.sin(math.pi * (i / 36.0)) * amp * math.sin(freq * math.pi * (i / 36.0) + phase),
+                0.0,
+            ])
+            for i in range(37)
+        ]
+        curve = VMobject(stroke_color="#64748B", stroke_width=1.8, stroke_opacity=op)
+        curve.set_points_smoothly(pts)
+        detours.add(curve)
+
+    start_dot = VGroup(
+        Circle(radius=0.18, fill_color=beam_color, fill_opacity=0.22, stroke_width=0).move_to([sx, cy, 0.0]),
+        Dot([sx, cy, 0.0], radius=0.09, color=C_WHITE),
+        txt(start_label, size=19, color=C_MUTED, max_w=1.8).move_to([sx, cy - 0.44, 0.0]),
+    )
+    end_dot = VGroup(
+        Circle(radius=0.18, fill_color=end_color, fill_opacity=0.22, stroke_width=0).move_to([ex, cy, 0.0]),
+        Dot([ex, cy, 0.0], radius=0.09, color=end_color),
+        txt(end_label, size=19, color=C_WHITE, max_w=1.8).move_to([ex, cy - 0.44, 0.0]),
+    )
+    static_parts = [detours, start_dot, end_dot]
+    if detour_label:
+        static_parts.append(txt(detour_label, size=16, color="#64748B", weight=NORMAL, max_w=3.2).move_to([0.0, cy - 1.56, 0.0]))
+    static_grp = VGroup(*static_parts).set_z_index(1)
+
+    beam = ValueTracker(0.0)
+
+    def _build_beam():
+        u = max(0.0, min(1.0, float(beam.get_value())))
+        g = VGroup()
+        if u <= 0.01:
+            return g
+        travel = min(1.0, u / 0.72)
+        e_t = rate_functions.ease_out_cubic(travel)
+        cur_x = sx + (ex - sx) * e_t
+        # Outer luminous glow + crisp inner beam
+        g.add(Line([sx, cy, 0.0], [cur_x, cy, 0.0], stroke_color=beam_color, stroke_width=12.0, stroke_opacity=0.18))
+        g.add(Line([sx, cy, 0.0], [cur_x, cy, 0.0], stroke_color=beam_color, stroke_width=4.2, stroke_opacity=0.98))
+        g.add(Dot([cur_x, cy, 0.0], radius=0.09, color=C_WHITE))
+
+        # Direct anchor badge fades in cleanly above the beam
+        if u > 0.28:
+            b_op = min(1.0, (u - 0.28) / 0.30)
+            badge = txt(direct_label, size=26, color=beam_color, max_w=5.2).move_to([0.0, cy + 0.74, 0.0])
+            badge.set_opacity(b_op)
+            g.add(badge)
+
+        # Target concentric impact ripples once the beam strikes end_dot
+        if u > 0.70:
+            imp = min(1.0, (u - 0.70) / 0.30)
+            for idx, max_r in enumerate((0.46, 0.88, 1.32)):
+                rad = 0.16 + (max_r - 0.16) * rate_functions.ease_out_cubic(imp)
+                op = (0.85 - idx * 0.24) * (1.0 - 0.35 * imp)
+                g.add(Circle(
+                    radius=rad, fill_opacity=0.0,
+                    stroke_color=beam_color if idx == 0 else end_color,
+                    stroke_width=2.4 - idx * 0.5, stroke_opacity=max(0.08, op),
+                ).move_to([ex, cy, 0.0]))
+        return g
+
+    dyn = always_redraw(_build_beam).set_z_index(10)
+    return {
+        "beam": beam,
+        "progress": beam,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
+
+def build_dot_matrix_budget(
+    *,
+    title_label: str = "人生只有四千周",
+    cols: int = 26,
+    rows: int = 12,
+    total_units: int = 4000,
+    unit: str = "周",
+    status_fn=None,
+    dot_color: str = "#FDE68A",
+    cut_color: str = C_GOLD,
+    spent_color: str = "#334155",
+) -> dict:
+    """High-density luminous dot matrix swept top-to-bottom by a glowing cut-line showing finite remaining budget.
+
+    Animate by playing ``spent.animate.set_value(0.62)``.
+    """
+    n_cols = max(8, min(32, int(cols)))
+    n_rows = max(5, min(16, int(rows)))
+    xs = np.linspace(-3.55, 3.55, n_cols)
+    ys = np.linspace(1.48, -1.78, n_rows)  # top to bottom
+    top_y, bot_y = float(ys[0]) + 0.18, float(ys[-1]) - 0.18
+
+    title_mob = txt(title_label, size=24, color=C_WHITE, max_w=7.6).move_to([0.0, 2.06, 0.0])
+    frame_box = RoundedRectangle(
+        width=7.65, height=3.68, corner_radius=0.16,
+        fill_color="#0A1224", fill_opacity=0.65, stroke_color=C_BORDER, stroke_width=1.4, stroke_opacity=0.45,
+    ).move_to([0.0, -0.15, 0.0])
+    static_grp = VGroup(frame_box, title_mob).set_z_index(1)
+
+    spent = ValueTracker(0.0)
+
+    def _default_status(ratio: float) -> str:
+        rem = max(0, int(round(total_units * (1.0 - ratio))))
+        return f"剩余 {rem:,} {unit}"
+
+    fmt_fn = status_fn or _default_status
+
+    def _build_matrix():
+        r = max(0.0, min(1.0, float(spent.get_value())))
+        cut_y = top_y - r * (top_y - bot_y)
+        g = VGroup()
+
+        for y in ys:
+            is_spent = y > cut_y
+            col = spent_color if is_spent else dot_color
+            op = 0.20 if is_spent else 0.88
+            rad = 0.036 if is_spent else 0.044
+            for x in xs:
+                g.add(Dot([x, y, 0.0], radius=rad, color=col, fill_opacity=op))
+
+        if r > 0.01:
+            g.add(Line([-3.82, cut_y, 0.0], [3.82, cut_y, 0.0], stroke_color=cut_color, stroke_width=8.0, stroke_opacity=0.18))
+            g.add(Line([-3.82, cut_y, 0.0], [3.82, cut_y, 0.0], stroke_color=cut_color, stroke_width=2.6, stroke_opacity=0.96))
+            badge_y = max(-1.55, min(1.38, cut_y - 0.24 if r < 0.82 else cut_y + 0.28))
+            badge = pill(
+                str(fmt_fn(r)), size=18, color=cut_color, fill="#19160E",
+                stroke=cut_color, px=0.22, py=0.08, max_w=3.4,
+            )
+            badge.move_to([3.72 - badge.width / 2.0, badge_y, 0.0])
+            g.add(badge)
+        return g
+
+    dyn = always_redraw(_build_matrix).set_z_index(10)
+    return {
+        "spent": spent,
+        "progress": spent,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
+
+def build_choice_bifurcation(
+    *,
+    past_label: str = "过去",
+    now_label: str = "今天",
+    future_label: str = "未来",
+    chosen_label: str = "",
+    chosen_color: str = C_GOLD,
+    dim_color: str = "#64748B",
+) -> dict:
+    """Settled past path reaching 'today' pivot, exploding into a multi-level future branching fan with one chosen golden route.
+
+    Animate by playing ``progress.animate.set_value(1.0)``.
+    """
+    px0, now_x, end_x = -3.95, -1.05, 3.85
+
+    # Build deterministic 3-level organic branching fan rightward from (now_x, 0)
+    # Level 1 -> Level 2 -> Level 3 y-targets
+    x1 = now_x + (end_x - now_x) * 0.34
+    x2 = now_x + (end_x - now_x) * 0.68
+    x3 = end_x
+
+    l1_ys = [0.92, 0.02, -0.92]
+    l2_map = {
+        0: [1.56, 1.02, 0.56],
+        1: [0.36, -0.02, -0.40],
+        2: [-0.62, -1.08, -1.58],
+    }
+    l3_offsets = [0.22, -0.22]
+
+    # Highlighted golden path indices: l1=0 (upper-mid) -> l2=1 (y=1.02) -> l3=0 (y=1.24)
+    chosen_l1, chosen_l2, chosen_l3 = 0, 1, 0
+
+    def _s_curve(p0, p1):
+        xm = (p0[0] + p1[0]) * 0.5
+        return [
+            np.array([p0[0], p0[1], 0.0]),
+            np.array([xm, p0[1], 0.0]),
+            np.array([xm, p1[1], 0.0]),
+            np.array([p1[0], p1[1], 0.0]),
+        ]
+
+    past_pts = [
+        np.array([px0, 0.68, 0.0]),
+        np.array([px0 + 0.95, -0.58, 0.0]),
+        np.array([px0 + 1.95, -0.28, 0.0]),
+        np.array([now_x, 0.0, 0.0]),
+    ]
+
+    progress = ValueTracker(0.0)
+
+    def _build_dynamic():
+        u = max(0.0, min(1.0, float(progress.get_value())))
+        g = VGroup()
+
+        # Subtle vertical 'Today' marker line
+        g.add(DashedLine([now_x, -1.85, 0.0], [now_x, 1.85, 0.0], color=C_BORDER, stroke_width=1.4, stroke_opacity=0.45, dash_length=0.08))
+        g.add(txt(past_label, size=17, color=C_MUTED, weight=NORMAL, max_w=1.8).move_to([(px0 + now_x) * 0.5, -2.06, 0.0]))
+        g.add(txt(now_label, size=20, color=chosen_color, max_w=1.8).move_to([now_x, 2.08, 0.0]))
+        g.add(txt(future_label, size=17, color=C_MUTED, weight=NORMAL, max_w=1.8).move_to([(now_x + end_x) * 0.5, -2.06, 0.0]))
+
+        # Phase 1 (0..0.32): past line arriving at 'today'
+        p_t = min(1.0, u / 0.32) if u > 0 else 0.0
+        past_vm = VMobject(stroke_color=chosen_color, stroke_width=3.6, stroke_opacity=0.92)
+        past_vm.set_points_smoothly(past_pts)
+        if p_t > 0.02:
+            past_vm.pointwise_become_partial(past_vm, 0.0, rate_functions.ease_out_cubic(p_t))
+            g.add(past_vm)
+
+        # Phase 2 (0.30..0.82): branching fan expands tier by tier
+        fan_t = max(0.0, min(1.0, (u - 0.30) / 0.50))
+        focus_t = max(0.0, min(1.0, (u - 0.74) / 0.26))
+        dim_op = 0.66 - 0.22 * focus_t
+
+        chosen_tip = None
+        if fan_t > 0.01:
+            t1 = min(1.0, fan_t / 0.36)
+            t2 = max(0.0, min(1.0, (fan_t - 0.32) / 0.36))
+            t3 = max(0.0, min(1.0, (fan_t - 0.64) / 0.36))
+
+            for i, y1 in enumerate(l1_ys):
+                is_c1 = (i == chosen_l1)
+                c1 = VMobject(
+                    stroke_color=chosen_color if (is_c1 and focus_t > 0.05) else dim_color,
+                    stroke_width=(2.4 + 2.4 * focus_t) if is_c1 else 2.1,
+                    stroke_opacity=(0.72 + 0.28 * focus_t) if is_c1 else dim_op,
+                )
+                c1.set_points_smoothly(_s_curve((now_x, 0.0), (x1, y1)))
+                c1.pointwise_become_partial(c1, 0.0, rate_functions.ease_out_cubic(t1))
+                g.add(c1)
+
+                if t2 > 0.01:
+                    for j, y2 in enumerate(l2_map[i]):
+                        is_c2 = is_c1 and (j == chosen_l2)
+                        c2 = VMobject(
+                            stroke_color=chosen_color if (is_c2 and focus_t > 0.05) else dim_color,
+                            stroke_width=(2.2 + 2.4 * focus_t) if is_c2 else 1.8,
+                            stroke_opacity=(0.68 + 0.32 * focus_t) if is_c2 else dim_op * 0.92,
+                        )
+                        c2.set_points_smoothly(_s_curve((x1, y1), (x2, y2)))
+                        c2.pointwise_become_partial(c2, 0.0, rate_functions.ease_out_cubic(t2))
+                        g.add(c2)
+
+                        if t3 > 0.01:
+                            for k, dy3 in enumerate(l3_offsets):
+                                y3 = max(-1.82, min(1.82, y2 + dy3))
+                                is_c3 = is_c2 and (k == chosen_l3)
+                                c3 = VMobject(
+                                    stroke_color=chosen_color if (is_c3 and focus_t > 0.05) else dim_color,
+                                    stroke_width=(2.0 + 2.6 * focus_t) if is_c3 else 1.5,
+                                    stroke_opacity=(0.66 + 0.34 * focus_t) if is_c3 else dim_op * 0.85,
+                                )
+                                c3.set_points_smoothly(_s_curve((x2, y2), (x3, y3)))
+                                c3.pointwise_become_partial(c3, 0.0, rate_functions.ease_out_cubic(t3))
+                                g.add(c3)
+                                if is_c3:
+                                    chosen_tip = (x3, y3)
+
+        # Glowing pivot node at 'today'
+        if p_t >= 0.90:
+            g.add(Circle(radius=0.20, fill_color=chosen_color, fill_opacity=0.25, stroke_width=0).move_to([now_x, 0.0, 0.0]))
+            g.add(Dot([now_x, 0.0, 0.0], radius=0.095, color=C_WHITE))
+
+        # Glowing chosen endpoint dot + optional short anchor label
+        if chosen_tip and focus_t > 0.15:
+            tx, ty = chosen_tip
+            g.add(Circle(radius=0.22 * focus_t, fill_color=chosen_color, fill_opacity=0.28 * focus_t, stroke_width=0).move_to([tx, ty, 0.0]))
+            g.add(Dot([tx, ty, 0.0], radius=0.09, color=chosen_color, fill_opacity=focus_t))
+            if chosen_label:
+                cl = txt(chosen_label, size=18, color=chosen_color, max_w=2.4).move_to([tx - 1.15, ty + 0.42, 0.0])
+                cl.set_opacity(focus_t)
+                g.add(cl)
+
+        return g
+
+    dyn = always_redraw(_build_dynamic).set_z_index(10)
+    return {"progress": progress, "dynamic": dyn, "all": dyn}
+
+
+def build_perspective_morph(
+    *,
+    labels: tuple[str, str, str] = ("正面", "侧面", "俯视"),
+    n_particles: int = 150,
+    particle_color: str = "#FDE68A",
+    accent_color: str = C_GOLD,
+    seed: int = 202612,
+) -> dict:
+    """3D-inspired golden particle cloud morphing smoothly between Square (0.0) -> Triangle (1.0) -> Circle (2.0).
+
+    Proves visually that the same object looks completely different from different angles.
+    Animate by playing ``stage.animate.set_value(1.0)`` then ``stage.animate.set_value(2.0)``.
+    """
+    rng = random.Random(int(seed))
+    count = max(80, min(220, int(n_particles)))
+    cy = 0.34
+
+    # Precompute matched 2D coordinates for all 3 orthographic projections
+    sq_pts: list[tuple[float, float]] = []
+    tri_pts: list[tuple[float, float]] = []
+    cir_pts: list[tuple[float, float]] = []
+    sizes: list[float] = []
+
+    half_s = 1.24
+    tri_r = 1.48
+    tri_verts = [
+        (0.0, cy + tri_r * 0.92),
+        (-tri_r * 0.94, cy - tri_r * 0.68),
+        (tri_r * 0.94, cy - tri_r * 0.68),
+    ]
+    cir_r = 1.26
+
+    for i in range(count):
+        on_edge = i < int(count * 0.48)
+        sizes.append(0.032 if on_edge else rng.uniform(0.020, 0.030))
+
+        # 1. Square projection
+        if on_edge:
+            side = i % 4
+            t = rng.random() * 2.0 - 1.0
+            if side == 0:
+                sx, sy = t * half_s, half_s
+            elif side == 1:
+                sx, sy = half_s, t * half_s
+            elif side == 2:
+                sx, sy = t * half_s, -half_s
+            else:
+                sx, sy = -half_s, t * half_s
+            sx += rng.uniform(-0.04, 0.04)
+            sy += rng.uniform(-0.04, 0.04)
+        else:
+            sx = rng.uniform(-half_s * 0.94, half_s * 0.94)
+            sy = rng.uniform(-half_s * 0.94, half_s * 0.94)
+        sq_pts.append((sx, cy + sy))
+
+        # 2. Triangle projection
+        if on_edge:
+            e_idx = i % 3
+            a, b = tri_verts[e_idx], tri_verts[(e_idx + 1) % 3]
+            f = rng.random()
+            tx = a[0] + (b[0] - a[0]) * f + rng.uniform(-0.03, 0.03)
+            ty = a[1] + (b[1] - a[1]) * f + rng.uniform(-0.03, 0.03)
+        else:
+            r1, r2 = math.sqrt(rng.random()), rng.random()
+            a, b, c = tri_verts
+            tx = (1 - r1) * a[0] + (r1 * (1 - r2)) * b[0] + (r1 * r2) * c[0]
+            ty = (1 - r1) * a[1] + (r1 * (1 - r2)) * b[1] + (r1 * r2) * c[1]
+        tri_pts.append((tx, ty))
+
+        # 3. Circle projection (with subtle center meridian just like cylinder-wedge top view)
+        if on_edge:
+            if i % 8 == 0:
+                cx_p = rng.uniform(-0.03, 0.03)
+                cy_p = cy + rng.uniform(-cir_r * 0.95, cir_r * 0.95)
+            else:
+                ang = rng.uniform(0.0, 2.0 * math.pi)
+                rr = cir_r + rng.uniform(-0.04, 0.04)
+                cx_p = math.cos(ang) * rr
+                cy_p = cy + math.sin(ang) * rr
+        else:
+            ang = rng.uniform(0.0, 2.0 * math.pi)
+            rr = cir_r * math.sqrt(rng.random()) * 0.95
+            cx_p = math.cos(ang) * rr
+            cy_p = cy + math.sin(ang) * rr
+        cir_pts.append((cx_p, cy_p))
+
+    stage = ValueTracker(0.0)
+    lbls = (labels[0], labels[1], labels[2])
+
+    def _build_morph():
+        s = max(0.0, min(2.0, float(stage.get_value())))
+        g = VGroup()
+
+        if s <= 1.0:
+            t = rate_functions.ease_in_out_cubic(s)
+            src, dst = sq_pts, tri_pts
+            swirl = math.sin(s * math.pi)
+        else:
+            t = rate_functions.ease_in_out_cubic(s - 1.0)
+            src, dst = tri_pts, cir_pts
+            swirl = math.sin((s - 1.0) * math.pi)
+
+        # Crisp faint outline fading in when settled near each projection
+        for idx, dist in ((0, abs(s - 0.0)), (1, abs(s - 1.0)), (2, abs(s - 2.0))):
+            if dist < 0.28:
+                o_op = 0.55 * (1.0 - dist / 0.28)
+                if idx == 0:
+                    g.add(RoundedRectangle(
+                        width=half_s * 2.0, height=half_s * 2.0, corner_radius=0.04,
+                        fill_opacity=0.0, stroke_color=accent_color, stroke_width=2.0, stroke_opacity=o_op,
+                    ).move_to([0.0, cy, 0.0]))
+                elif idx == 1:
+                    g.add(Polygon(
+                        *[np.array([vx, vy, 0.0]) for vx, vy in tri_verts],
+                        fill_opacity=0.0, stroke_color=accent_color, stroke_width=2.0, stroke_opacity=o_op,
+                    ))
+                else:
+                    g.add(Circle(
+                        radius=cir_r, fill_opacity=0.0,
+                        stroke_color=accent_color, stroke_width=2.0, stroke_opacity=o_op,
+                    ).move_to([0.0, cy, 0.0]))
+                    g.add(Line([0.0, cy - cir_r, 0.0], [0.0, cy + cir_r, 0.0], stroke_color=accent_color, stroke_width=1.6, stroke_opacity=o_op * 0.7))
+
+        # Shimmering 3D-feel particle cloud
+        for i in range(count):
+            x = src[i][0] + (dst[i][0] - src[i][0]) * t + 0.16 * swirl * math.sin(i * 0.7)
+            y = src[i][1] + (dst[i][1] - src[i][1]) * t + 0.08 * swirl * math.cos(i * 0.5)
+            g.add(Dot([x, y, 0.0], radius=sizes[i], color=particle_color, fill_opacity=0.82 if i % 2 == 0 else 0.58))
+
+        # Bottom 3-icon perspective switcher (□ / △ / ○)
+        active = int(round(s))
+        bar_y = -1.68
+        xs_bar = [-1.85, 0.0, 1.85]
+        for idx, (bx, lb) in enumerate(zip(xs_bar, lbls)):
+            is_act = (idx == active)
+            col = accent_color if is_act else "#64748B"
+            sw = 2.8 if is_act else 1.8
+            if idx == 0:
+                ico = RoundedRectangle(width=0.34, height=0.34, corner_radius=0.03, fill_opacity=0.0, stroke_color=col, stroke_width=sw).move_to([bx, bar_y, 0.0])
+            elif idx == 1:
+                ico = Polygon(
+                    np.array([bx, bar_y + 0.19, 0.0]),
+                    np.array([bx - 0.19, bar_y - 0.15, 0.0]),
+                    np.array([bx + 0.19, bar_y - 0.15, 0.0]),
+                    fill_opacity=0.0, stroke_color=col, stroke_width=sw,
+                )
+            else:
+                ico = Circle(radius=0.17, fill_opacity=0.0, stroke_color=col, stroke_width=sw).move_to([bx, bar_y, 0.0])
+            t_lb = txt(lb, size=17, color=col, max_w=1.55).move_to([bx, bar_y - 0.42, 0.0])
+            g.add(ico, t_lb)
+
+        return g
+
+    dyn = always_redraw(_build_morph).set_z_index(10)
+    return {"stage": stage, "progress": stage, "dynamic": dyn, "all": dyn}
+
+
+def build_balance_fulcrum(
+    *,
+    left_label: str = "AI 提效",
+    right_label: str = "人的判断",
+    base_label: str = "",
+    left_color: str = C_GOLD,
+    right_color: str = C_MINT,
+    initial_tilt: float = -0.65,
+) -> dict:
+    """Minimal glowing physical fulcrum/seesaw tilting smoothly into balanced equilibrium.
+
+    ``tilt`` in ``[-1.0, 1.0]`` (negative tips left down, positive tips right down, ``0.0`` = locked equilibrium).
+    Animate by playing ``tilt.animate.set_value(0.0)``.
+    """
+    pivot = np.array([0.0, -0.48, 0.0])
+    fulcrum = Polygon(
+        pivot,
+        np.array([-0.55, -1.48, 0.0]),
+        np.array([0.55, -1.48, 0.0]),
+        fill_color="#121E3A", fill_opacity=0.92, stroke_color=C_BORDER, stroke_width=2.4,
+    )
+    ground = Line([-3.40, -1.48, 0.0], [3.40, -1.48, 0.0], stroke_color=C_BORDER, stroke_width=1.8, stroke_opacity=0.55)
+    static_parts = [ground, fulcrum]
+    if base_label:
+        static_parts.append(txt(base_label, size=20, color=C_GOLD, max_w=7.8).move_to([0.0, -2.02, 0.0]))
+    static_grp = VGroup(*static_parts).set_z_index(1)
+
+    tilt = ValueTracker(float(initial_tilt))
+
+    def _build_beam():
+        tv = max(-1.0, min(1.0, float(tilt.get_value())))
+        ang = tv * 0.24  # radians (~14 degrees max tilt)
+        half_len = 2.95
+        dx = math.cos(ang) * half_len
+        dy = math.sin(ang) * half_len
+        p_l = pivot + np.array([-dx, -dy, 0.0])
+        p_r = pivot + np.array([dx, dy, 0.0])
+
+        balanced = abs(tv) < 0.06
+        beam_col = C_GOLD if balanced else C_WHITE
+        g = VGroup()
+
+        # Subtle horizon level guide when near balance
+        if balanced:
+            g.add(DashedLine([-3.55, pivot[1], 0.0], [3.55, pivot[1], 0.0], color=C_GOLD, stroke_width=1.4, stroke_opacity=0.45, dash_length=0.10))
+
+        g.add(Line(p_l, p_r, stroke_color=beam_col, stroke_width=5.2))
+        g.add(Circle(radius=0.13, fill_color=beam_col, fill_opacity=1.0, stroke_color=C_PANEL, stroke_width=2.4).move_to(pivot))
+
+        # Left glowing weight orb + minimal label
+        l_orb_c = p_l + np.array([0.0, 0.52, 0.0])
+        g.add(Line(p_l, l_orb_c - np.array([0.0, 0.34, 0.0]), stroke_color=left_color, stroke_width=2.4))
+        g.add(Circle(radius=0.50, fill_color=left_color, fill_opacity=0.16, stroke_width=0).move_to(l_orb_c))
+        g.add(Circle(radius=0.34, fill_color="#231B0D", fill_opacity=0.96, stroke_color=left_color, stroke_width=3.0).move_to(l_orb_c))
+        g.add(txt(left_label, size=20, color=left_color, max_w=2.6).move_to(l_orb_c + np.array([0.0, 0.68, 0.0])))
+
+        # Right glowing weight orb + minimal label
+        r_orb_c = p_r + np.array([0.0, 0.52, 0.0])
+        g.add(Line(p_r, r_orb_c - np.array([0.0, 0.34, 0.0]), stroke_color=right_color, stroke_width=2.4))
+        g.add(Circle(radius=0.50, fill_color=right_color, fill_opacity=0.16, stroke_width=0).move_to(r_orb_c))
+        g.add(Circle(radius=0.34, fill_color="#0A2326", fill_opacity=0.96, stroke_color=right_color, stroke_width=3.0).move_to(r_orb_c))
+        g.add(txt(right_label, size=20, color=right_color, max_w=2.6).move_to(r_orb_c + np.array([0.0, 0.68, 0.0])))
+        return g
+
+    dyn = always_redraw(_build_beam).set_z_index(10)
+    return {
+        "tilt": tilt,
+        "progress": tilt,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
 

@@ -45,7 +45,7 @@ from .puppet import ICE, _surface
 from .poses import resolve
 from .series_assets import validate as validate_series_assets
 from .walker import STAND, Walker, blend, cutout, load_side_parts, walk_pose
-from .world import HORIZON, WIDE, StoryWorld, World, soft_ellipse
+from .world import HORIZON, WIDE, StoryWorld, World, layer_camera, soft_ellipse
 from .broll import prepare as prepare_broll
 from .manim_selector import extract_overlay_frame, prepare_sky_overlay, select_and_render
 from vagent.visual.director import build_and_write
@@ -322,7 +322,10 @@ class Film(WordsFilm):
         self.renderer_trace = [{"shot_id": sid, **item} for sid, item in sorted(self.director_dispatch.items())]
         self.visual_roles = {}
         self.background_modes = {
-            int(s.get("id", i + 1)): self._background_mode(s, self.diagram_plans.get(int(s.get("id", i + 1)), {}), board, lang)
+            int(s.get("id", i + 1)): (
+                "default" if self.sky_overlay
+                else self._background_mode(s, self.diagram_plans.get(int(s.get("id", i + 1)), {}), board, lang)
+            )
             for i, s in enumerate(timeline.get("shots", []))
         }
         self.subtitle_panel = getattr(beats, "SUBTITLE_PANEL", True)
@@ -708,6 +711,11 @@ class Film(WordsFilm):
                 k = (p - p0) / max(1e-6, p1 - p0)
                 return _mix(c0, c1, smooth(k))
         return stages[-1][1]
+
+    def world_camera(self, camera):
+        if self.portrait and getattr(self.ep, "PORTRAIT_LOCK_BACKGROUND", False):
+            return WIDE
+        return camera
 
     def zoom(self, t):
         return self.camera(t)[0]
@@ -1122,7 +1130,7 @@ class Film(WordsFilm):
         artifact_focus = bool(dispatch and not dispatch["visibility"]["robot"])
         # Keep world background camera synchronized with the foreground subject
         # so hills, sky, props and robot footing remain locked to the horizon.
-        world_cam = WIDE if self.portrait and getattr(self.ep, "PORTRAIT_LOCK_BACKGROUND", False) else cam
+        world_cam = self.world_camera(cam)
         self.world.draw(cr, travel, t, world_cam, mode="default" if artifact_focus else mode)
         cr.save()                                 # the camera moves the props, the robot and what it does ...
         z, ax, ay = cam
@@ -1535,23 +1543,67 @@ def _render_part(args):
     return out
 
 
-def sheet(film, out, cols=6, at=0.7):
+def layout_samples(film):
+    """Preview the opening crossfade and settled views at act or camera changes."""
+    samples = [("cover", 0.0)]
+    cover_start, cover_fade = film._sky_overlay_cover_window()
+    if cover_fade:
+        samples.append(("cover fade", cover_start + cover_fade * 0.5))
+    previous = (None, None)
+    for i, shot in enumerate(film.shots):
+        new = (shot.get("act"), film.beat(i).get("angle"))
+        if i == 0 or new != previous:
+            offset = min(max(ANGLE_FADE, 0.15), (shot["end"] - shot["start"]) * 0.85)
+            t = shot["start"] + offset
+            if i == 0:
+                t = min(shot["end"] - 0.001, max(t, cover_start + cover_fade + 0.65))
+            samples.append((f"{shot['id']} / {t:.2f}s", t))
+        previous = new
+    return samples
+
+
+def sky_layout_warnings(film, samples) -> list[str]:
+    rect = film._sky_overlay_rect()
+    if rect is None or not isinstance(film.world, World) or film.world.minimal:
+        return []
+    x, y, width, height, _, _ = rect
+    if width is None or height is None:
+        return []
+    fade_start, fade_duration = film._sky_overlay_cover_window()
+    mx, my, radius = film.world.moon_disc()
+    warnings = []
+    for label, timestamp in samples:
+        if timestamp < fade_start + fade_duration:
+            continue
+        zoom, tx, ty = layer_camera(film.world_camera(film.camera(timestamp)), 0.1)
+        moon_x = mx * zoom + tx
+        moon_y = my * zoom + ty + film.tilt(timestamp)
+        distance = math.hypot(max(x - moon_x, 0, moon_x - x - width),
+                              max(y - moon_y, 0, moon_y - y - height))
+        if distance < radius * zoom:
+            warnings.append(f"{label} 的月亮与 Manim 图解区域重叠")
+    return warnings
+
+
+def sheet(film, out, cols=6, at=0.7, *, samples=None):
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    shots = film.shots
+    label_offset = film.W // 8 if samples is not None else 24
+    if samples is None:
+        samples = [(str(s["id"]), s["start"] + (s["end"] - s["start"]) * at) for s in film.shots]
     tw, th = film.W // 4, film.H // 4
-    big = cairo.ImageSurface(cairo.FORMAT_ARGB32, tw * cols, th * math.ceil(len(shots) / cols))
+    big = cairo.ImageSurface(cairo.FORMAT_ARGB32, tw * cols, th * math.ceil(len(samples) / cols))
     sc = cairo.Context(big)
     frame = cairo.ImageSurface(cairo.FORMAT_ARGB32, film.W, film.H)
-    for n, s in enumerate(shots):
-        film.draw(cairo.Context(frame), s["start"] + (s["end"] - s["start"]) * at)
+    for n, (label, timestamp) in enumerate(samples):
+        film.draw(cairo.Context(frame), timestamp)
         sc.save()
         sc.translate((n % cols) * tw, (n // cols) * th)
         sc.scale(0.25, 0.25)
         sc.set_source_surface(frame, 0, 0)
         sc.paint()
         sc.restore()
-        text(sc, str(s["id"]), 26, (n % cols) * tw + 24, (n // cols) * th + 24, GOLD)
+        text(sc, label, 26, (n % cols) * tw + label_offset, (n // cols) * th + 24, GOLD)
     big.write_to_png(str(out))
 
 
@@ -1639,6 +1691,13 @@ def _extract_manim_sfx_events(script_path: Path, duration: float) -> list[tuple[
             rt = float(m_rt.group(1)) if m_rt else 3.5
             raw_events.append((cur_t + 0.15, "click", 0.24))
             raw_events.append((cur_t + rt * 0.84, "chime", 0.26))
+        elif ".animate.set_value(" in s and any(k in s for k in ('"beam"', "'beam'", '"focus"', "'focus'", '"tilt"', "'tilt'")):
+            m_rt = re.search(r"run_time\s*=\s*([0-9.]+)", s)
+            rt = float(m_rt.group(1)) if m_rt else 1.8
+            raw_events.append((cur_t + 0.06, "whoosh-short", 0.22))
+            raw_events.append((cur_t + rt * 0.78, "chime", 0.26))
+        elif ".animate.set_value(" in s and any(k in s for k in ('"stage"', "'stage'", '"expand"', "'expand'", '"grow"', "'grow'", '"spent"', "'spent'")):
+            raw_events.append((cur_t + 0.08, "whoosh-short", 0.22))
         elif ".animate.set_value(" in s and ("compress" in s or "meter" in s or "tracker_b" in s):
             raw_events.append((cur_t + 0.05, "pop", 0.22))
         elif "self.go(" in s and cur_t > 2.2 and cur_t < max(0.0, duration - 1.5):
@@ -1770,6 +1829,17 @@ def main(argv=None):
                     help="dispatch the local Visual Director strategy to renderers (default: enabled)")
     args = ap.parse_args(argv)
     folder = args.folder.resolve()
+    if (args.lang in ("zh", "all") and not args.sheet and not args.preview
+            and folder.is_dir() and (args.lang == "zh" or (folder / "timeline.json").exists()
+                                    or (folder / "build/voice_review_zh.json").exists())):
+        from vagent.episode.voice_review import audio_lock, check
+        with audio_lock(folder, writing=False):
+            check(folder)
+            return _render(folder, args)
+    return _render(folder, args)
+
+
+def _render(folder, args):
     from vagent.episode.check import CheckFatal, check_folder, format_text
     from vagent.episode.beats_ast import parse as parse_beats
     from .diagram_planner import write_prop_roles_suggestion
@@ -1838,7 +1908,11 @@ def main(argv=None):
         print("wrote renderer trace", trace_path, flush=True)
         sheet(film, folder / f"robot2/review/sheet{tag}_{name}.png", at=args.at)
         print("wrote sheet", lang, flush=True)
+        samples = layout_samples(film)
+        for warning in sky_layout_warnings(film, samples):
+            print(f"🟡 {warning}", flush=True)
         if args.sheet:
+            sheet(film, folder / f"robot2/review/layout{tag}_{name}.png", samples=samples)
             continue
         cover_png = folder / f"robot2/cover{tag}_{name}.png"
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)

@@ -340,10 +340,25 @@ def _llm_route(paragraphs: list[str], config: dict) -> _LLMRouteOutput:
 
 
 def _pick_act_motif(strategy: TaskStrategy, text: str, available: list[str]) -> str | None:
-    """Refine the recommended ``manim_kit`` motif for one act by semantic intent (not topic hardcoding)."""
+    """Refine the recommended ``manim_kit`` motif for one act by visual-metaphor intent first, then strategy."""
     if not available:
         return None
     s = str(text or "")
+
+    # Visual-Metaphor-First cross-strategy matching (zero-sentence geometric/physical idioms)
+    metaphor_rules: tuple[tuple[str, str], ...] = (
+        (r"专注|分心|失焦|噪音|干扰|聚焦|信噪比|只看重点|focus|distract|signal.*noise|blur out", "build_spotlight_defocus"),
+        (r"灾难化|过度焦虑|放大风险|创伤|疤痕|多年以后|长远来看|放大担忧|catastroph|scar|zoom out|blown out of proportion", "build_scale_distortion"),
+        (r"绕弯|直达|一目了然|省去|直击本质|直接看到|绕远路|detour|straight to|shortcut|direct hit", "build_direct_vs_detour"),
+        (r"四千周|有限时间|珍惜时间|剩余时间|时间流逝|寿命|倒计时|有限资源|配额|four thousand weeks|finite time|budget|weeks left", "build_dot_matrix_budget"),
+        (r"选择决定|备选方案|人生是选择|分叉|不同路径|取舍|机会成本|不同的人生|alternatives|rule out|fork|paths|choices shape", "build_choice_bifurcation"),
+        (r"视角|立场|角度|盲区|没有绝对事实|换个角度|逻辑严密.*不一定|perspective|angle|blind spot|different view|looks logical", "build_perspective_morph"),
+        (r"平衡|权衡|天平|杠杆|边界|责任交给|提效.*责任|效率.*判断|balance|trade-?off|fulcrum|leverage|judgment", "build_balance_fulcrum"),
+    )
+    for pattern, motif in metaphor_rules:
+        if motif in available and re.search(pattern, s, re.I):
+            return motif
+
     correction_re = r"不只是.*而是|并不是.*而是|本质.*不是|误以为.*其实|错觉.*真相|表层误解|纠正|改写|misconception"
     reflow_re = r"做到这.*点|以下.*点|行动清单|清单|三条原则|三个关键|核心原则|key takeaways|action checklist"
     if strategy == "curve_and_data":
@@ -355,6 +370,8 @@ def _pick_act_motif(strategy: TaskStrategy, text: str, available: list[str]) -> 
             return "build_dual_curve_data"
         if re.search(r"不是一次性|产生新.*收益|利生利|什么是", s, re.I) and not re.search(r"拐点|曲线", s) and "build_layer_sprout" in available:
             return "build_layer_sprout"
+        if "build_growth_curve" in available:
+            return "build_growth_curve"
     elif strategy == "contextual_demonstration":
         if re.search(correction_re, s, re.I) and "build_cursor_correction" in available:
             return "build_cursor_correction"
@@ -369,6 +386,8 @@ def _pick_act_motif(strategy: TaskStrategy, text: str, available: list[str]) -> 
             return "build_causal_loop"
         if re.search(reflow_re, s, re.I) and "build_spatial_reflow_checklist" in available:
             return "build_spatial_reflow_checklist"
+        if "build_state_transition" in available:
+            return "build_state_transition"
     elif strategy == "relationship_structure":
         if re.search(r"知识.*连接|技能.*成长|经验.*连接|知识网络|能力跃迁|刻意练习", s, re.I) and "build_knowledge_network" in available:
             return "build_knowledge_network"
@@ -378,6 +397,8 @@ def _pick_act_motif(strategy: TaskStrategy, text: str, available: list[str]) -> 
             return "build_spatial_reflow_checklist"
         if re.search(r"基石|foundation|tomorrow'?s growth|总结", s, re.I) and "build_foundation_plinth" in available:
             return "build_foundation_plinth"
+        if "build_relationship_graph" in available:
+            return "build_relationship_graph"
     return available[0]
 
 

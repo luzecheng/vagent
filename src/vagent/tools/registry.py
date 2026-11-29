@@ -164,8 +164,10 @@ def default_registry() -> ToolRegistry:
             strategies=["curve_and_data"],
             motifs=[
                 "build_growth_curve",
+                "build_dot_matrix_budget",
                 "build_dual_curve_data",
                 "build_rolling_snowball",
+                "build_scale_distortion",
                 "build_layer_sprout",
                 "build_cursor_correction",
                 "build_ratio_ruin_bar",
@@ -173,7 +175,7 @@ def default_registry() -> ToolRegistry:
             ],
             fallback_to=["manim_auto_sky", "cairo_native_stage"],
             cost_tier="free_local",
-            description="Manim 数据驱动双曲线对比、滚雪球累积类比、层层生发与比例风险条动画（1000×600 月下透明舞台）",
+            description="Manim 有限点阵消逝、数据驱动双曲线对比、滚雪球累积类比、尺度反差与比例风险条动画（1000×600 月下透明舞台）",
         ),
         health_check=lambda: _check_manim("manim_sky_curve"),
     ))
@@ -185,6 +187,9 @@ def default_registry() -> ToolRegistry:
             strategies=["relationship_structure"],
             motifs=[
                 "build_relationship_graph",
+                "build_choice_bifurcation",
+                "build_balance_fulcrum",
+                "build_perspective_morph",
                 "build_branching_tree",
                 "build_spatial_reflow_checklist",
                 "build_knowledge_network",
@@ -194,7 +199,7 @@ def default_registry() -> ToolRegistry:
             ],
             fallback_to=["manim_auto_sky", "cairo_native_stage"],
             cost_tier="free_local",
-            description="Manim 节点拓扑关系网、正交分支树展开、灵动空间回流清单、知识互联跃迁图、阶梯基座总结与二维正交象限结构图",
+            description="Manim 选择分叉扇面、物理平衡天平、多视角粒子投影、节点拓扑关系网、分支树与灵动空间回流清单",
         ),
         health_check=lambda: _check_manim("manim_sky_structure"),
     ))
@@ -206,6 +211,13 @@ def default_registry() -> ToolRegistry:
             strategies=["contextual_demonstration"],
             motifs=[
                 "build_selective_filter",
+                "build_spotlight_defocus",
+                "build_scale_distortion",
+                "build_perspective_morph",
+                "build_direct_vs_detour",
+                "build_dot_matrix_budget",
+                "build_choice_bifurcation",
+                "build_balance_fulcrum",
                 "build_cursor_correction",
                 "build_spatial_reflow_checklist",
                 "build_recharge_breather",
@@ -214,7 +226,7 @@ def default_registry() -> ToolRegistry:
             ],
             fallback_to=["manim_auto_sky", "cairo_native_stage"],
             cost_tier="free_local",
-            description="Manim 认知滤镜、光标实时改错卡点、灵动空间回流清单、决策压力测试分叉与三问清单，配合机器人情绪表演",
+            description="Manim 视觉隐喻优先引擎（光学失焦、体量/疤痕反差、多视角粒子变形、直达光束、有限点阵、选择分叉、物理天平），辅以认知滤镜与光标改写",
         ),
         health_check=lambda: _check_manim("manim_sky_context"),
     ))
@@ -226,6 +238,8 @@ def default_registry() -> ToolRegistry:
             strategies=["state_transition"],
             motifs=[
                 "build_state_transition",
+                "build_direct_vs_detour",
+                "build_choice_bifurcation",
                 "build_causal_loop",
                 "build_distance_compress_meters",
                 "build_spatial_reflow_checklist",
