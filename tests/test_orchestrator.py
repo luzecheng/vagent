@@ -575,6 +575,34 @@ def test_voice_aware_micro_sfx_ducking_attenuates_during_speech(tmp_path):
     assert 0.62 <= ratio <= 0.82, f"expected ~-3dB SFX ducking during speech, got ratio={ratio:.3f}"
 
 
+def test_codex_readiness_soft_default_and_shift_list_auto_repair(tmp_path):
+    import inspect
+    import robotfilm.manim_kit as mk
+    from vagent.repair import FailureContext, deterministic_manim_repair
+
+    # Soft borderless backdrop + ambient dust are now the out-of-the-box defaults for any agent (Codex/Claude/AGY)
+    assert inspect.signature(mk.frosted_panel).parameters["style"].default == "soft"
+    sig = inspect.signature(mk.SkyStageScene.fade_in_panel)
+    assert sig.parameters["style"].default == "soft"
+    assert sig.parameters["ambient_dust"].default is True
+
+    # Auto-repair catches Python list `shift=[...]` in FadeIn/FadeOut automatically
+    bad = tmp_path / "manim_sky_zh.py"
+    bad.write_text('from manim import FadeIn\nself.play(FadeIn(mob, shift=[0.0, 0.18, 0.0]))\n', encoding="utf-8")
+    ctx = FailureContext(
+        tool_name="manim_sky_structure",
+        error_kind="tool_render_error",
+        error_message="ValueError: operands could not be broadcast together with shapes (32,3) (0,)",
+        stderr_tail="faded_mobject.shift(self.shift_vector * direction_modifier)",
+        script_path=bad,
+    )
+    res = deterministic_manim_repair(ctx)
+    assert res.applied is True
+    fixed = bad.read_text(encoding="utf-8")
+    assert "shift=np.array([0.0, 0.18, 0.0])" in fixed
+    assert "import numpy as np" in fixed
+
+
 
 
 

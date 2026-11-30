@@ -86,6 +86,15 @@ def deterministic_manim_repair(ctx: FailureContext) -> RepairOutcome:
             patched = shrunk
             notes.append("scaled down font_size by 15% to resolve layout overflow")
 
+    # 5. Manim FadeIn/FadeOut shift=[x, y, z] list bug (`list * -1 == []` -> broadcast ValueError)
+    if ("shift_vector" in err_blob or "broadcast together with shapes" in err_blob) and re.search(r"shift\s*=\s*\[", patched):
+        fixed_shift = re.sub(r"shift\s*=\s*(\[[^\]\n]+\])", r"shift=np.array(\1)", patched)
+        if fixed_shift != patched:
+            patched = fixed_shift
+            if "import numpy as np" not in patched:
+                patched = "import numpy as np\n" + patched
+            notes.append("converted Python list `shift=[...]` to `np.array([...])`")
+
     if patched == original:
         return RepairOutcome(applied=False, method="deterministic", summary="no deterministic fix matched error")
 

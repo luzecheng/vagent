@@ -1998,6 +1998,18 @@ def _render(folder, args):
             print("using director plan", director_plan_path, flush=True)
         film = Film(folder, tl, W, H, beats, lang, args.world, args.svg_diagrams, director_plan_path,
                     args.director_strategy_dispatch, sky_overlay_time_offset=clip_start)
+        rec_path = folder / "robot2/review" / f"sky_recovery_{lang}.json"
+        if rec_path.is_file():
+            try:
+                rec = json.loads(rec_path.read_text(encoding="utf-8"))
+                if rec.get("degraded"):
+                    print(
+                        f"🟡 [DEGRADED] sky_{lang} fell back to {rec.get('selected_tool')} "
+                        f"— fix bespoke manim_sky_{lang}.py (details: {rec_path})",
+                        flush=True,
+                    )
+            except (OSError, json.JSONDecodeError):
+                pass
         trace_path = folder / "robot2/review" / f"renderer_trace_{lang}.json"
         trace_path.parent.mkdir(parents=True, exist_ok=True)
         trace_path.write_text(json.dumps({"director_plan": str(director_plan_path) if director_plan_path else None,

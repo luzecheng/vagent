@@ -421,8 +421,8 @@ def soft_stage_backdrop():
     return layers.set_z_index(0)
 
 
-def frosted_panel(style: str = "card"):
-    """Standard 9.56x5.56 midnight glass backdrop (``style='card'`` crisp 0.78 box, ``style='soft'`` borderless vignette)."""
+def frosted_panel(style: str = "soft"):
+    """Standard 9.56x5.56 midnight backdrop (``style='soft'`` silky 14-layer borderless aura default, ``style='card'`` crisp 0.78 box)."""
     if str(style).lower() in ("soft", "borderless", "vignette"):
         return soft_stage_backdrop()
     return RoundedRectangle(
@@ -459,7 +459,7 @@ class SkyStageScene(Scene):
         self,
         at: float = 1.50,
         run_time: float = 0.45,
-        style: str = "card",
+        style: str = "soft",
         ambient_dust: bool = True,
     ):
         panel = frosted_panel(style=style)
