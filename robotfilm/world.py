@@ -178,12 +178,13 @@ class World:
         return {"h": pts, "speed": speed}
 
     def _ridge_y(self, ridge, X):
-        """Height of a ridge (px above the horizon) at world x X; linear between its peaks, looping."""
+        """Height of a ridge (px above the horizon) at world x X; smoothstep-interpolated, looping."""
         span, h = self.W * 3, ridge["h"]
         f = (X % span) / span * len(h)
         i = int(f)
         k = f - i
-        return (h[i] * (1 - k) + h[(i + 1) % len(h)] * k) * self.H
+        k = k * k * (3.0 - 2.0 * k)
+        return (h[i] * (1.0 - k) + h[(i + 1) % len(h)] * k) * self.H
 
     def moon_disc(self):
         return self.W * 0.72, self.horizon * 0.22, 34 * self.u
@@ -236,11 +237,23 @@ class World:
             for n, (x, y, r, ph) in enumerate(self.stars if not self.minimal else self.stars[:36]):
                 sx = (x - travel * 0.03) % (W * 3)
                 if sx < W and (n % 100) < share * 100:
-                    a = 0.35 + 0.35 * (0.5 + 0.5 * math.sin(t * 1.7 + ph))
+                    tw = 0.5 + 0.5 * math.sin(t * 1.7 + ph)
+                    a = 0.35 + 0.35 * tw
                     a *= 1 - 0.7 * min(1.0, max(0.0, y / hz - 0.3) / 0.3) if c["sky_mid"] else 1   # fainter in the dusk glow
+                    star_rgb = c["stars"][n % len(c["stars"])]
                     cr.arc(sx, y, r, 0, 2 * math.pi)
-                    cr.set_source_rgba(*c["stars"][n % len(c["stars"])], a)
+                    cr.set_source_rgba(*star_rgb, a)
                     cr.fill()
+                    # Subtle 4-point sparkle on a few bright upper-sky stars (strictly above Manim sky stage)
+                    if not self.minimal and y < hz * 0.27 and r >= 1.25 * u and (n % 4 == 0):
+                        arm = r * (3.0 + 1.5 * tw)
+                        cr.set_source_rgba(*star_rgb, a * 0.58)
+                        cr.set_line_width(0.95 * u)
+                        cr.move_to(sx - arm, y)
+                        cr.line_to(sx + arm, y)
+                        cr.move_to(sx, y - arm)
+                        cr.line_to(sx, y + arm)
+                        cr.stroke()
             if not self.minimal:
                 mx, my, radius = self.moon_disc()
                 mg = c["moon_glow"]
@@ -262,14 +275,16 @@ class World:
             self._story_state(cr, mode, t)
         if not self.minimal:
             with _through(cr, cam, 0.3):
-                self._layer(cr, self.far, travel, c["far"], c["far_line"], 0.22, pines=False)
+                self._layer(cr, self.far, travel, c["far"], c["far_line"], 0.18, pines=False)
+            with _through(cr, cam, 0.42):
+                self._valley_mist(cr, mood_tint)
             with _through(cr, cam, 0.55):
-                self._layer(cr, self.near, travel, c["near"], c["near_line"], 0.42, pines=True)
+                self._layer(cr, self.near, travel, c["near"], c["near_line"], 0.32, pines=True)
         if c.get("fireflies") and not self.minimal:
             with _through(cr, cam, 0.75):
                 self._fireflies(cr, travel, t, c["fireflies"])
         with _through(cr, cam, 1.0):
-            self._ground(cr, travel)
+            self._ground(cr, travel, mood_tint=mood_tint)
             if c.get("lamp_pool"):
                 self._lamp_pools(cr, travel, c["lamp_pool"])
             if not self.minimal:
@@ -365,44 +380,103 @@ class World:
                 cr.set_source_surface(self.clouds, x, 0)
                 cr.paint()
 
+    def _valley_mist(self, cr, mood_tint=None):
+        """Soft layered atmospheric valley mist sitting between the far and near mountain ridges."""
+        W, H, hz, u = self.W, self.H, self.horizon, self.u
+        # Cool moonlit mist base (warmer in dusk palette), gently echoing active emotional sky mood_tint
+        base_r, base_g, base_b = self.c["sky_low"]
+        mr = min(1.0, base_r * 1.15 + 0.24)
+        mg = min(1.0, base_g * 1.15 + 0.26)
+        mb = min(1.0, base_b * 1.15 + 0.30)
+        if mood_tint is not None and len(mood_tint) == 4 and float(mood_tint[3]) > 0.002:
+            w = min(0.45, float(mood_tint[3]) * 2.2)
+            mr = mr * (1.0 - w) + float(mood_tint[0]) * w
+            mg = mg * (1.0 - w) + float(mood_tint[1]) * w
+            mb = mb * (1.0 - w) + float(mood_tint[2]) * w
+        top_y = hz - 0.26 * H
+        bot_y = hz + 14 * u
+        grad = cairo.LinearGradient(0, top_y, 0, bot_y)
+        grad.add_color_stop_rgba(0.00, mr, mg, mb, 0.0)
+        grad.add_color_stop_rgba(0.42, mr, mg, mb, 0.09)
+        grad.add_color_stop_rgba(0.76, mr, mg, mb, 0.16)
+        grad.add_color_stop_rgba(1.00, mr, mg, mb, 0.04)
+        cr.set_source(grad)
+        cr.rectangle(-W * 0.2, top_y, W * 1.4, bot_y - top_y)
+        cr.fill()
+
+    def _draw_pine(self, cr, x: float, y: float, h: float, fill, rim, line_a: float) -> None:
+        """3-tier organic evergreen pine silhouette with subtle moonlit right-edge rim."""
+        u = self.u
+        # 3 layered bough tiers (crown, mid, base) with slight organic droop
+        tiers = [
+            (0.00, 0.38, 0.16),  # top spire
+            (0.24, 0.68, 0.27),  # middle boughs
+            (0.52, 0.96, 0.37),  # wide lower boughs
+        ]
+        cr.set_source_rgb(*fill)
+        for top_f, bot_f, half_w in tiers:
+            ty = y - h * (1.0 - top_f)
+            by = y - h * (1.0 - bot_f)
+            bw = h * half_w
+            cr.move_to(x, ty)
+            cr.line_to(x - bw, by)
+            cr.line_to(x - bw * 0.28, by - h * 0.03)
+            cr.line_to(x + bw * 0.28, by - h * 0.03)
+            cr.line_to(x + bw, by)
+            cr.close_path()
+            cr.fill()
+        # Subtle trunk anchor blending into the hill crest
+        tw = max(1.6 * u, h * 0.055)
+        cr.rectangle(x - tw * 0.5, y - h * 0.12, tw, h * 0.15 + 2.0)
+        cr.fill()
+        # Delicate right-side moonlit rim (moon sits at x = 0.72*W) instead of harsh full triangle outline
+        cr.set_line_width(1.15 * u)
+        cr.set_source_rgba(*rim, line_a * 0.52)
+        for top_f, bot_f, half_w in tiers:
+            ty = y - h * (1.0 - top_f)
+            by = y - h * (1.0 - bot_f)
+            bw = h * half_w
+            cr.move_to(x + 0.5 * u, ty + 1.0 * u)
+            cr.line_to(x + bw * 0.96, by - 0.5 * u)
+            cr.stroke()
+
     def _layer(self, cr, ridge, travel, fill, line, line_a, pines):
         W, hz, u = self.W, self.horizon, self.u
         off = travel * ridge["speed"]
         xs = [x * 6 for x in range(int(W / 6) + 2)]
         top = [(x, hz - self._ridge_y(ridge, x + off)) for x in xs]
+        min_y = min(p[1] for p in top)
         cr.move_to(0, self.H)                  # down to the bottom of the frame: the ground covers the rest, and
         for p in top:                          # layers zoomed by different amounts never leave a gap between them
             cr.line_to(*p)
         cr.line_to(W, self.H)
         cr.close_path()
-        cr.set_source_rgb(*fill)
+        # Subtle vertical depth gradient from moonlit crest into deep valley base
+        r_g = cairo.LinearGradient(0, min_y, 0, hz + 20 * u)
+        r_g.add_color_stop_rgb(0.0, min(1.0, fill[0] * 1.18 + 0.015), min(1.0, fill[1] * 1.15 + 0.015), min(1.0, fill[2] * 1.18 + 0.02))
+        r_g.add_color_stop_rgb(0.65, *fill)
+        r_g.add_color_stop_rgb(1.0, fill[0] * 0.72, fill[1] * 0.74, fill[2] * 0.78)
+        cr.set_source(r_g)
         cr.fill()
-        if pines:   # small pine silhouettes standing along the ridge
+        if pines:   # 3-tier pine silhouettes standing along the ridge
             span = W * 3
+            pine_fill = self.c["pine"] or fill
+            pine_rim = self.c["pine_line"]
             for f, size in self.pines:
                 X = f * span
                 x = (X - off) % span
                 if -40 * u < x < W + 40 * u:
-                    y = hz - self._ridge_y(ridge, X)
-                    h = 46 * u * size
-                    tri = [(x, y - h), (x - h * 0.32, y + 2), (x + h * 0.32, y + 2)]
-                    cr.move_to(*tri[0])
-                    for p in tri[1:]:
-                        cr.line_to(*p)
-                    cr.close_path()
-                    cr.set_source_rgb(*(self.c["pine"] or fill))
-                    cr.fill_preserve()
-                    cr.set_line_width(1.4 * u)
-                    cr.set_source_rgba(*self.c["pine_line"], line_a * 0.8)
-                    cr.stroke()
+                    y = hz - self._ridge_y(ridge, X) + 5 * u
+                    h = 54 * u * size
+                    self._draw_pine(cr, x, y, h, pine_fill, pine_rim, line_a)
         cr.move_to(*top[0])
         for p in top[1:]:
             cr.line_to(*p)
-        cr.set_line_width(1.6 * u)
-        cr.set_source_rgba(*line, line_a)
+        cr.set_line_width(1.35 * u)
+        cr.set_source_rgba(*line, line_a * 0.78)
         cr.stroke()
 
-    def _ground(self, cr, travel):
+    def _ground(self, cr, travel, mood_tint=None):
         W, H, hz, u, c = self.W, self.H, self.horizon, self.u, self.c
         g = cairo.LinearGradient(0, hz, 0, H)
         g.add_color_stop_rgb(0, *c["ground_top"])
@@ -410,18 +484,37 @@ class World:
         cr.set_source(g)
         cr.rectangle(0, hz, W, 2 * H - hz)     # past the bottom: room for a camera tilted down
         cr.fill()
-        # soft sheen just below the horizon, under the moon's side of the sky
+        # Soft wet-night-road reflection sheen below the horizon, gently tinted by active mood_tint
+        sheen_rgb = list(c["sheen"])
+        if mood_tint is not None and len(mood_tint) == 4 and float(mood_tint[3]) > 0.002:
+            mw = min(0.55, float(mood_tint[3]) * 2.6)
+            sheen_rgb = [sheen_rgb[k] * (1.0 - mw) + float(mood_tint[k]) * mw for k in range(3)]
         cr.save()
         cr.translate(W * 0.5, hz)
-        cr.scale(1, 0.22)                                   # a flat ellipse: no hard edges
-        sh = cairo.RadialGradient(0, 0, 0, 0, 0, W * 0.6)
-        sh.add_color_stop_rgba(0, *c["sheen"], 0.12)
-        sh.add_color_stop_rgba(1, *c["sheen"], 0)
+        cr.scale(1, 0.24)                                   # a flat ellipse: no hard edges
+        sh = cairo.RadialGradient(0, 0, 0, 0, 0, W * 0.62)
+        sh.add_color_stop_rgba(0, *sheen_rgb, 0.14)
+        sh.add_color_stop_rgba(0.55, *sheen_rgb, 0.05)
+        sh.add_color_stop_rgba(1, *sheen_rgb, 0)
         cr.set_source(sh)
         cr.rectangle(-W, 0, 2 * W, W)
         cr.fill()
         cr.restore()
-        # receding lines toward a vanishing point on the horizon; they slide with the walk
+        # Subtle moonlit reflection column on wet asphalt beneath the moon (x = 0.72*W)
+        if not self.minimal:
+            mx = W * 0.72
+            cr.save()
+            cr.translate(mx, hz + 6 * u)
+            cr.scale(1, 0.30)
+            mg = cairo.RadialGradient(0, 0, 0, 0, 0, W * 0.24)
+            mg.add_color_stop_rgba(0, *c["moon_glow"], 0.085)
+            mg.add_color_stop_rgba(0.55, *c["moon_glow"], 0.025)
+            mg.add_color_stop_rgba(1, *c["moon_glow"], 0.0)
+            cr.set_source(mg)
+            cr.rectangle(-W * 0.3, 0, W * 0.6, W * 0.35)
+            cr.fill()
+            cr.restore()
+        # Restrained receding asphalt lines toward the vanishing point (subtle architectural depth, not sci-fi neon)
         vp = W * 0.5
         spacing = 140 * u
         first = -((travel % spacing))
@@ -430,20 +523,20 @@ class World:
             cr.move_to(vp + (x - vp) * 0.06, hz)
             cr.line_to(x + (x - vp) * 1.2, H)
             x += spacing
-        cr.set_line_width(1.2 * u)
-        cr.set_source_rgba(*c["grid"], 0.07)
+        cr.set_line_width(1.1 * u)
+        cr.set_source_rgba(*c["grid"], 0.036)
         cr.stroke()
-        # cross lines, closer together toward the horizon
+        # Cross lines, closer together toward the horizon
         for k in range(1, 9):
             y = hz + (H - hz) * (k / 9) ** 2.2
             cr.move_to(0, y)
             cr.line_to(W, y)
-        cr.set_source_rgba(*c["grid"], 0.05)
+        cr.set_source_rgba(*c["grid"], 0.026)
         cr.stroke()
         cr.move_to(0, hz)
         cr.line_to(W, hz)
-        cr.set_line_width(1.8 * u)
-        cr.set_source_rgba(1, 1, 1, 0.35)
+        cr.set_line_width(1.5 * u)
+        cr.set_source_rgba(1, 1, 1, 0.26)
         cr.stroke()
 
 

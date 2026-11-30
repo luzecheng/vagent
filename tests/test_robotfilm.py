@@ -712,3 +712,36 @@ def test_qa_frames_and_visual_preflight_gates(tmp_path):
     )
     assert clip_rep["ok"] is False
     assert any(err["code"] == "COVER_CLIP" for err in clip_rep["errors"])
+
+
+def test_world_phase_b_smooth_ridges_and_valley_mist():
+    import cairo
+    from robotfilm.world import World
+
+    w = World(1080, 1920, palette="color")
+    # Smoothstep ridge interpolation has continuous zero slope at every control vertex
+    span = w.W * 3
+    n = len(w.far["h"])
+    step = span / n
+    y_left = w._ridge_y(w.far, step - 1.0)
+    y_mid = w._ridge_y(w.far, step)
+    y_right = w._ridge_y(w.far, step + 1.0)
+    # Second difference at vertex is tiny compared to sharp linear corner
+    assert abs((y_right - y_mid) - (y_mid - y_left)) < 0.25
+
+    # Valley mist responds subtly to emotional mood_tint and renders cleanly with 3-tier pines
+    def _render_world(mood_tint):
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1080, 1920)
+        w.draw(cairo.Context(surf), 120.0, 2.5, mood_tint=mood_tint)
+        arr = np.frombuffer(surf.get_data(), dtype=np.uint8).reshape((1920, 1080, 4))
+        return arr[:, :, [2, 1, 0]].astype(np.float32)
+
+    calm = _render_world(None)
+    warm = _render_world((0.92, 0.56, 0.24, 0.18))
+    cool = _render_world((0.15, 0.45, 0.95, 0.18))
+    # Valley mist band right behind near hills (y in [960..1120]) picks up warm tint subtly
+    assert float(warm[960:1120, :, 0].mean()) > float(calm[960:1120, :, 0].mean()) + 2.0
+    # Wet road reflection band just below horizon (y in [1310..1400]) shifts warmth (R - B) with mood_tint
+    warm_road_warmth = float((warm[1310:1400, :, 0] - warm[1310:1400, :, 2]).mean())
+    cool_road_warmth = float((cool[1310:1400, :, 0] - cool[1310:1400, :, 2]).mean())
+    assert warm_road_warmth > cool_road_warmth + 3.0
