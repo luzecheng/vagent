@@ -505,7 +505,7 @@ def _check_one_beat(beat_id, beat, props, shot_ids, all_keys, keys_dynamic, repo
     pose = beat.get("pose")
     if pose is DYNAMIC:
         _add(report, "warn", "BEATS009", "pose 是动态写法，跳过姿态检查", where)
-    elif isinstance(pose, str):
+    elif isinstance(pose, str) and not pose.startswith("bvh:"):
         names = _pose_names()
         if names is not None and pose not in names:
             _add(report, "error", "BEATS007", f"未知姿态 {pose!r}；可用：{sorted(names)}", where)

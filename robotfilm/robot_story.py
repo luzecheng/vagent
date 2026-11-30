@@ -1234,7 +1234,13 @@ class Film(WordsFilm):
                         if lt < acc:
                             break
         mood = str(b.get("mood", "") or "").lower()
-        if pose_name in {"heart", "wave", "breathe", "dance", "dance_groove", "celebrate", "jump", "clap", "stretch"} or mood == "warm":
+        if (
+            pose_name in {
+                "heart", "wave", "breathe", "dance", "dance_groove", "celebrate", "jump", "clap", "stretch",
+                "mocap_dance", "mocap_leap", "mocap_jump", "mocap_bboy", "mocap_footwork",
+            }
+            or mood == "warm"
+        ):
             return "warm"
         if pose_name in {"think", "reflect", "read", "crouch"}:
             return "think"

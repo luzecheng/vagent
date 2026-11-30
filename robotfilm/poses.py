@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 
+from .mocap import BUNDLED_CLIPS, load_mocap_pose
 from .walker import STAND, with_idle_life
 
 
@@ -539,9 +540,30 @@ POSES = {
 }
 
 
+def _make_lazy_mocap(clip_name: str):
+    """Lazy-load a bundled CMU MoCap clip on first frame so module import stays instant."""
+    holder = {"fn": None}
+
+    def _pose(lt: float, duration: float = 1.0) -> dict:
+        fn = holder["fn"]
+        if fn is None:
+            fn = load_mocap_pose(clip_name, loop=True)
+            holder["fn"] = fn
+        return fn(lt, duration)
+
+    _pose.__name__ = clip_name
+    return _pose
+
+
+for _clip in BUNDLED_CLIPS:
+    POSES[_clip] = _make_lazy_mocap(_clip)
+
+
 def resolve(pose):
-    """Resolve a named pose while preserving dictionaries and callables."""
+    """Resolve a named pose (including ``mocap_*`` and ``bvh:<path>``) while preserving dicts/callables."""
     if isinstance(pose, str):
+        if pose.startswith("bvh:"):
+            return load_mocap_pose(pose, loop=True)
         try:
             return POSES[pose]
         except KeyError as exc:
