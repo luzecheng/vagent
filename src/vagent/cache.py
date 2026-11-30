@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,11 @@ class Cache:
 
     def put_json(self, digest: str, value: Any) -> None:
         path = self.path(digest, ".json")
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(path)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as dest:
+            tmp = Path(dest.name)
+            try:
+                json.dump(value, dest, ensure_ascii=False, indent=1)
+                dest.flush()
+                tmp.replace(path)
+            finally:
+                tmp.unlink(missing_ok=True)

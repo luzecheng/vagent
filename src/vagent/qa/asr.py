@@ -135,6 +135,8 @@ def phonetic_mismatches(reference: str, hypothesis: str, lang: str) -> list[dict
             "op": tag,
             "ref": "".join(ch for ch, _ in ref_u[a:b]),
             "ref_py": " ".join(ref_py[a:b]),
+            "ref_start": a,
+            "ref_end": b,
             "hyp": "".join(ch for ch, _ in hyp_u[c:d]),
             "hyp_py": " ".join(hyp_py[c:d]),
         })

@@ -91,3 +91,15 @@ def test_a_pause_before_a_word_is_not_counted_as_that_word(monkeypatch):
     units, _ = alignmod.align(audio, "一二三四", "zh")
     assert abs(units[2].start - 1.1) < 0.05, units
     assert units[1].start == 0.3                       # words without a pause inside keep their time
+
+
+def test_initialism_rhythm_detects_long_silence_even_when_letters_were_recognized():
+    from vagent.subtitles.align import initialism_timing_issues
+
+    waveform = _voice(1.4)
+    waveform[int(0.45 * SR):int(1.03 * SR)] = 0
+    assert initialism_timing_issues(waveform, [Unit("A.I.", 0.20, 1.21)])
+    assert initialism_timing_issues(waveform, [Unit("A", 0.20, 0.45), Unit("I", 1.03, 1.21)])
+    assert initialism_timing_issues(waveform, [Unit("A", 0.20, 0.45), Unit("与", 0.45, 1.03),
+                                               Unit("I", 1.03, 1.21)]) == []
+    assert initialism_timing_issues(_voice(0.65), [Unit("AI", 0.12, 0.51)]) == []

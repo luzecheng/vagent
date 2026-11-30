@@ -53,7 +53,10 @@ def measure_f0_stats(audio: np.ndarray, sr: int = SR, fmin: float = 70.0, fmax: 
 
 def pitch_drift_report(audio: np.ndarray, sr: int = SR, ref_f0_hz: float | None = None) -> dict:
     """Detect upward-floating tails or unnatural whole-sentence pitch shifts."""
-    stats = measure_f0_stats(audio, sr=sr)
+    return pitch_drift_from_stats(measure_f0_stats(audio, sr=sr), ref_f0_hz)
+
+
+def pitch_drift_from_stats(stats: dict | None, ref_f0_hz: float | None) -> dict:
     if stats is None:
         return {"drift_score": 0.0, "reason": "", "stats": None}
     med = stats["median_hz"]

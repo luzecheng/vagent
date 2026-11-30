@@ -28,6 +28,8 @@ import zlib
 
 import cairo
 
+from vagent import cache as cachemod
+from vagent.episode import voice_review
 from vagent import config as configmod
 from vagent.audio.mix import mix
 from vagent.render.engine import embed_artwork
@@ -543,8 +545,16 @@ def main(argv=None):
     return 0
 
 
-def render_language(folder: Path, sb: dict, lang: str, args) -> None:
+def render_language(folder: Path, sb: dict, lang: str, args, *, reuse=None) -> None:
     """Everything for one language: files carry an `_en` tag for English (story_en_landscape.mp4, qa_en.md...)."""
+    if lang == "zh" and not args.draft:
+        with voice_review.audio_lock(folder, writing=True):
+            voice_review.mark(folder, "pending")
+            return _render_language(folder, sb, lang, args, reuse=reuse)
+    return _render_language(folder, sb, lang, args, reuse=reuse)
+
+
+def _render_language(folder, sb, lang, args, *, reuse=None):
     config = configmod.load()
     build = folder / "build"
     build.mkdir(exist_ok=True)
@@ -555,7 +565,7 @@ def render_language(folder: Path, sb: dict, lang: str, args) -> None:
 
     alignment = []
     audio, timeline = narration.narrate(sb, config, log=lambda m: print(m, flush=True), draft=args.draft, lang=lang,
-                                        alignment_out=alignment)
+                                        alignment_out=alignment, reuse=reuse)
     spoken = timeline.pop("_spoken")
     key = "" if lang == "zh" else f"_{lang}"
     timeline["cover"] = {"title": sb.get(f"cover_title{key}", sb.get(f"title{key}", "")),
@@ -579,10 +589,18 @@ def render_language(folder: Path, sb: dict, lang: str, args) -> None:
         return
     voice = build / f"voice{tag}.wav"
     narration.save(audio, voice)
+    from vagent.run_manifest import sha256_file
+
+    timeline["voice_sha256"] = sha256_file(voice)
     (folder / f"timeline{tag}.json").write_text(json.dumps(timeline, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"narration {timeline['duration']:.1f}s, {len(timeline['shots'])} shots", flush=True)
-    flagged = narration.listen(spoken, lang)
+    qa_cache = cachemod.Cache(config["paths"]["cache"], "listening")
+    flagged = narration.listen(spoken, lang, alignment=alignment, cache=qa_cache)
     write_qa(folder / f"qa{tag}.md", flagged)
+    if lang == "zh":
+        voice_review.mark(folder, "flagged" if flagged else "passed")
+        if flagged and not (args.stills or args.preview):
+            raise ValueError("中文旁白需要返修，详见 qa.md")
     print(f"listening check: {len(flagged)} sentence(s) to review", flush=True)
 
     for name in formats:
@@ -612,6 +630,8 @@ def write_qa(path: Path, flagged: list) -> None:
             extras.append("拼音差异: " + ", ".join(f["phonetic"]))
         if f.get("pitch"):
             extras.append("音高提示: " + f["pitch"])
+        if f.get("rhythm"):
+            extras.append("缩写停顿 " + ", ".join(f["rhythm"]))
         extra_str = f"；{'；'.join(extras)}" if extras else ""
         lines.append(f"- 🟡 原文“{f['text']}” / 听到“{f['heard']}”（差异 {f['error']:.0%}{extra_str}）")
     if flagged:

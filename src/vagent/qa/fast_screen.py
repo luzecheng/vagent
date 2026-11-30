@@ -58,7 +58,7 @@ def acoustic_fast_screen(
 
     total_s = n / float(sr)
     peak = float(np.max(np.abs(samples)))
-    if total_s < 0.12 or peak < 0.008:
+    if total_s < 0.05 or peak < 0.008:
         return FastScreenResult(ok=False, severity=1.0, reasons=["near_silent_or_empty"])
 
     frame = max(1, int(round(sr * 0.02)))  # 20 ms frames

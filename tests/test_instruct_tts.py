@@ -358,3 +358,82 @@ def test_synth_cached_auto_retries_on_pitch_drift_with_zeroshot_fallback(monkeyp
 
 
 
+
+
+def test_cosyvoice_prepares_dotted_initialisms_and_only_invalidates_affected_cache():
+    from vagent.tts.cosyvoice import CosyVoiceProvider
+
+    voice = CosyVoiceProvider()
+    source = "一旦被 A.I. 自动化，版本 2.1。"
+    assert voice.prepare_text(source, "zh") == "一旦被 AI 自动化，版本 2.1。"
+    assert voice.prepare_text("U.S. English", "en") == "U.S. English"
+    args = ("zh", "cv2:me", 1.05, "平稳")
+    assert narration._cache_digest(voice, source, *args) != narration._cache_digest(voice, source, *args, legacy=True)
+    plain = "判断力会成长。"
+    assert narration._cache_digest(voice, plain, *args) == narration._cache_digest(voice, plain, *args, legacy=True)
+
+
+def test_acronym_pause_retries_on_the_exact_pcm_used_for_output(tmp_path, monkeypatch):
+    import soundfile as sf
+    from vagent.qa import audio_check
+
+    class DryTakes:
+        name = "cosyvoice"
+        seed = 42
+
+        def __init__(self):
+            self.seeds = []
+
+        def cache_identity(self):
+            return "dry-takes"
+
+        def synth(self, text, lang, voice, speed, seed=None):
+            seed = self.seed if seed is None else seed
+            self.seeds.append(seed)
+            wave = np.full(SR, 0.1234567, np.float32)
+            if seed == 42:
+                wave[int(0.20 * SR):int(0.70 * SR)] = 0
+            return Speech(wave, [], False, "dry-takes")
+
+    samples, aligned = [], []
+
+    def decoded(audio, text, lang):
+        assert np.array_equal(audio * 32768, np.round(audio * 32768))
+        samples.append(audio.copy())
+        return 0.0, text
+
+    def align(take, text, lang):
+        aligned.append(take)
+        take.units = [Unit("A.I.", 0.0, 0.80), Unit("进", 0.8, 0.9), Unit("步", 0.9, 1.0)]
+
+    monkeypatch.setattr(narration, "_asr_error_rate", decoded)
+    monkeypatch.setattr(narration, "_reference_f0_hz", lambda v: None)
+    monkeypatch.setattr(narration, "_align", align)
+    monkeypatch.setattr(audio_check, "pitch_drift_report", lambda *a, **kw: {"drift_score": 0.0, "reason": ""})
+    provider = DryTakes()
+    store = cachemod.Cache(tmp_path, "tts/zh")
+    take = narration._synth_cached(provider, "A.I.进步。", "zh", "cv2:me", 1.0, store)
+    assert provider.seeds == [42, 43]
+    assert len(aligned) == 2
+    cached, _ = sf.read(next(store.dir.glob("*.wav")), dtype="float32")
+    np.testing.assert_array_equal(cached, take.audio)
+    np.testing.assert_array_equal(cached, samples[-1])
+    assert any("TTS 2 take(s)" in note for note in take.notes)
+
+    before = cached.copy()
+    forced = narration._synth_cached(provider, "A.I.进步。", "zh", "cv2:me", 1.0, store, refresh=True)
+    np.testing.assert_array_equal(forced.audio, before)
+    assert len(provider.seeds) == 4
+    np.testing.assert_array_equal(sf.read(next(store.dir.glob("*.wav")), dtype="float32")[0], before)
+
+
+def test_story_listening_uses_transcript_of_already_checked_pcm(monkeypatch):
+    from story.narrate import listen
+    from vagent.qa import asr
+
+    def unexpected_decode(*args, **kwargs):
+        raise AssertionError("already checked PCM must not be transcribed a second time")
+
+    monkeypatch.setattr(asr, "transcribe", unexpected_decode)
+    assert not listen([("Keep practicing.", np.zeros(SR, np.float32))], "en",
+                      alignment=[{"heard": "Keep practicing."}])

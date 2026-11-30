@@ -100,6 +100,15 @@ def main(argv=None) -> int:
     ep_chk.add_argument("--strict", action="store_true",
                         help="treat warnings that block a re-render as errors")
     ep_chk.add_argument("--phase", choices=["auto", "pre-tts", "pre-render"], default="auto")
+    repair_audio = ep_sub.add_parser("repair-audio", help="replace a Robot narration sentence and render a new revision")
+    repair_audio.add_argument("folder", type=Path)
+    repair_audio.add_argument("--lang", choices=["zh", "en"], default="zh")
+    repair_target = repair_audio.add_mutually_exclusive_group(required=True)
+    repair_target.add_argument("--shot", type=int, action="append", help="shot id (repeat for a single combined repair)")
+    repair_target.add_argument("--at", type=float, help="time in seconds on the original video")
+    repair_audio.add_argument("--wav", type=Path, help="a local recording of the selected sentence")
+    repair_audio.add_argument("--out", type=Path, help="new revision folder")
+
     vis = sub.add_parser("visual", help="plan a general visual treatment and render a 20-30s sample")
     vis.add_argument("script")
     vis.add_argument("--out", help="output folder (default output/YYYY-MM-DD_visual_<name>)")
@@ -148,6 +157,18 @@ def main(argv=None) -> int:
             print(text, end="")
         return 0 if result["status"] in {"ok", "needs_review"} else 1
     if args.command == "episode":
+        if args.episode_command == "repair-audio":
+            from .episode.audio_repair import repair
+
+            try:
+                out = repair(Path(args.folder), args.lang, shot=args.shot, at=args.at,
+                             replacement=args.wav, output=args.out)
+            except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+                print(f"返修失败：{exc}", file=sys.stderr)
+                return 1
+            print(f"修正版：{out}")
+            return 0
+
         from .episode.check import CheckFatal, check_folder, format_json, format_text
 
         try:

@@ -10,6 +10,7 @@ version: same shots and scenes, its own voice and timing).  Timing units are Han
 """
 from __future__ import annotations
 
+import hashlib
 import re
 
 import numpy as np
@@ -72,7 +73,7 @@ def check_script(storyboard: dict, script_text: str) -> None:
     Markdown **bold** marks are formatting."""
     flat = lambda s: re.sub(r"\s+", "", s)
     script_text = re.sub(r"^[ \t]*(【[^】\n]*】|#+[ \t].*)[ \t]*$", "", script_text, flags=re.M)
-    script_text = script_text.replace("**", "")
+    script_text = script_text.replace("**", "").replace("`", "")
     said, wrote = flat("".join(s["narration"] for s in storyboard["shots"])), flat(script_text)
     if said == wrote:
         return
@@ -103,6 +104,7 @@ def shot_texts(shots: list[dict], lang: str = "zh") -> list[str]:
     return out
 
 
+LISTEN_MEASUREMENTS_REV = 1  # bump when the ASR inference or F0 measurement changes
 WAIT_LIMIT = 0.6   # seconds of extra silence after a shot that start to sound like the voice stalled
 
 
@@ -117,17 +119,30 @@ def has_lang(storyboard: dict, lang: str) -> bool:
     return all(s.get(FIELDS[lang][0], "").strip() for s in storyboard["shots"])
 
 
+def narration_layout(shots: list[dict], lang: str) -> tuple[str, list[tuple[int, int]]]:
+    texts = shot_texts(shots, lang)
+    bounds, pos = [], 0
+    for text in texts:
+        bounds.append((pos, pos + len(text)))
+        pos += len(text)
+    return "".join(texts), bounds
+
+
+def sentence_shots(full: str, bounds: list[tuple[int, int]], shots: list[dict], a: int, b: int) -> list[int]:
+    return [
+        shot["id"]
+        for shot, (start, end) in zip(shots, bounds)
+        if max(a, start) < min(b, end) and full[max(a, start):min(b, end)].strip()
+    ]
+
+
 def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
-            lang: str = "zh", alignment_out: list | None = None) -> tuple[np.ndarray, dict]:
-    """Return (mono voice track at vagent's SR, timeline).  draft=True: no TTS, estimated timing, silent track."""
+            lang: str = "zh", alignment_out: list | None = None, *,
+            reuse: dict[int, Speech] | None = None) -> tuple[np.ndarray, dict]:
+    """Assemble narration and timing from synthesized or previously approved sentence takes."""
     shots = storyboard["shots"]
     field, quote_field = FIELDS[lang]
-    texts = shot_texts(shots, lang)
-    full = "".join(texts)
-    bounds, pos = [], 0                    # each shot's [start, end) character span in `full`
-    for t in texts:
-        bounds.append((pos, pos + len(t)))
-        pos += len(t)
+    full, bounds = narration_layout(shots, lang)
     shot_of = lambda c: next(i for i, (a, b) in enumerate(bounds) if a <= c < b)
 
     spec = config["tts"][lang]
@@ -142,18 +157,38 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
 
     pieces = [np.zeros(int(LEAD_IN * SR), np.float32)]
     cursor = LEAD_IN
+    sample_cursor = len(pieces[0])
+    sentence_takes = []
     char_time = {}                          # character index in `full` -> time its sound starts
     spans = sentence_spans(full, lang)
     for n, (a, b) in enumerate(spans):
         text = full[a:b].strip()
+        speech = None if reuse is None else reuse.get(n + 1)
         if draft:
             speech = _draft_speech(text, lang)
-        else:
+        elif speech is None:
             speech = _synth_cached(provider, spoken_text(text, lang), lang, spec["voice"], speed, cache,
-                                    instruct=instruct)
+                                   instruct=instruct, refresh=reuse is not None)
+        if not draft:
             spoken_sentences.append((text, speech.audio))
+            sentence_takes.append({
+                "id": n + 1,
+                "text": text,
+                "shot_ids": sentence_shots(full, bounds, shots, a, b),
+                "start_sample": sample_cursor,
+                "end_sample": sample_cursor + len(speech.audio),
+                "units": [u.__dict__ for u in speech.units],
+                "exact": speech.exact,
+                "engine": speech.engine,
+                "notes": list(speech.notes),
+            })
+        rhythm = []
+        if lang == "zh" and not draft:
+            from vagent.subtitles.align import initialism_timing_issues
+
+            rhythm = initialism_timing_issues(speech.audio, speech.units)
         alignment.append({"sentence": n + 1, "exact": speech.exact, "engine": speech.engine,
-                          "notes": list(speech.notes)})
+                          "notes": list(speech.notes), "heard": speech.heard, "rhythm": rhythm})
         units = speech.units
         for c in range(a, b):
             k = _units_in(full[a:c], lang) if c > a else 0
@@ -161,6 +196,7 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
             char_time[c] = cursor + (u.start if k < len(units) else u.end)
         char_time[b] = cursor + (units[-1].end if units else speech.duration)
         pieces.append(speech.audio)
+        sample_cursor += len(speech.audio)
         cursor += speech.duration
         if not draft:
             log(f"tts  {n + 1}/{len(spans)}  {speech.duration:4.1f}s  {text}")
@@ -175,6 +211,7 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
                 gap = max(gap, begun + need + VISUAL_LEAD - cursor)
                 waited[i_now] = gap - natural
             pieces.append(np.zeros(int(gap * SR), np.float32))
+            sample_cursor += len(pieces[-1])
             cursor += gap
     last = shots[-1]
     end_pad = float(last.get("hold", 0)) + TAIL
@@ -202,34 +239,56 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
     if alignment_out is not None:
         alignment_out.extend(alignment)
     return audio, {"duration": round(duration, 3), "shots": timeline, "draft": draft, "lang": lang,
-                   "scenery": bool(storyboard.get("scenery")), "_spoken": spoken_sentences}
+                   "scenery": bool(storyboard.get("scenery")), "sentences": sentence_takes,
+                   "_spoken": spoken_sentences}
 
 
-def listen(spoken: list, lang: str = "zh", threshold: float = 0.12) -> list[dict]:
+def listen(spoken: list, lang: str = "zh", threshold: float = 0.12, *, alignment: list | None = None, cache=None) -> list[dict]:
     """Whisper + acoustic F0 round trip per sentence: catches misread polyphones, skipped words, and pitch float."""
-    from vagent.qa.asr import error_rate, phonetic_error_rate, phonetic_mismatches, transcribe
-    from vagent.qa.audio_check import measure_f0_stats, pitch_drift_report
+    from vagent.qa.asr import ASR_MODEL, COMPARE_REV, error_rate, phonetic_error_rate, phonetic_mismatches, transcribe
+    from vagent.qa.audio_check import measure_f0_stats, pitch_drift_from_stats
 
-    ref_f0 = None
-    if lang == "zh" and spoken:
-        meds = [s["median_hz"] for _, audio in spoken if (s := measure_f0_stats(audio, SR))]
-        if meds:
-            ref_f0 = float(np.median(meds))
+    measurements = []
+    reused = 0
+    for i, (text, audio) in enumerate(spoken):
+        review = alignment[i] if alignment and i < len(alignment) else {}
+        # Version the measurements together with our ASR and F0 analysis.
+        # Text comparisons, rhythm and the episode-wide pitch baseline are always re-evaluated.
+        digest = cachemod.key(LISTEN_MEASUREMENTS_REV, ASR_MODEL, COMPARE_REV, SR, lang,
+                              hashlib.sha256(np.asarray(audio, dtype="<f4").tobytes()).hexdigest())
+        entry = cache.get_json(digest) if cache is not None else None
+        if entry is None:
+            heard = review.get("heard")
+            if heard is None:
+                heard = transcribe(audio, SR, lang)
+            stats = measure_f0_stats(audio, SR) if lang == "zh" else None
+            entry = {"heard": heard, "f0": stats}
+        else:
+            reused += 1
+        measurements.append((digest, entry, review.get("rhythm", [])))
+    if cache is not None:
+        print(f"listening measurements reused {lang}: {reused}/{len(spoken)}", flush=True)
+    meds = [entry["f0"]["median_hz"] for _, entry, _ in measurements if entry["f0"]]
+    ref_f0 = float(np.median(meds)) if meds else None
 
     flagged = []
-    for text, audio in spoken:
-        heard = transcribe(audio, SR, lang)
+    for (text, _), (digest, entry, rhythm) in zip(spoken, measurements):
+        heard = entry["heard"]
         meant = spoken_text(text, lang)
         rate = phonetic_error_rate(meant, heard, lang) if lang == "zh" else error_rate(meant, heard, lang)
         p_diffs = phonetic_mismatches(meant, heard, lang) if lang == "zh" else []
-        pitch = pitch_drift_report(audio, SR, ref_f0_hz=ref_f0) if lang == "zh" else {"drift_score": 0.0, "reason": ""}
-        if rate > threshold or p_diffs or pitch["drift_score"] > 0.0:
+        pitch = pitch_drift_from_stats(entry["f0"], ref_f0) if lang == "zh" else {"drift_score": 0.0, "reason": ""}
+        if rate > threshold or p_diffs or pitch["drift_score"] > 0.0 or rhythm:
             item = {"text": text, "heard": heard, "error": round(rate, 2)}
             if p_diffs:
                 item["phonetic"] = [f"{d['ref']}[{d['ref_py']}]→{d['hyp']}[{d['hyp_py']}]" for d in p_diffs[:4]]
             if pitch["reason"]:
                 item["pitch"] = pitch["reason"]
+            if rhythm:
+                item["rhythm"] = rhythm
             flagged.append(item)
+        elif cache is not None and not cache.path(digest, ".json").exists():
+            cache.put_json(digest, entry)
     return flagged
 
 

@@ -16,6 +16,10 @@ CONTINUES = ("，", "、", ",", "——", "—", "--")   # a line ending in one 
 QUOTES = {"“": "", "”": "", "‘": "", "’": "", '"': "", "「": "", "」": "", "『": "", "』": ""}
 ZH_SYMBOLS = re.compile(r"\s*([+＋=＝])\s*")   # Chinese voices skip or garble these, so they are read as words
 ZH_SYMBOL_WORDS = {"+": "加", "＋": "加", "=": "等于", "＝": "等于"}
+TERM_PATTERNS = {
+    "/model": r"(?<![A-Za-z0-9_./-])/model(?![A-Za-z0-9_/-])",
+    "Vagent": r"(?<![A-Za-z0-9_])Vagent(?![A-Za-z0-9_])",
+}
 ZH_ACRONYM = re.compile(r"(?<![A-Za-z])[A-Z]{2,5}(?![A-Za-z])")  # read as one word ("AI" -> "爱") unless spaced
 ZH_YEAR = re.compile(r"(?<!\d)(\d{4})\s*年")  # a year is said digit by digit, not as a cardinal number
 ZH_DIGITS = dict(zip("0123456789", "零一二三四五六七八九"))
@@ -206,9 +210,18 @@ def _respell(text: str, rules: list[tuple[str, str]]) -> str:
     """Apply the rules in one left-to-right pass, longest match first, so a replacement is never rewritten."""
     if not rules:
         return text
-    pattern = re.compile("|".join(re.escape(phrase) for phrase, _ in rules))
+    pattern = re.compile("|".join(TERM_PATTERNS.get(key, re.escape(key)) for key, _ in rules))
     lookup = dict(rules)
-    return pattern.sub(lambda m: lookup[m.group()], text)
+
+    def replace(match):
+        value = lookup[match[0]]
+        if match[0] == "Vagent" and value == "V agent，":
+            following = text[match.end():].lstrip()
+            if not following or following[0] in "，,。.!！?？:：;；、":
+                return value[:-1]
+        return value
+
+    return pattern.sub(replace, text)
 
 
 def _zh_cardinal(digits: str) -> str:
@@ -242,6 +255,9 @@ def spoken_text(text: str, lang: str) -> str:
     as Chinese numerals (the voice misread digits on its own: "30 天" as "三xi天"). Numbers are read before the
     respellings, so a rule like "8年: 八年" cannot break "2018年". Subtitles keep the author's text."""
     text = re.sub(r"^\s*\[(?:instruct|emotion):\s*[^\]]+\]\s*", "", text).strip()
+    if lang == "en":
+        text = re.sub(TERM_PATTERNS["/model"], "slash model", text)
+        text = re.sub(TERM_PATTERNS["Vagent"], "V agent", text)
     for mark, repl in QUOTES.items():
         text = text.replace(mark, repl)
     text = THOUSANDS_COMMA.sub("", text)   # "25,000" -> "25000": the English voice paused at the comma

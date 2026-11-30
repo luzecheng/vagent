@@ -22,7 +22,7 @@ import re
 import numpy as np
 from scipy.signal import resample_poly
 
-from ..tts.base import SR, Unit, speech_bounds, text_units
+from ..tts.base import SR, Unit, initialism_spans, speech_bounds, text_units
 
 HAN = re.compile(r"[一-鿿]")
 ALIGN_REV = 3   # bump when alignment changes: cached sentences with an older rev are re-aligned from their audio
@@ -76,6 +76,26 @@ def _pauses(audio: np.ndarray, threshold: float = 0.01) -> list[tuple[float, flo
                 out.append((run * 0.01, k * 0.01))
             run = None
     return out
+
+
+
+INITIALISM_PAUSE_S = 0.24
+
+
+def initialism_timing_issues(audio: np.ndarray, units: list[Unit]) -> list[str]:
+    """Find conspicuous gaps in timed English letter names inside Chinese speech."""
+    spans = initialism_spans([unit.text for unit in units])
+    if not spans:
+        return []
+    pauses = _pauses(audio)
+    issues = []
+    for first, last in spans:
+        start, end = units[first].start, units[last - 1].end
+        pause = max((min(b, end) - max(a, start) for a, b in pauses), default=0.0)
+        if pause >= INITIALISM_PAUSE_S:
+            acronym = "".join(unit.text for unit in units[first:last])
+            issues.append(f"{acronym} has a {pause:.2f}s pause in a {end - start:.2f}s span")
+    return issues
 
 
 def _match(reference: list[str], heard: list[tuple[str, float, float]]):

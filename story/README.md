@@ -27,6 +27,19 @@ story/
    (`story_portrait.mp4` and `story_en_landscape.mp4`; all four with `--portrait`), contact sheets, `timeline.json`. TTS is the slow part
    (cached per sentence, so a rerun after a visual change takes about two minutes).
 
+## Repair one Robot narration line
+
+```bash
+.venv/bin/vagent episode repair-audio output/my_episode --lang zh --shot 4
+.venv/bin/vagent episode repair-audio output/my_episode --lang zh --at 12.8 --wav repaired-sentence.wav
+```
+
+The command uses the storyboard, voice WAV, and timeline from the episode's working directory. A local WAV
+replaces one complete spoken sentence. With no WAV supplied, vagent resynthesizes the selected sentence
+with the configured voice. The revision reuses the other sentence takes and renders a new Robot MP4 with
+updated timing. Use `--out` to name the revision. For older episodes, vagent can recover the original take
+boundaries from their matching TTS cache. Restore the working files before repairing a cleaned publish folder.
+
 ## storyboard.json
 
 ```json
@@ -121,3 +134,24 @@ objects go overhead); use them when the narration names the thing, so the pictur
 
 A new scene is one file in `scenes/` with `TITLE`, `MIN_S`, `camera`, `hero`, `draw` (and optionally `speed`,
 `front`); add its name to `scenes/__init__.py`.
+
+### Chinese narration and short repairs
+
+For mixed-language scripts, the shared speech rules give `Vagent` a phrase
+boundary and read `/model` as “slash model”. Subtitles retain the source text.
+A repeated word-level mismatch can change the phrasing on the next available
+retry. Each take still goes through the normal pronunciation and timing checks.
+
+A full Chinese Robot render uses the voice and timeline that passed listening.
+After a flagged run, consult `qa.md` and correct the reading or replace the
+affected recording. Select several shots to resynthesize their sentences and
+render one revision:
+
+```bash
+.venv/bin/vagent episode repair-audio output/my_episode --lang zh --shot 1 --shot 5
+```
+
+Listening reuses measurements for identical samples under the same analysis
+version and evaluates pitch against the current episode. CosyVoice stays warm
+between local commands for 300 idle seconds. Set
+`VAGENT_COSYVOICE_KEEPALIVE_S=0` to release it when the calling process exits.

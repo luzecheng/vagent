@@ -21,7 +21,7 @@ import soundfile as sf
 from scipy.signal import resample_poly
 
 from ..config import PROJECT
-from .base import SR, Speech, proportional_timings, speech_bounds
+from .base import DOTTED_INITIALISM, SR, Speech, proportional_timings, speech_bounds
 
 WORKER = PROJECT / "engines/cosyvoice_worker.py"
 PYTHON = PROJECT / "engines/cosyvoice/.venv/bin/python"
@@ -43,6 +43,12 @@ class CosyVoiceProvider:
 
     def cache_identity(self) -> dict:
         return {"provider": self.name, "model": self.model, "seed": self.seed, "rev": 2}
+
+    def prepare_text(self, text: str, lang: str) -> str:
+        """Keep letters together through CosyVoice's Chinese punctuation conversion."""
+        if lang != "zh":
+            return text
+        return DOTTED_INITIALISM.sub(lambda match: match[0].replace(".", ""), text)
 
     def available(self) -> bool:
         return PYTHON.exists() and WORKER.exists()
@@ -84,41 +90,51 @@ class CosyVoiceProvider:
                   for line in text.splitlines() if "phase=" in line and "start" in line]
         return phases[-1] if phases else "unknown"
 
+    def _direct_reply(self, payload):
+        proc = self._worker()
+        proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        proc.stdin.flush()
+        started = time.monotonic()
+        selector = selectors.DefaultSelector()
+        try:
+            selector.register(proc.stdout, selectors.EVENT_READ)
+            ready = selector.select(timeout=self.timeout_s)
+        finally:
+            selector.close()
+        if not ready:
+            self.close()
+            phase = self._phase_from_log()
+            raise TimeoutError(
+                f"CosyVoice timed out during {phase} after {self.timeout_s:.1f}s "
+                f"model={self.model!r}, voice={voice!r}; worker output was silent; "
+                f"stderr_log={self.log_path}\n{self._log_tail()}"
+            )
+        raw = proc.stdout.readline()
+        try:
+            reply = json.loads(raw or '{"ok": false, "error": "worker exited"}')
+        except json.JSONDecodeError as exc:
+            self.close()
+            raise RuntimeError(
+                f"CosyVoice returned invalid worker JSON after {time.monotonic() - started:.1f}s; "
+                f"stderr_log={self.log_path}\n{self._log_tail()}"
+            ) from exc
+        return reply
+
     def synth(self, text: str, lang: str, voice: str, speed: float,
               instruct: str | None = None, seed: int | None = None) -> Speech:
         effective_seed = self.seed if seed is None else int(seed)
         with tempfile.TemporaryDirectory(prefix="vagent-cv-") as tmp:
             out = Path(tmp) / "clip.wav"
-            proc = self._worker()
-            payload = {"text": text, "voice": voice, "speed": speed, "seed": effective_seed, "out": str(out)}
+            payload = {"text": self.prepare_text(text, lang), "voice": voice, "speed": speed,
+                       "seed": effective_seed, "out": str(out)}
             if instruct:
                 payload["instruct"] = instruct
-            proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
-            proc.stdin.flush()
-            started = time.monotonic()
-            selector = selectors.DefaultSelector()
-            try:
-                selector.register(proc.stdout, selectors.EVENT_READ)
-                ready = selector.select(timeout=self.timeout_s)
-            finally:
-                selector.close()
-            if not ready:
-                self.close()
-                phase = self._phase_from_log()
-                raise TimeoutError(
-                    f"CosyVoice timed out during {phase} after {self.timeout_s:.1f}s "
-                    f"model={self.model!r}, voice={voice!r}; worker output was silent; "
-                    f"stderr_log={self.log_path}\n{self._log_tail()}"
-                )
-            raw = proc.stdout.readline()
-            try:
-                reply = json.loads(raw or '{"ok": false, "error": "worker exited"}')
-            except json.JSONDecodeError as exc:
-                self.close()
-                raise RuntimeError(
-                    f"CosyVoice returned invalid worker JSON after {time.monotonic() - started:.1f}s; "
-                    f"stderr_log={self.log_path}\n{self._log_tail()}"
-                ) from exc
+            idle = float(os.environ.get("VAGENT_COSYVOICE_KEEPALIVE_S", "1800"))
+            if idle > 0 and os.name == "posix":
+                from .warm_worker import exchange
+                reply = exchange(PYTHON, WORKER, self.log_path, self.model, payload, self.timeout_s, idle)
+            else:
+                reply = self._direct_reply(payload)
             if not reply.get("ok"):
                 phase = reply.get("phase", "unknown")
                 raise RuntimeError(

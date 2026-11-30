@@ -8,6 +8,7 @@ sentence duration by character count and the result is marked inexact.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from itertools import groupby
 import re
 from typing import Protocol
 
@@ -16,6 +17,8 @@ import numpy as np
 SR = 24000
 HAN = re.compile(r"[一-鿿]")
 EN_WORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9'’\-.%$]*")
+DOTTED_INITIALISM = re.compile(r"(?<![A-Za-z0-9.])[A-Z](?:\.[A-Z])+\.?(?![A-Za-z0-9.]|[%$])")
+INITIALISM = re.compile(r"[A-Z]{2,}|[A-Z](?:\.[A-Z])+\.?")
 
 
 @dataclass
@@ -32,6 +35,7 @@ class Speech:
     exact: bool                # True when timings come from the engine's own durations
     engine: str = ""
     notes: list[str] = field(default_factory=list)
+    heard: str | None = None   # ASR from this exact waveform during the current synthesis run
 
     @property
     def duration(self) -> float:
@@ -51,6 +55,19 @@ def text_units(text: str, lang: str) -> list[str]:
     if lang == "en":
         return EN_WORD.findall(text)
     return re.findall(r"[\u4e00-\u9fff]|[A-Za-z0-9][A-Za-z0-9'’\-.%$]*", text)
+
+
+def initialism_spans(tokens: list[str]) -> list[tuple[int, int]]:
+    """Index ranges for uppercase initialisms from either dotted or letter-spaced input."""
+    spans, offset = [], 0
+    for letters, group in groupby(tokens, key=lambda word: len(word) == 1 and "A" <= word <= "Z"):
+        words = list(group)
+        if letters and len(words) >= 2:
+            spans.append((offset, offset + len(words)))
+        elif not letters:
+            spans.extend((offset + i, offset + i + 1) for i, word in enumerate(words) if INITIALISM.fullmatch(word))
+        offset += len(words)
+    return spans
 
 
 def proportional_timings(text: str, lang: str, start: float, end: float) -> list[Unit]:

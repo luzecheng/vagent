@@ -542,14 +542,19 @@ class AutoSkyExplain(Scene):
 '''
 
 
-def _render_sky_script(script_path: Path, scene: str, cache_dir: Path, target_fps: int) -> Path | None:
+def _render_sky_script(script_path: Path, scene: str, cache_dir: Path, target_fps: int,
+                       *, timeline_path: Path | None = None) -> Path | None:
     manim = _manim_bin()
     if not manim or not script_path.is_file():
         return None
-    digest = hashlib.sha256(
-        script_path.read_bytes()
-        + f"|{scene}|{target_fps}".encode("utf-8")
-    ).hexdigest()[:12]
+    fingerprint = hashlib.sha256()
+    inputs = [script_path, Path(__file__).with_name("manim_kit.py")]
+    if timeline_path is not None:
+        inputs.append(timeline_path)
+    for source in inputs:
+        fingerprint.update(hashlib.sha256(source.read_bytes() if source.is_file() else b"").digest())
+    fingerprint.update(f"|{scene}|{target_fps}".encode("utf-8"))
+    digest = fingerprint.hexdigest()[:12]
     cache_dir.mkdir(parents=True, exist_ok=True)
     cached_mov = cache_dir / f"{scene}_{digest}.mov"
     if cached_mov.is_file() and cached_mov.stat().st_size > 0:
@@ -673,7 +678,10 @@ def _render_sky_with_recovery(
             raise ToolUnavailableError("manim binary not found")
         if not script_path.is_file():
             raise ToolUnavailableError(f"bespoke Manim script missing: {script_path}")
-        rendered = _render_sky_script(script_path, scene, cache_dir, target_fps)
+        timeline_name = "timeline_en.json" if lang == "en" else "timeline.json"
+        rendered = _render_sky_script(
+            script_path, scene, cache_dir, target_fps, timeline_path=folder / timeline_name,
+        )
         if not rendered or not rendered.is_file():
             raise ToolRenderError(f"Manim produced no output video for {script_path}:{scene}", script_path=script_path)
         return rendered

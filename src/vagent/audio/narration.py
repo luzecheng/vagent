@@ -10,9 +10,11 @@ Duration policy (config.duration):
 from __future__ import annotations
 
 from dataclasses import dataclass
+from io import BytesIO
 import os
 from pathlib import Path
 import re
+from time import perf_counter
 
 import numpy as np
 import soundfile as sf
@@ -21,7 +23,7 @@ from .. import cache as cachemod
 from ..config import PROJECT
 from ..script.parse import Script, spoken_text
 from ..tts import get_provider
-from ..tts.base import SR, Speech, Unit
+from ..tts.base import SR, Speech, Unit, initialism_spans, text_units
 
 DEFAULT_ASR_RETRY_THRESHOLD = float(os.environ.get("VAGENT_TTS_ASR_RETRY_THRESHOLD", "0.15"))
 DEFAULT_ASR_RETRY_MAX = int(os.environ.get("VAGENT_TTS_ASR_RETRY_MAX", "3"))
@@ -90,6 +92,21 @@ def _effective_instruct(provider, text: str, lang: str, voice: str, instruct: st
 def _assess_take(audio: np.ndarray, text: str, lang: str, threshold: float,
                  ref_f0_hz: float | None) -> dict | None:
     """Evaluate both ASR phonetic accuracy and acoustic F0 stability on one synthesized clip."""
+    if os.environ.get("VAGENT_FAST_SCREEN", "1").lower() not in {"0", "false", "no"}:
+        from ..qa.fast_screen import acoustic_fast_screen
+
+        fs = acoustic_fast_screen(audio, SR, text, lang)
+        if not fs.ok:
+            return {
+                "err": 1.0,
+                "heard": "",
+                "phonetic_diffs": [],
+                "pitch_drift": 0.0,
+                "pitch_reason": "",
+                "fast_screen_reasons": fs.reasons,
+                "needs_retry": True,
+                "score": (99, round(fs.severity, 3), 1.0),
+            }
     checked = _asr_error_rate(audio, text, lang)
     if checked is None:
         return None
@@ -161,56 +178,156 @@ class Narration:
         return len(self.audio) / SR
 
 
+def _pcm16_round_trip(audio: np.ndarray) -> np.ndarray:
+    """Use the samples that will actually be written to the narration cache."""
+    with BytesIO() as buffer:
+        sf.write(buffer, audio, SR, format="WAV", subtype="PCM_16")
+        buffer.seek(0)
+        return sf.read(buffer, dtype="float32")[0]
+
+
+def _cache_digest(provider, text: str, lang: str, voice: str, speed: float, instruct: str,
+                  *, legacy: bool = False) -> str:
+    parts = [provider.cache_identity(), lang, voice, round(speed, 3), text]
+    if instruct:
+        parts.append(instruct)
+    prepare_text = getattr(provider, "prepare_text", None)
+    if prepare_text is not None and not legacy:
+        prepared = prepare_text(text, lang)
+        if prepared != text:
+            parts.append({"engine_text": prepared})
+    return cachemod.key(*parts)
+
+
+def _retry_pronunciation(text: str, previous: dict, current: dict) -> str:
+    """Isolate a consistently misread term without changing the intended words."""
+    from ..qa.asr import normalise
+
+    earlier = [(d["ref_start"], d["ref_end"]) for d in previous["phonetic_diffs"] if d.get("ref")]
+    for diff in current["phonetic_diffs"]:
+        word = diff.get("ref", "")
+        if not word or not any(a < diff["ref_end"] and diff["ref_start"] < b for a, b in earlier):
+            continue
+        matches = list(re.finditer(re.escape(word), text, flags=re.IGNORECASE))
+        if len(matches) != 1:
+            matches = [m for m in matches if len(normalise(text[:m.start()], "zh")) == diff["ref_start"]]
+        if len(matches) != 1:
+            continue
+        pos, end = matches[0].span()
+        # An ASR mismatch can cover just one letter of a product name.
+        if word.isascii():
+            while pos and text[pos - 1].isascii() and text[pos - 1].isalnum():
+                pos -= 1
+            while end < len(text) and text[end].isascii() and text[end].isalnum():
+                end += 1
+        word = text[pos:end]
+        before, after = text[:pos].rstrip(), text[end:].lstrip()
+        left = "，" if before and before[-1].isalnum() else ""
+        right = "，" if after and after[0].isalnum() else ""
+        if left or right:
+            return before + left + word + right + after
+    return text
+
+
 def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cache: cachemod.Cache,
                   instruct: str = "", asr_retry_max: int | None = None,
-                  asr_retry_threshold: float | None = None) -> Speech:
+                  asr_retry_threshold: float | None = None, *, refresh: bool = False) -> Speech:
     eff_instruct, grounded_short = _effective_instruct(provider, text, lang, voice, instruct)
-    cache_args = [provider.cache_identity(), lang, voice, round(speed, 3), text]
-    if eff_instruct:
-        cache_args.append(eff_instruct)
-    digest = cachemod.key(*cache_args)
-    meta = cache.get_json(digest)
+    digest = _cache_digest(provider, text, lang, voice, speed, eff_instruct)
+    prepare_text = getattr(provider, "prepare_text", None)
+    align_text = prepare_text(text, lang) if prepare_text is not None else text
+    if len(text_units(align_text, lang)) != len(text_units(text, lang)):
+        align_text = text
+    meta = None if refresh else cache.get_json(digest)
     wav = cache.path(digest, ".wav")
     if meta and wav.exists():
         audio, _ = sf.read(wav, dtype="float32")
         speech = Speech(audio, [Unit(**u) for u in meta["units"]], meta["exact"], meta["engine"], meta["notes"])
         if speech.exact or meta.get("align_rev") == _align_rev():
             return speech
-        # aligned by an older version: re-time the cached audio (the voice itself stays as it is)
+        # Refresh the timestamps of an older take from its cached waveform.
         speech.notes = [n for n in speech.notes if not n.startswith("Whisper-aligned")]
-        _align(speech, text, lang)
+        _align(speech, align_text, lang)
         _store(cache, digest, speech)
         return speech
-    speech = _call_provider_synth(provider, text, lang, voice, speed, instruct=eff_instruct)
+
+    attempts, synthesis_s, quality_s, alignment_s = 0, 0.0, 0.0, 0.0
+    timed_takes: list[Speech] = []
+    check_letters = lang == "zh" and bool(initialism_spans(text_units(align_text, lang)))
+    retries = DEFAULT_ASR_RETRY_MAX if asr_retry_max is None else asr_retry_max
+    threshold = DEFAULT_ASR_RETRY_THRESHOLD if asr_retry_threshold is None else asr_retry_threshold
+
+    def synth(inst: str, seed: int | None = None, spoken: str = text) -> Speech:
+        nonlocal attempts, synthesis_s
+        start = perf_counter()
+        take = _call_provider_synth(provider, spoken, lang, voice, speed, instruct=inst, seed=seed)
+        take.audio = _pcm16_round_trip(take.audio)
+        synthesis_s += perf_counter() - start
+        attempts += 1
+        return take
+
+    def align_once(take: Speech) -> None:
+        nonlocal alignment_s
+        if take.exact or any(take is timed for timed in timed_takes):
+            return
+        start = perf_counter()
+        _align(take, align_text, lang)
+        alignment_s += perf_counter() - start
+        timed_takes.append(take)
+
+    def assess(take: Speech, ref_f0: float | None) -> dict | None:
+        nonlocal quality_s
+        start = perf_counter()
+        result = _assess_take(take.audio, text, lang, threshold, ref_f0)
+        quality_s += perf_counter() - start
+        if result is None:
+            return None
+        take.heard = result["heard"]
+        if not check_letters:
+            return result
+        from ..subtitles.align import initialism_timing_issues
+
+        issues = []
+        if not result["phonetic_diffs"] and result["err"] <= threshold:
+            align_once(take)
+            issues = initialism_timing_issues(take.audio, take.units)
+        mismatch_count, *other_scores = result["score"]
+        result["score"] = (mismatch_count, len(issues), *other_scores)
+        result["needs_retry"] = result["needs_retry"] or bool(issues)
+        return result
+
+    speech = synth(eff_instruct)
     if grounded_short:
         speech.notes.append("grounded short utterance via zero-shot prosody anchor")
-    # Self-healing ASR + acoustic F0 guard for stochastic seeded engines (e.g. CosyVoice 2):
-    # catches stuttering, single-character polyphone misreads (e.g. 单[dan] -> 善[shan]),
-    # and upward-floating pitch tails, retrying deterministic seeds (plus zero-shot fallback
-    # when instruct2 drifts) and keeping the cleanest take before caching.
-    retries = DEFAULT_ASR_RETRY_MAX if asr_retry_max is None else int(asr_retry_max)
-    threshold = DEFAULT_ASR_RETRY_THRESHOLD if asr_retry_threshold is None else float(asr_retry_threshold)
     base_seed = getattr(provider, "seed", None)
     if (not speech.exact and base_seed is not None and retries > 0
             and os.environ.get("VAGENT_TTS_ASR_RETRY", "1").lower() not in {"0", "false", "no"}):
         ref_f0 = _reference_f0_hz(voice) if lang == "zh" else None
-        first_eval = _assess_take(speech.audio, text, lang, threshold, ref_f0)
+        first_eval = assess(speech, ref_f0)
         if first_eval is not None and first_eval["needs_retry"]:
             best_eval, best_seed, best_inst, best_speech = first_eval, int(base_seed), eff_instruct, speech
-            # Candidate schedule: nearby deterministic seeds, plus a zero-shot fallback if instruct2 drifted
-            candidates: list[tuple[int, str]] = [(int(base_seed) + offset, eff_instruct) for offset in range(1, retries + 1)]
+            candidates = [(int(base_seed) + offset, eff_instruct) for offset in range(1, retries + 1)]
             if eff_instruct and first_eval["pitch_drift"] > 0.0 and str(voice).startswith("cv2:"):
                 candidates.insert(0, (int(base_seed), ""))
+            previous_eval = first_eval
+            alternate = text
             for alt_seed, alt_inst in candidates:
-                cand = _call_provider_synth(provider, text, lang, voice, speed, instruct=alt_inst, seed=alt_seed)
-                cand_eval = _assess_take(cand.audio, text, lang, threshold, ref_f0)
+                cand = synth(alt_inst, alt_seed, alternate)
+                if alternate != text:
+                    cand.notes.append("retried with a phrase boundary around the repeated mispronunciation")
+                cand_eval = assess(cand, ref_f0)
                 if cand_eval is None:
                     break
-                if cand_eval["score"] < best_eval["score"]:
+                if (cand_eval["needs_retry"], cand_eval["score"]) < (best_eval["needs_retry"], best_eval["score"]):
                     best_eval, best_seed, best_inst, best_speech = cand_eval, alt_seed, alt_inst, cand
+                if lang == "zh" and alternate == text:
+                    alternate = _retry_pronunciation(text, previous_eval, cand_eval)
+                previous_eval = cand_eval
                 if not best_eval["needs_retry"]:
                     break
             speech = best_speech
+            if grounded_short and best_seed != int(base_seed):
+                speech.notes.append("grounded short utterance via zero-shot prosody anchor")
             if best_seed != int(base_seed) or best_inst != eff_instruct:
                 mode_tag = " zero-shot" if (eff_instruct and not best_inst) else ""
                 speech.notes.append(
@@ -219,12 +336,17 @@ def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cach
                     f"pdiff {len(first_eval['phonetic_diffs'])}->{len(best_eval['phonetic_diffs'])}, "
                     f"drift {first_eval['pitch_drift']:.2f}->{best_eval['pitch_drift']:.2f})"
                 )
-    if not speech.exact:
-        _align(speech, text, lang)
-    sf.write(wav, speech.audio, SR)
-    # continue with exactly what later runs will read back (16-bit), so fresh and cached runs agree bit for bit
-    speech.audio, _ = sf.read(wav, dtype="float32")
-    _store(cache, digest, speech)
+    align_once(speech)
+    if check_letters:
+        from ..subtitles.align import initialism_timing_issues
+
+        speech.notes.extend(initialism_timing_issues(speech.audio, speech.units))
+    speech.notes.append(
+        f"TTS {attempts} take(s): synthesis={synthesis_s:.2f}s, checks={quality_s:.2f}s, alignment={alignment_s:.2f}s"
+    )
+    if not refresh:
+        sf.write(wav, speech.audio, SR, subtype="PCM_16")
+        _store(cache, digest, speech)
     return speech
 
 
