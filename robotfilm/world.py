@@ -154,6 +154,12 @@ class World:
         self.u = min(W, H) / 1080
         self.horizon = H * HORIZON
         self.s = 1.9 * self.u if H > W else 1.5 * self.u          # same prop scale as the story world
+        # In portrait mode, keep roadside streetlamp poles cleanly below the Manim sky stage bottom (y=985*u)
+        self.roadside_s = (
+            min(self.s, max(0.95 * self.u, (self.horizon - 1004 * self.u) / 260.0))
+            if H > W
+            else self.s
+        )
         rnd = random.Random(seed)
         span = W * 3
         self.stars = [(rnd.uniform(0, span), rnd.uniform(0, self.horizon * 0.85), rnd.uniform(0.6, 1.8) * self.u,
@@ -237,10 +243,17 @@ class World:
                     cr.fill()
             if not self.minimal:
                 mx, my, radius = self.moon_disc()
-                for k in range(6, 0, -1):
-                    cr.arc(mx, my, radius * (1 + k * 0.45), 0, 2 * math.pi)
-                    cr.set_source_rgba(*c["moon_glow"], 0.035)
-                    cr.fill()
+                mg = c["moon_glow"]
+                halo_r = radius * 3.85
+                rg = cairo.RadialGradient(mx, my, radius * 0.85, mx, my, halo_r)
+                rg.add_color_stop_rgba(0.00, *mg, 0.24)
+                rg.add_color_stop_rgba(0.24, *mg, 0.14)
+                rg.add_color_stop_rgba(0.55, *mg, 0.055)
+                rg.add_color_stop_rgba(0.82, *mg, 0.015)
+                rg.add_color_stop_rgba(1.00, *mg, 0.0)
+                cr.set_source(rg)
+                cr.arc(mx, my, halo_r, 0, 2 * math.pi)
+                cr.fill()
                 cr.arc(mx, my, radius, 0, 2 * math.pi)
                 cr.set_source_rgba(*c["moon"], 0.95)
                 cr.fill()
@@ -260,7 +273,7 @@ class World:
             if c.get("lamp_pool"):
                 self._lamp_pools(cr, travel, c["lamp_pool"])
             if not self.minimal:
-                st = SimpleNamespace(W=W, horizon=hz, s=self.s, cam=SimpleNamespace(travel=travel))
+                st = SimpleNamespace(W=W, horizon=hz, s=self.roadside_s, cam=SimpleNamespace(travel=travel))
                 self.props.roadside(cr, st, t, 1.0)
 
     def _story_state(self, cr, mode: str, t: float) -> None:
@@ -341,7 +354,7 @@ class World:
         """A soft circle of lamp light on the ground under each street lamp's head (the colour night)."""
         for wx in self.props.lamps:
             for x in self.props._on_screen(wx, travel, self.W, 100):
-                soft_ellipse(cr, x + 34 * self.s, self.horizon + 6 * self.u, 70 * self.s, 11 * self.s, LAMP_POOL, a)
+                soft_ellipse(cr, x + 34 * self.roadside_s, self.horizon + 6 * self.u, 70 * self.s, 11 * self.s, LAMP_POOL, a)
 
     def _clouds(self, cr, travel, t, cc):
         """The cloud texture, drifting left and scrolling a little with the walk; it wraps every 3 frame widths."""

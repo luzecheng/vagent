@@ -555,6 +555,26 @@ def test_cinema_95_living_helpers_kinetic_transitions_and_sfx(tmp_path):
     assert names.count("whoosh-short") >= 2
 
 
+def test_voice_aware_micro_sfx_ducking_attenuates_during_speech(tmp_path):
+    import numpy as np
+    from vagent.audio.mix import _render_sfx_bed, SR
+
+    n = int(2.5 * SR)
+    events = [(0.8, "pop", 0.30)]
+    silent_voice = np.zeros(n, dtype=np.float32)
+    t_arr = np.arange(n, dtype=np.float32) / SR
+    active_voice = (0.18 * np.sin(2 * np.pi * 220.0 * t_arr)).astype(np.float32)
+
+    bed_quiet = _render_sfx_bed(events, n, tmp_path / "q", voice=silent_voice, duck_db=3.0)
+    bed_ducked = _render_sfx_bed(events, n, tmp_path / "d", voice=active_voice, duck_db=3.0)
+    rms_q = float(np.sqrt(np.mean(bed_quiet ** 2)))
+    rms_d = float(np.sqrt(np.mean(bed_ducked ** 2)))
+    assert rms_q > 0.0
+    ratio = rms_d / rms_q
+    # -3 dB is ~0.708; allow envelope attack tolerance in [0.62, 0.82]
+    assert 0.62 <= ratio <= 0.82, f"expected ~-3dB SFX ducking during speech, got ratio={ratio:.3f}"
+
+
 
 
 

@@ -1317,6 +1317,15 @@ class Film(WordsFilm):
             self._drift(cr, b["drift"], lt, t)
         self._foreground(cr, t)
         self._words(cr, i, t)
+        # Closing 0.65s cinema midnight fade-out (smooth finish instead of hard cut; opt-out via CLOSING_FADE=False)
+        if getattr(self.ep, "CLOSING_FADE", True):
+            dur = float(self.tl.get("duration", 0.0))
+            fade_dur = 0.65
+            if dur >= 4.0 and t > dur - fade_dur:
+                fk = ramp(t, dur - fade_dur, dur)
+                cr.set_source_rgba(0.015, 0.024, 0.055, 0.88 * (fk ** 1.6))
+                cr.rectangle(0, 0, self.W, self.H)
+                cr.fill()
 
     def _sky_overlay_cover_window(self) -> tuple[float, float]:
         """Return (fade_in_start_s, fade_in_dur_s) so the opening cover card stays unobstructed."""
@@ -2050,6 +2059,9 @@ def _render(folder, args):
                     rel_st = max(0.0, fade_start - clip_start)
                     rel_dur = max(0.05, fade_start + fade_dur - max(clip_start, fade_start))
                     ov_filters.append(f"format=rgba,fade=t=in:st={rel_st:.3f}:d={rel_dur:.3f}:alpha=1")
+                if getattr(beats, "CLOSING_FADE", True) and render_duration >= 4.0:
+                    out_st = max(0.0, render_duration - 0.65)
+                    ov_filters.append(f"format=rgba,fade=t=out:st={out_st:.3f}:d=0.650:alpha=1")
                 ov_chain = f"[1:v]{','.join(ov_filters)}[ov]" if ov_filters else "[1:v]null[ov]"
                 filter_complex = f"{ov_chain};[0:v][ov]overlay={ox}:{oy}:shortest=1:format=auto[v]"
                 ov_seek = max(0.0, clip_start + float(ov.get("start_offset", 0.0)))

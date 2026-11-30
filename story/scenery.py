@@ -12,6 +12,8 @@ from __future__ import annotations
 import math
 import random
 
+import cairo
+
 from .stage import glow_dot, hexc, line
 
 LAMP_LIGHT = hexc("efe9dc")                   # the moon's colour: a soft white, not gold
@@ -74,7 +76,20 @@ def _street_lamp(cr, x, gy, s, t):
     hx, hy = arm[-1][0], arm[-1][1] + 6 * s
     line(cr, [(hx - 10 * s, hy), (hx + 10 * s, hy)], 2.4 * s, a=0.5, glow=False)
     flicker = 0.92 + 0.08 * math.sin(t * 2.3 + x * 0.01)
-    glow_dot(cr, hx, hy + 6 * s, 6 * s, LAMP_LIGHT, a=0.55 * flicker, rings=6, spread=0.9)
+    by = hy + 6 * s
+    halo_r = 38 * s
+    lr, lg, lb = LAMP_LIGHT[0], LAMP_LIGHT[1], LAMP_LIGHT[2]
+    rg = cairo.RadialGradient(hx, by, 2 * s, hx, by, halo_r)
+    rg.add_color_stop_rgba(0.00, lr, lg, lb, 0.34 * flicker)
+    rg.add_color_stop_rgba(0.28, lr, lg, lb, 0.14 * flicker)
+    rg.add_color_stop_rgba(0.65, lr, lg, lb, 0.04 * flicker)
+    rg.add_color_stop_rgba(1.00, lr, lg, lb, 0.0)
+    cr.set_source(rg)
+    cr.arc(hx, by, halo_r, 0, 2 * math.pi)
+    cr.fill()
+    cr.arc(hx, by, 5.2 * s, 0, 2 * math.pi)
+    cr.set_source_rgba(lr, lg, lb, 0.72 * flicker)
+    cr.fill()
     line(cr, [(x - 9 * s, gy), (x + 9 * s, gy)], 2.6 * s, a=0.42, glow=False)
 
 

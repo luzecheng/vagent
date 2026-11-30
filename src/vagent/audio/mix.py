@@ -55,12 +55,17 @@ def _sfx_dir() -> Path:
     return Path(__file__).resolve().parents[3] / "robotfilm" / "sfx"
 
 
+SFX_VOICE_DUCK_DB = 3.0  # gently attenuate Micro-SFX by 3 dB when overlapping active spoken syllables
+
+
 def _render_sfx_bed(
     sfx_events: list[tuple[float, str, float]],
     n_samples: int,
     work: Path,
+    voice: np.ndarray | None = None,
+    duck_db: float = SFX_VOICE_DUCK_DB,
 ) -> np.ndarray:
-    """Render deterministic stereo tactile Micro-SFX cues onto a 48kHz buffer."""
+    """Render deterministic stereo tactile Micro-SFX cues onto a 48kHz buffer with optional voice-aware ducking."""
     bed = np.zeros((n_samples, 2), dtype=np.float32)
     sfx_root = _sfx_dir()
     cache_dir = work / "sfx_pcm"
@@ -105,6 +110,9 @@ def _render_sfx_bed(
             continue
         end_idx = min(n_samples, start_idx + len(clip))
         bed[start_idx:end_idx] += clip[: end_idx - start_idx] * np.float32(gain)
+    if voice is not None and float(duck_db) > 0.0 and n_samples > 0:
+        env = duck_gain(voice, n_samples, depth_db=float(duck_db)).astype(np.float32)
+        bed = bed * env[:, None]
     return bed
 
 
@@ -133,7 +141,7 @@ def mix(
         premix = premix + bed
     sfx_count = 0
     if sfx_events:
-        sfx_bed = _render_sfx_bed(sfx_events, n, work)
+        sfx_bed = _render_sfx_bed(sfx_events, n, work, voice=voice)
         premix = premix + sfx_bed
         sfx_count = len(sfx_events)
     pre_path = work / "premix.wav"

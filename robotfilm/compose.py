@@ -13,7 +13,9 @@ Chinese and English: portrait 1080×1920 (the still fills the frame).  Nothing i
 from __future__ import annotations
 
 import argparse
+import functools
 import json
+import logging
 import math
 import random
 import subprocess
@@ -32,6 +34,45 @@ ICE = (0.55, 0.85, 1.0)
 FADE = 0.35                     # cross-fade between two stills
 ZOOM = 0.045                    # push-in over a shot
 FORMATS = {"zh": ("portrait", 1080, 1920), "en": ("portrait", 1080, 1920)}
+
+_JIEBA_MOD = None
+_JIEBA_CHECKED = False
+
+
+def _get_jieba():
+    global _JIEBA_MOD, _JIEBA_CHECKED
+    if not _JIEBA_CHECKED:
+        _JIEBA_CHECKED = True
+        try:
+            import jieba  # type: ignore
+
+            jieba.setLogLevel(logging.WARNING)
+            _JIEBA_MOD = jieba
+        except Exception:
+            _JIEBA_MOD = None
+    return _JIEBA_MOD
+
+
+@functools.lru_cache(maxsize=512)
+def _cjk_atomic_words(text_s: str) -> tuple[str, ...]:
+    """Return multi-character Chinese words in ``text_s`` so subtitle wrapping never splits words like '转 / 化'."""
+    if not text_s or not any("\u4e00" <= ch <= "\u9fff" for ch in text_s):
+        return ()
+    jb = _get_jieba()
+    if jb is None:
+        return ()
+    words = [
+        tok for tok in jb.lcut(text_s, HMM=True)
+        if len(tok) >= 2 and all("\u4e00" <= c <= "\u9fff" for c in tok)
+    ]
+    return tuple(dict.fromkeys(words))
+
+
+def smart_fit_rows(cr, s: str, size: float, max_w: float, keep=()):
+    """Wrap subtitle/cover text while preserving caller keywords AND Chinese word boundaries."""
+    cjk_words = _cjk_atomic_words(s)
+    merged_keep = (*keep, *cjk_words) if cjk_words else keep
+    return fit_rows(cr, s, size, max_w, keep=merged_keep)
 
 
 class Film:
@@ -208,7 +249,8 @@ class Film:
     def _cover(self, cr, t):
         cover = self.tl.get("cover") or {}
         end = self.shots[0]["start"] + narration.LEAD_IN
-        a = 1 - ramp(t, end - 0.8, end)
+        exit_k = ramp(t, end - 0.8, end)
+        a = 1 - exit_k
         if a <= 0 or not cover.get("title"):
             return
         W, H, u = self.W, self.H, self.u
@@ -224,19 +266,26 @@ class Film:
         title_top = float(getattr(getattr(self, "ep", None), "COVER_TITLE_TOP", PW["title_top"] if self.portrait else 0.86))
         title_max_w = min(W * (title_width if self.portrait else 0.8), safe_w)
         rows, size = quote_lines(cr, cover["title"], title_max_w, title_size * u)
+        # Keep frame t=0 crisp & centered for cover PNG/artwork; float gently upward as it exits into Act 1
+        title_lift = -22.0 * u * (exit_k ** 1.6)
+        glow_breath = a * (0.88 + 0.12 * math.sin(t * 4.2)) if t > 0.0 else a
         # portrait: where the 「一笔」 film puts it (story/render.py); landscape: below the robot's feet, where
         # subtitles go later
-        top = H * title_top if self.portrait else H * 0.86 - len(rows) * size * 1.3
+        top = (H * title_top if self.portrait else H * 0.86 - len(rows) * size * 1.3) + title_lift
         for n, row in enumerate(rows):
-            text(cr, row, size, cx, top + size * 0.65 + n * size * 1.3, GOLD, a=a, weight=cairo.FONT_WEIGHT_BOLD, glow=a)
+            text(cr, row, size, cx, top + size * 0.65 + n * size * 1.3, GOLD, a=a, weight=cairo.FONT_WEIGHT_BOLD, glow=glow_breath)
         if cover.get("subtitle"):
             subtitle_size = float(getattr(getattr(self, "ep", None), "COVER_SUBTITLE_SIZE", 42 if self.portrait else 44))
             sub_width = float(getattr(getattr(self, "ep", None), "COVER_SUBTITLE_WIDTH", PW["width"] if self.portrait else 0.82))
             sub_max_w = min(W * sub_width, safe_w)
-            sub_rows, sub_size = fit_rows(cr, str(cover["subtitle"]), subtitle_size * u, sub_max_w)
-            sub_y0 = top + len(rows) * size * 1.3 + 34 * u
-            for n, srow in enumerate(sub_rows):
-                text(cr, srow, sub_size, cx, sub_y0 + n * sub_size * 1.38, WHITE, a=a * 0.95)
+            sub_rows, sub_size = smart_fit_rows(cr, str(cover["subtitle"]), subtitle_size * u, sub_max_w)
+            sub_exit = ramp(t, end - 0.85, end - 0.08)
+            sub_a = (1.0 - sub_exit) * 0.95
+            sub_lift = -8.0 * u * (sub_exit ** 1.4)
+            sub_y0 = top + len(rows) * size * 1.3 + 34 * u + sub_lift
+            if sub_a > 0.01:
+                for n, srow in enumerate(sub_rows):
+                    text(cr, srow, sub_size, cx, sub_y0 + n * sub_size * 1.38, WHITE, a=sub_a)
 
     show_cover = True        # the title card over the first seconds
     show_quotes = True       # the gold quote lines
@@ -278,33 +327,37 @@ class Film:
             keys = self.shots[j].get("highlight", [])
             for sub in self.shots[j]["subs"]:
                 if sub["start"] <= t <= sub["end"]:
+                    p_in = ramp(t, sub["start"], sub["start"] + 0.16)
                     a = ramp(t, sub["start"], sub["start"] + 0.12) * (1 - ramp(t, sub["end"] - 0.12, sub["end"]))
+                    micro_lift = ((1.0 - p_in) ** 2) * 7.0 * u
                     default_size = SUB_SIZE["portrait" if portrait else "landscape"]
                     size = float(getattr(self.ep, "SUBTITLE_SIZE", default_size if portrait else default_size)) * u
                     width = float(getattr(self.ep, "SUBTITLE_WIDTH", PW["width"] if portrait else 0.82))
                     y_frac = float(getattr(self.ep, "SUBTITLE_Y", PW["sub"] if portrait else 0.895))
-                    rows, size = fit_rows(cr, sub["text"], size, W * width, keep=keys)
-                    base = H * y_frac - (len(rows) - 1) * size * 1.3
+                    rows, size = smart_fit_rows(cr, sub["text"], size, W * width, keep=keys)
+                    base = H * y_frac - (len(rows) - 1) * size * 1.3 + micro_lift
                     if self.subtitle_panel:
-                        # Keep subtitles readable over clouds, hills and bright
-                        # props while leaving the scene visible through a soft panel.
+                        # Midnight frosted-glass subtitle capsule with subtle 1px glass rim matching sky stage.
                         cr.save()
                         cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
                         cr.set_font_size(size)
                         widths = [cr.text_extents(row).x_advance for row in rows]
-                        panel_w = min(W * (0.86 if portrait else 0.78), max(widths) + 44 * u)
-                        panel_h = len(rows) * size * 1.3 + 26 * u
+                        panel_w = min(W * (0.86 if portrait else 0.78), max(widths) + 48 * u)
+                        panel_h = len(rows) * size * 1.3 + 28 * u
                         panel_x = W * (PW["x"] if portrait else 0.5) - panel_w / 2
-                        panel_y = base - size - 13 * u
-                        radius = 16 * u
+                        panel_y = base - size - 14 * u
+                        radius = 18 * u
                         cr.new_sub_path()
                         cr.arc(panel_x + panel_w - radius, panel_y + radius, radius, -math.pi / 2, 0)
                         cr.arc(panel_x + panel_w - radius, panel_y + panel_h - radius, radius, 0, math.pi / 2)
                         cr.arc(panel_x + radius, panel_y + panel_h - radius, radius, math.pi / 2, math.pi)
                         cr.arc(panel_x + radius, panel_y + radius, radius, math.pi, 3 * math.pi / 2)
                         cr.close_path()
-                        cr.set_source_rgba(0.01, 0.02, 0.05, 0.62 * a)
-                        cr.fill()
+                        cr.set_source_rgba(0.015, 0.025, 0.06, 0.68 * a)
+                        cr.fill_preserve()
+                        cr.set_line_width(1.3 * u)
+                        cr.set_source_rgba(0.76, 0.86, 1.0, 0.14 * a)
+                        cr.stroke()
                         cr.restore()
                         primary_panel_bottom = panel_y + panel_h
                     else:

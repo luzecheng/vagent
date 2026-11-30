@@ -620,3 +620,40 @@ def test_cover_subtitle_wraps_within_safe_margins_and_never_clips(tmp_path):
     # Left 30px and right 30px edges MUST be completely clear of clipped subtitle glyphs
     assert white_mask[:, :30].sum() == 0, "cover subtitle clipped on left edge!"
     assert white_mask[:, -30:].sum() == 0, "cover subtitle clipped on right edge!"
+
+
+def test_polish_suite_lamp_clearance_cjk_word_wrap_and_closing_fade(tmp_path):
+    import cairo
+    from types import SimpleNamespace
+    from robotfilm.world import World
+    from robotfilm.compose import smart_fit_rows
+    from robotfilm import robot_story
+
+    # 1. Portrait roadside streetlamp scale clears the Manim sky stage bottom (y=985)
+    w = World(1080, 1920, palette="color")
+    lamp_top_y = w.horizon - 235 * w.roadside_s
+    lamp_arm_peak_y = lamp_top_y - 14 * w.roadside_s
+    assert lamp_arm_peak_y > 985.0, f"streetlamp arm ({lamp_arm_peak_y:.1f}) must sit below Manim stage bottom (985)"
+
+    # 2. Chinese subtitle smart wrapping preserves 2-char words like '转化' instead of splitting '转 / 化'
+    surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1080, 1920)
+    cr = cairo.Context(surf)
+    rows, _ = smart_fit_rows(cr, "才能将一段文案转化为一条完整的视频", 52.0, 480.0, keep=["完整的视频"])
+    assert len(rows) == 2
+    assert not (rows[0].endswith("转") and rows[1].startswith("化")), f"split Chinese word '转化': {rows}"
+
+    # 3. Closing 0.65s cinema fade-out darkens the final frames cleanly (and respects CLOSING_FADE=False)
+    tl = {
+        "duration": 6.0,
+        "shots": [{"id": 1, "start": 0.0, "end": 6.0, "voice_end": 5.2, "narration": "结尾测试。", "subs": []}],
+    }
+    film = robot_story.Film(tmp_path, tl, 1080, 1920, SimpleNamespace(PROPS=[], MACHINE=None, BEATS={1: {}}), "zh")
+    mid_luma = float(_frame(film, 3.0).mean())
+    end_luma = float(_frame(film, 5.95).mean())
+    assert end_luma < mid_luma * 0.68, f"closing fade should dim final frame ({mid_luma:.1f} -> {end_luma:.1f})"
+
+    film_off = robot_story.Film(
+        tmp_path / "off", tl, 1080, 1920,
+        SimpleNamespace(PROPS=[], MACHINE=None, CLOSING_FADE=False, BEATS={1: {}}), "zh",
+    )
+    assert float(_frame(film_off, 5.95).mean()) > mid_luma * 0.85
