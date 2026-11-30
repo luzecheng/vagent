@@ -87,6 +87,23 @@ def _street_lamp(cr, x, gy, s, t):
     cr.set_source(rg)
     cr.arc(hx, by, halo_r, 0, 2 * math.pi)
     cr.fill()
+    # Soft night volumetric light cone descending from the bulb toward the road pool
+    cone_top_w = 9 * s
+    cone_bot_w = 74 * s
+    cone_g = cairo.LinearGradient(hx, by, hx, gy + 4 * s)
+    cone_g.add_color_stop_rgba(0.00, lr, lg, lb, 0.13 * flicker)
+    cone_g.add_color_stop_rgba(0.35, lr, lg, lb, 0.055 * flicker)
+    cone_g.add_color_stop_rgba(0.82, lr, lg, lb, 0.022 * flicker)
+    cone_g.add_color_stop_rgba(1.00, lr, lg, lb, 0.0)
+    cr.save()
+    cr.move_to(hx - cone_top_w, by + 2 * s)
+    cr.line_to(hx + cone_top_w, by + 2 * s)
+    cr.line_to(hx + cone_bot_w, gy + 4 * s)
+    cr.line_to(hx - cone_bot_w, gy + 4 * s)
+    cr.close_path()
+    cr.set_source(cone_g)
+    cr.fill()
+    cr.restore()
     cr.arc(hx, by, 5.2 * s, 0, 2 * math.pi)
     cr.set_source_rgba(lr, lg, lb, 0.72 * flicker)
     cr.fill()

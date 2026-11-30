@@ -272,6 +272,57 @@ class Film:
         # portrait: where the 「一笔」 film puts it (story/render.py); landscape: below the robot's feet, where
         # subtitles go later
         top = (H * title_top if self.portrait else H * 0.86 - len(rows) * size * 1.3) + title_lift
+        # Editorial eyebrow: optional frosted kicker pill or minimal glowing gold hairline/diamond accent
+        kicker = cover.get("kicker") or getattr(getattr(self, "ep", None), "COVER_KICKER", None)
+        if isinstance(kicker, dict):
+            kicker = kicker.get(getattr(self, "lang", "zh")) or kicker.get("zh")
+        if self.portrait:
+            if kicker:
+                k_size = 24 * u
+                k_rows, k_size = smart_fit_rows(cr, str(kicker), k_size, min(safe_w * 0.72, 520 * u))
+                k_str = k_rows[0] if k_rows else str(kicker)
+                cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+                cr.set_font_size(k_size)
+                kw = cr.text_extents(k_str).width
+                pw = min(safe_w * 0.80, kw + 44 * u)
+                ph = k_size * 1.72
+                py = top - ph - 26 * u
+                px = cx - pw * 0.5
+                rad = ph * 0.5
+                cr.save()
+                cr.new_sub_path()
+                cr.arc(px + pw - rad, py + rad, rad, -math.pi / 2, math.pi / 2)
+                cr.arc(px + rad, py + rad, rad, math.pi / 2, 3 * math.pi / 2)
+                cr.close_path()
+                cr.set_source_rgba(0.05, 0.08, 0.16, 0.68 * a)
+                cr.fill_preserve()
+                cr.set_line_width(1.4 * u)
+                cr.set_source_rgba(GOLD[0], GOLD[1], GOLD[2], 0.58 * a)
+                cr.stroke()
+                cr.restore()
+                text(cr, k_str, k_size, cx, py + ph * 0.52, GOLD, a=a * 0.96, weight=cairo.FONT_WEIGHT_BOLD, shadow=False)
+            else:
+                ey = top - 28 * u
+                half_w = min(130 * u, safe_w * 0.18)
+                eg = cairo.LinearGradient(cx - half_w, ey, cx + half_w, ey)
+                eg.add_color_stop_rgba(0.0, GOLD[0], GOLD[1], GOLD[2], 0.0)
+                eg.add_color_stop_rgba(0.42, GOLD[0], GOLD[1], GOLD[2], 0.55 * a)
+                eg.add_color_stop_rgba(0.50, GOLD[0], GOLD[1], GOLD[2], 0.85 * a)
+                eg.add_color_stop_rgba(0.58, GOLD[0], GOLD[1], GOLD[2], 0.55 * a)
+                eg.add_color_stop_rgba(1.0, GOLD[0], GOLD[1], GOLD[2], 0.0)
+                cr.set_source(eg)
+                cr.set_line_width(1.8 * u)
+                cr.move_to(cx - half_w, ey)
+                cr.line_to(cx + half_w, ey)
+                cr.stroke()
+                d_r = 4.2 * u
+                cr.move_to(cx, ey - d_r)
+                cr.line_to(cx + d_r, ey)
+                cr.line_to(cx, ey + d_r)
+                cr.line_to(cx - d_r, ey)
+                cr.close_path()
+                cr.set_source_rgba(GOLD[0], GOLD[1], GOLD[2], 0.90 * a)
+                cr.fill()
         for n, row in enumerate(rows):
             text(cr, row, size, cx, top + size * 0.65 + n * size * 1.3, GOLD, a=a, weight=cairo.FONT_WEIGHT_BOLD, glow=glow_breath)
         if cover.get("subtitle"):
@@ -282,7 +333,20 @@ class Film:
             sub_exit = ramp(t, end - 0.85, end - 0.08)
             sub_a = (1.0 - sub_exit) * 0.95
             sub_lift = -8.0 * u * (sub_exit ** 1.4)
-            sub_y0 = top + len(rows) * size * 1.3 + 34 * u + sub_lift
+            # Luminous tapered gold divider between main title and subtitle
+            div_y = top + len(rows) * size * 1.3 + 12 * u + sub_lift * 0.5
+            if self.portrait and sub_a > 0.01:
+                dw = min(220 * u, safe_w * 0.34)
+                dg = cairo.LinearGradient(cx - dw * 0.5, div_y, cx + dw * 0.5, div_y)
+                dg.add_color_stop_rgba(0.0, GOLD[0], GOLD[1], GOLD[2], 0.0)
+                dg.add_color_stop_rgba(0.5, GOLD[0], GOLD[1], GOLD[2], 0.72 * sub_a)
+                dg.add_color_stop_rgba(1.0, GOLD[0], GOLD[1], GOLD[2], 0.0)
+                cr.set_source(dg)
+                cr.set_line_width(2.2 * u)
+                cr.move_to(cx - dw * 0.5, div_y)
+                cr.line_to(cx + dw * 0.5, div_y)
+                cr.stroke()
+            sub_y0 = top + len(rows) * size * 1.3 + (48 * u if self.portrait else 34 * u) + sub_lift
             if sub_a > 0.01:
                 for n, srow in enumerate(sub_rows):
                     text(cr, srow, sub_size, cx, sub_y0 + n * sub_size * 1.38, WHITE, a=sub_a)
@@ -497,6 +561,9 @@ def merged_timeline(folder: Path, lang: str) -> dict:
         for key in ("frame", "frame_end", "chart", "labels"):
             if key in s:
                 t[key] = s[key]
+    kicker = sb.get("cover_kicker_en" if lang == "en" else "cover_kicker")
+    if kicker and isinstance(tl.get("cover"), dict):
+        tl["cover"]["kicker"] = kicker
     return tl
 
 

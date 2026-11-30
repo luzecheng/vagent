@@ -745,3 +745,52 @@ def test_world_phase_b_smooth_ridges_and_valley_mist():
     warm_road_warmth = float((warm[1310:1400, :, 0] - warm[1310:1400, :, 2]).mean())
     cool_road_warmth = float((cool[1310:1400, :, 0] - cool[1310:1400, :, 2]).mean())
     assert warm_road_warmth > cool_road_warmth + 3.0
+
+
+def test_v3_cinema_suite_robot_soul_breathing_camera_hero_cover_and_manim_motifs(tmp_path):
+    from types import SimpleNamespace
+    from robotfilm import robot_story, manim_kit
+
+    tl = {
+        "duration": 20.0,
+        "cover": {
+            "kicker": "AI 认知 · 深度思考",
+            "title": "不要让过去的教育",
+            "subtitle": "成为未来探索世界的边界",
+        },
+        "shots": [
+            {"id": 1, "start": 0.0, "end": 10.0, "voice_end": 9.2, "narration": "思考。", "subs": []},
+            {"id": 2, "start": 10.0, "end": 20.0, "voice_end": 19.0, "narration": "温暖。", "subs": []},
+        ],
+    }
+    beats = SimpleNamespace(
+        PROPS=[], MACHINE=None, MANIM_AUTO=False, STEADY_CAMERA=True,
+        BEATS={
+            1: {"walk": 0.0, "mood": "clarity", "actions": [{"pose": "think", "duration": 10.0}]},
+            2: {"walk": 0.0, "mood": "warm", "actions": [{"pose": "heart", "duration": 10.0}]},
+        },
+    )
+    film = robot_story.Film(tmp_path, tl, 1080, 1920, beats, "zh", world="color")
+
+    # 1. Breathing cinema camera glides smoothly upward under STEADY_CAMERA=True (and respects opt-out)
+    z0, z_mid, z_late = film.zoom(0.0), film.zoom(8.0), film.zoom(18.0)
+    assert z_late > z0 + 0.015
+    assert z_late < 1.12
+    beats_flat = SimpleNamespace(PROPS=[], MACHINE=None, MANIM_AUTO=False, STEADY_CAMERA=True, BREATHING_CAMERA=False, BEATS={1: {}, 2: {}})
+    film_flat = robot_story.Film(tmp_path / "flat", tl, 1080, 1920, beats_flat, "zh", world="color")
+    assert abs(film_flat.zoom(18.0) - film_flat.zoom(12.0)) < 1e-4
+    assert film.zoom(18.0) > film_flat.zoom(18.0) + 0.015
+
+    # 2. Robot expressions map cleanly from active pose & mood
+    assert film._robot_expression(0, 4.0) == "think"
+    assert film._robot_expression(1, 14.0) == "warm"
+
+    # 3. Hero cover with kicker pill + gold divider passes automated edge-clipping gate
+    rep = robot_story.render_qa_frames(film, tmp_path, "zh", max_samples=4)
+    assert rep["ok"] is True and rep["errors"] == []
+
+    # 4. New Manim hero motifs are registered in MOTIFS and exported
+    for name in ("spotlight_quote", "breaking_ceiling", "flywheel_loop"):
+        assert name in manim_kit.MOTIFS
+        assert callable(getattr(manim_kit, f"build_{name}"))
+    assert callable(manim_kit.soft_bloom)

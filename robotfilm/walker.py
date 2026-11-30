@@ -224,7 +224,116 @@ class Walker:
     def scale_for(self, height):
         return height / self.stand_h
 
-    def draw(self, cr, x, ground, q, height, alpha=1.0):
+    def _draw_visor_eye(self, cr, neck, top, hd: float, s: float, alpha: float,
+                        t: float, expression: str) -> None:
+        """Luminous WALL-E/Eve style visor eye with natural deterministic blinking and mood expressions."""
+        if alpha <= 0.02:
+            return
+        hlen = self.head_len * s
+        # Forward vector (facing right) and up vector along the head's tilt
+        up_x, up_y = math.sin(hd), -math.cos(hd)
+        fwd_x, fwd_y = math.cos(hd), math.sin(hd)
+        # Eye sits neatly inside the front dark visor slit of the side-profile head
+        ex = neck[0] + up_x * (hlen * 0.56) + fwd_x * (hlen * 0.34)
+        ey = neck[1] + up_y * (hlen * 0.56) + fwd_y * (hlen * 0.34)
+
+        # Deterministic natural blink every 4.1s (140ms crisp blink)
+        bp = t % 4.1
+        if bp < 0.07:
+            open_k = 1.0 - (bp / 0.07)
+        elif bp < 0.14:
+            open_k = (bp - 0.07) / 0.07
+        else:
+            open_k = 1.0
+        open_k = max(0.08, open_k * open_k * (3.0 - 2.0 * open_k))
+
+        if expression == "warm":
+            col = (0.48, 0.98, 0.86)
+        elif expression == "tension":
+            col = (1.0, 0.80, 0.48)
+        elif expression == "think":
+            col = (0.62, 0.92, 1.0)
+        else:
+            col = (0.58, 0.95, 1.0)
+
+        # Soft visor eye bloom halo
+        halo_r = hlen * 0.19
+        rg = cairo.RadialGradient(ex, ey, 0, ex, ey, halo_r)
+        rg.add_color_stop_rgba(0.0, *col, 0.42 * alpha)
+        rg.add_color_stop_rgba(0.45, *col, 0.14 * alpha)
+        rg.add_color_stop_rgba(1.0, *col, 0.0)
+        cr.set_source(rg)
+        cr.arc(ex, ey, halo_r, 0, 2 * math.pi)
+        cr.fill()
+
+        cr.save()
+        cr.translate(ex, ey)
+        cr.rotate(hd)
+        rx = hlen * 0.056
+        ry = hlen * 0.078 * open_k
+        if expression == "warm" and open_k > 0.45:
+            # Happy upward crescent arc eye
+            cr.set_line_width(max(1.5, hlen * 0.030))
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            cr.set_source_rgba(*col, 0.95 * alpha)
+            cr.arc(0, hlen * 0.02, hlen * 0.068, math.pi * 1.15, math.pi * 1.85)
+            cr.stroke()
+            cr.set_line_width(max(0.9, hlen * 0.015))
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.85 * alpha)
+            cr.arc(0, hlen * 0.02, hlen * 0.068, math.pi * 1.22, math.pi * 1.78)
+            cr.stroke()
+        elif expression == "tension":
+            # Focused narrow slit eye
+            cr.scale(1.25, max(0.28, 0.45 * open_k))
+            cr.arc(0, 0, rx, 0, 2 * math.pi)
+            cr.set_source_rgba(*col, 0.95 * alpha)
+            cr.fill()
+            cr.arc(0, 0, rx * 0.55, 0, 2 * math.pi)
+            cr.set_source_rgba(1.0, 0.98, 0.92, 0.9 * alpha)
+            cr.fill()
+        else:
+            # Luminous oval eye (slightly narrowed when thinking)
+            scale_y = 0.72 if expression == "think" else 1.0
+            cr.scale(1.0, max(0.16, (ry / max(1e-6, rx)) * scale_y))
+            cr.arc(0, 0, rx, 0, 2 * math.pi)
+            cr.set_source_rgba(*col, 0.95 * alpha)
+            cr.fill()
+            cr.arc(-rx * 0.12, -rx * 0.15, rx * 0.52, 0, 2 * math.pi)
+            cr.set_source_rgba(1.0, 1.0, 1.0, 0.92 * alpha)
+            cr.fill()
+        cr.restore()
+
+        # Subtle pulsing thought micro-dots ahead of the brow during think/reflect poses
+        if expression == "think":
+            for k in range(2):
+                pulse = 0.45 + 0.55 * math.sin(t * 3.4 - k * 1.1)
+                dx = ex + fwd_x * (hlen * (0.28 + k * 0.15)) + up_x * (hlen * (0.24 + k * 0.12))
+                dy = ey + fwd_y * (hlen * (0.28 + k * 0.15)) + up_y * (hlen * (0.24 + k * 0.12))
+                dr = hlen * (0.022 + k * 0.008)
+                cr.arc(dx, dy, dr, 0, 2 * math.pi)
+                cr.set_source_rgba(0.82, 0.94, 1.0, 0.55 * pulse * alpha)
+                cr.fill()
+
+    def _draw_rim_glow(self, cr, top, sh, s: float, alpha: float,
+                       rim_rgb: tuple[float, float, float] | None) -> None:
+        """Soft top-down moonlight / sky-stage rim aura integrating the robot into the night world."""
+        if alpha <= 0.02:
+            return
+        r, g, b = rim_rgb if rim_rgb is not None else (0.66, 0.86, 1.0)
+        rad = self.head_len * s * 1.35
+        cx = top[0] * 0.68 + sh[0] * 0.32
+        cy = top[1] * 0.72 + sh[1] * 0.28
+        rg = cairo.RadialGradient(cx, cy, rad * 0.12, cx, cy, rad)
+        rg.add_color_stop_rgba(0.0, r, g, b, 0.16 * alpha)
+        rg.add_color_stop_rgba(0.5, r, g, b, 0.06 * alpha)
+        rg.add_color_stop_rgba(1.0, r, g, b, 0.0)
+        cr.set_source(rg)
+        cr.arc(cx, cy, rad, 0, 2 * math.pi)
+        cr.fill()
+
+    def draw(self, cr, x, ground, q, height, alpha=1.0, *, t: float = 0.0,
+             expression: str = "calm", rim_rgb: tuple[float, float, float] | None = None,
+             show_eye: bool = True):
         s = self.scale_for(height)
         j = self.solve(q)
         to = lambda p: (x + p[0] * s, ground + p[1] * s)
@@ -250,13 +359,17 @@ class Walker:
             for p, k in ((a, 1.1), (b, 1.0), (c, 0.85)):
                 self._joint(cr, p, rj * k, dim, alpha)
 
-        arm("b", True)
-        leg("b", True)
-        neck, hip = to(j["neck"]), to(j["hip"])
-        self._place(cr, P["torso"], neck, hip, s, False, alpha)
+        neck, hip, sh = to(j["neck"]), to(j["hip"]), to(j["sh"])
         hd = math.radians(q["lean"] + q.get("head", 0))
         top = (neck[0] + math.sin(hd) * self.head_len * s, neck[1] - math.cos(hd) * self.head_len * s)
+        if show_eye:
+            self._draw_rim_glow(cr, top, sh, s, alpha, rim_rgb)
+        arm("b", True)
+        leg("b", True)
+        self._place(cr, P["torso"], neck, hip, s, False, alpha)
         self._place(cr, P["head"], top, neck, s, False, alpha)
+        if show_eye:
+            self._draw_visor_eye(cr, neck, top, hd, s, alpha, t, expression)
         leg("f", False)
         arm("f", False)
         return {k: (to(v) if isinstance(v, tuple) else [to(p) for p in v] if isinstance(v, list) else v)

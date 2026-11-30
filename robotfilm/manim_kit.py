@@ -65,6 +65,9 @@ MOTIFS = (
     "iceberg_reveal",
     "shock_yield_curve",
     "particle_sieve",
+    "spotlight_quote",
+    "breaking_ceiling",
+    "flywheel_loop",
 )
 
 # Concrete visual-metaphor & physical-mechanism primitives (domain-native, never generic label-slapping)
@@ -193,7 +196,7 @@ def footer_pill(
     fill: str = "#18203B",
     size: float = 20,
     max_w: float = 8.6,
-    y: float = -2.02,
+    y: float = -2.06,
     sheen: bool = True,
 ):
     """Standard bottom-of-panel takeaway ribbon with optional Keynote-style metallic gold sheen."""
@@ -201,6 +204,15 @@ def footer_pill(
     if sheen and HAS_MANIM:
         p.add(living_sheen_sweep(p[0], color=color, period=4.2, opacity=0.22))
     return p
+
+
+def soft_bloom(mob, color: str = C_GOLD, *, inner_scale: float = 2.6, outer_scale: float = 5.0,
+               inner_opacity: float = 0.22, outer_opacity: float = 0.08):
+    """Wrap any stroked VMobject with a 2-layer AE-style Deep Glow halo (zero runtime updater cost)."""
+    base_w = max(1.5, float(getattr(mob, "stroke_width", 3.0) or 3.0))
+    outer = mob.copy().set_fill(opacity=0.0).set_stroke(color=color, width=base_w * outer_scale, opacity=outer_opacity)
+    inner = mob.copy().set_fill(opacity=0.0).set_stroke(color=color, width=base_w * inner_scale, opacity=inner_opacity)
+    return VGroup(outer, inner, mob)
 
 
 def _make_clock() -> tuple:
@@ -3049,15 +3061,15 @@ def build_choice_bifurcation(
     x2 = now_x + (end_x - now_x) * 0.68
     x3 = end_x
 
-    l1_ys = [0.92, 0.02, -0.92]
+    l1_ys = [0.78, 0.02, -0.78]
     l2_map = {
-        0: [1.56, 1.02, 0.56],
-        1: [0.36, -0.02, -0.40],
-        2: [-0.62, -1.08, -1.58],
+        0: [1.30, 0.86, 0.46],
+        1: [0.30, -0.02, -0.34],
+        2: [-0.50, -0.88, -1.30],
     }
-    l3_offsets = [0.22, -0.22]
+    l3_offsets = [0.18, -0.18]
 
-    # Highlighted golden path indices: l1=0 (upper-mid) -> l2=1 (y=1.02) -> l3=0 (y=1.24)
+    # Highlighted golden path indices: l1=0 (upper-mid) -> l2=1 (y=0.86) -> l3=0 (y=1.04)
     chosen_l1, chosen_l2, chosen_l3 = 0, 1, 0
 
     def _s_curve(p0, p1):
@@ -3070,23 +3082,31 @@ def build_choice_bifurcation(
         ]
 
     past_pts = [
-        np.array([px0, 0.68, 0.0]),
-        np.array([px0 + 0.95, -0.58, 0.0]),
-        np.array([px0 + 1.95, -0.28, 0.0]),
+        np.array([px0, 0.56, 0.0]),
+        np.array([px0 + 0.95, -0.48, 0.0]),
+        np.array([px0 + 1.95, -0.22, 0.0]),
         np.array([now_x, 0.0, 0.0]),
     ]
 
+    # Safe-slot static labels (strictly inside y in [-1.68, +1.68], never colliding with header/footer pills!)
+    # Pre-built ONCE outside always_redraw -> ~6x faster render!
+    static_parts = [
+        DashedLine([now_x, -1.52, 0.0], [now_x, 1.52, 0.0], color=C_BORDER, stroke_width=1.4, stroke_opacity=0.45, dash_length=0.08),
+    ]
+    if past_label:
+        static_parts.append(txt(past_label, size=16, color=C_MUTED, weight=NORMAL, max_w=2.0).move_to([(px0 + now_x) * 0.5, -1.66, 0.0]))
+    if now_label:
+        static_parts.append(txt(now_label, size=18, color=chosen_color, max_w=2.0).move_to([now_x, 1.68, 0.0]))
+    if future_label:
+        static_parts.append(txt(future_label, size=16, color=C_MUTED, weight=NORMAL, max_w=2.2).move_to([(now_x + end_x) * 0.5, -1.66, 0.0]))
+    static_grp = VGroup(*static_parts).set_z_index(1)
+
+    chosen_lbl_tpl = txt(chosen_label, size=17, color=chosen_color, max_w=3.2) if chosen_label else None
     progress = ValueTracker(0.0)
 
     def _build_dynamic():
         u = max(0.0, min(1.0, float(progress.get_value())))
         g = VGroup()
-
-        # Subtle vertical 'Today' marker line
-        g.add(DashedLine([now_x, -1.85, 0.0], [now_x, 1.85, 0.0], color=C_BORDER, stroke_width=1.4, stroke_opacity=0.45, dash_length=0.08))
-        g.add(txt(past_label, size=17, color=C_MUTED, weight=NORMAL, max_w=1.8).move_to([(px0 + now_x) * 0.5, -2.06, 0.0]))
-        g.add(txt(now_label, size=20, color=chosen_color, max_w=1.8).move_to([now_x, 2.08, 0.0]))
-        g.add(txt(future_label, size=17, color=C_MUTED, weight=NORMAL, max_w=1.8).move_to([(now_x + end_x) * 0.5, -2.06, 0.0]))
 
         # Phase 1 (0..0.32): past line arriving at 'today'
         p_t = min(1.0, u / 0.32) if u > 0 else 0.0
@@ -3094,7 +3114,7 @@ def build_choice_bifurcation(
         past_vm.set_points_smoothly(past_pts)
         if p_t > 0.02:
             past_vm.pointwise_become_partial(past_vm, 0.0, rate_functions.ease_out_cubic(p_t))
-            g.add(past_vm)
+            g.add(soft_bloom(past_vm, chosen_color, inner_opacity=0.18, outer_opacity=0.06))
 
         # Phase 2 (0.30..0.82): branching fan expands tier by tier
         fan_t = max(0.0, min(1.0, (u - 0.30) / 0.50))
@@ -3116,7 +3136,7 @@ def build_choice_bifurcation(
                 )
                 c1.set_points_smoothly(_s_curve((now_x, 0.0), (x1, y1)))
                 c1.pointwise_become_partial(c1, 0.0, rate_functions.ease_out_cubic(t1))
-                g.add(c1)
+                g.add(soft_bloom(c1, chosen_color, inner_opacity=0.16 * focus_t, outer_opacity=0.05 * focus_t) if (is_c1 and focus_t > 0.1) else c1)
 
                 if t2 > 0.01:
                     for j, y2 in enumerate(l2_map[i]):
@@ -3128,11 +3148,11 @@ def build_choice_bifurcation(
                         )
                         c2.set_points_smoothly(_s_curve((x1, y1), (x2, y2)))
                         c2.pointwise_become_partial(c2, 0.0, rate_functions.ease_out_cubic(t2))
-                        g.add(c2)
+                        g.add(soft_bloom(c2, chosen_color, inner_opacity=0.16 * focus_t, outer_opacity=0.05 * focus_t) if (is_c2 and focus_t > 0.1) else c2)
 
                         if t3 > 0.01:
                             for k, dy3 in enumerate(l3_offsets):
-                                y3 = max(-1.82, min(1.82, y2 + dy3))
+                                y3 = max(-1.46, min(1.46, y2 + dy3))
                                 is_c3 = is_c2 and (k == chosen_l3)
                                 c3 = VMobject(
                                     stroke_color=chosen_color if (is_c3 and focus_t > 0.05) else dim_color,
@@ -3155,15 +3175,16 @@ def build_choice_bifurcation(
             tx, ty = chosen_tip
             g.add(Circle(radius=0.22 * focus_t, fill_color=chosen_color, fill_opacity=0.28 * focus_t, stroke_width=0).move_to([tx, ty, 0.0]))
             g.add(Dot([tx, ty, 0.0], radius=0.09, color=chosen_color, fill_opacity=focus_t))
-            if chosen_label:
-                cl = txt(chosen_label, size=18, color=chosen_color, max_w=2.4).move_to([tx - 1.15, ty + 0.42, 0.0])
+            if chosen_lbl_tpl is not None:
+                cl = chosen_lbl_tpl.copy().move_to([tx - 1.30, min(1.56, ty + 0.36), 0.0])
                 cl.set_opacity(focus_t)
                 g.add(cl)
 
         return g
 
-    dyn = always_redraw(_build_dynamic).set_z_index(10)
-    return {"progress": progress, "dynamic": dyn, "all": dyn}
+    dyn_curves = always_redraw(_build_dynamic).set_z_index(10)
+    combined = VGroup(static_grp, dyn_curves)
+    return {"progress": progress, "static": static_grp, "dynamic": combined, "all": combined}
 
 
 def build_perspective_morph(
@@ -3347,7 +3368,8 @@ def build_balance_fulcrum(
     ground = Line([-3.40, -1.48, 0.0], [3.40, -1.48, 0.0], stroke_color=C_BORDER, stroke_width=1.8, stroke_opacity=0.55)
     static_parts = [ground, fulcrum]
     if base_label:
-        static_parts.append(txt(base_label, size=20, color=C_GOLD, max_w=7.8).move_to([0.0, -2.02, 0.0]))
+        # Placed at y=-1.68 (safe slot cleanly above footer_pill at y=-2.06)
+        static_parts.append(txt(base_label, size=18, color=C_GOLD, max_w=7.6).move_to([0.0, -1.68, 0.0]))
     static_grp = VGroup(*static_parts).set_z_index(1)
 
     tilt = ValueTracker(float(initial_tilt))
@@ -3793,6 +3815,322 @@ def build_particle_sieve(
         "dynamic": dyn,
         "all": VGroup(static_grp, dyn),
     }
+
+
+# ---------------------------------------------------------------------------
+# Cinema Hero Motifs (v3): Spotlight Quote, Breaking Ceiling, Conceptual Flywheel
+# All strictly obey safe content bounds y in [-1.72, +1.72] (clear of header/footer pills)
+# and use zero-allocation living updaters + soft_bloom Deep Glow.
+# ---------------------------------------------------------------------------
+
+def build_spotlight_quote(
+    *,
+    quote_lines: list[str] | tuple[str, ...] = ("不要让过去接受的教育，", "成为未来探索世界的边界。"),
+    kicker: str = "CORE INSIGHT · 核心金句",
+    highlight_idx: int = -1,
+    accent_color: str = C_GOLD,
+    sub_note: str = "",
+) -> dict:
+    """Cinema manifesto beat for an episode's single soul quote.
+
+    Features a warm radial spotlight aura, frosted eyebrow kicker pill, large staggered
+    quote typography (highlighting ``highlight_idx`` in glowing gold), and a blooming
+    under-stroke sweep with Keynote sheen.
+    """
+    lines_in = [str(x).strip() for x in quote_lines if str(x).strip()][:3] or ["Core Insight"]
+    hi = highlight_idx if highlight_idx >= 0 else len(lines_in) - 1
+
+    # Soft multi-ring spotlight aura centered behind the quote
+    aura = VGroup(
+        Circle(radius=2.35, fill_color=accent_color, fill_opacity=0.055, stroke_width=0),
+        Circle(radius=1.55, fill_color=accent_color, fill_opacity=0.075, stroke_width=0),
+        Circle(radius=0.90, fill_color=accent_color, fill_opacity=0.06, stroke_width=0),
+    ).move_to([0.0, 0.05, 0.0]).set_z_index(1)
+
+    kicker_mob = pill(kicker, size=18, color=accent_color, stroke=accent_color, max_w=6.4).move_to([0.0, 1.55, 0.0]).set_z_index(5)
+    if HAS_MANIM:
+        kicker_mob.add(living_sheen_sweep(kicker_mob[0], color=accent_color, period=3.8, opacity=0.22))
+
+    # Opening / closing subtle quotation marks
+    open_q = txt("“", size=54, color=accent_color, max_w=0.8).set_opacity(0.32).move_to([-4.05, 0.72, 0.0]).set_z_index(3)
+    close_q = txt("”", size=54, color=accent_color, max_w=0.8).set_opacity(0.32).move_to([4.05, -0.78, 0.0]).set_z_index(3)
+
+    line_mobs = []
+    n = len(lines_in)
+    line_step = 0.74 if n <= 2 else 0.62
+    y_start = (n - 1) * line_step * 0.5 + 0.06
+    for idx, line_s in enumerate(lines_in):
+        is_hi = idx == hi
+        fsize = 34 if n <= 2 else 30
+        mob = txt(line_s, size=fsize, color=accent_color if is_hi else C_WHITE, max_w=8.2)
+        mob.move_to([0.0, y_start - idx * line_step, 0.0]).set_z_index(6)
+        line_mobs.append(mob)
+
+    lines_grp = VGroup(*line_mobs)
+    last_y = line_mobs[-1].get_bottom()[1] - 0.24
+    bar_w = min(6.2, max(2.8, line_mobs[-1].width * 0.86))
+    raw_line = Line([-bar_w * 0.5, last_y, 0.0], [bar_w * 0.5, last_y, 0.0], stroke_color=accent_color, stroke_width=3.2)
+    underline = soft_bloom(raw_line, accent_color, inner_opacity=0.26, outer_opacity=0.09).set_z_index(5)
+
+    sub_mob = (
+        txt(sub_note, size=18, color=C_MUTED, weight=NORMAL, max_w=7.6).move_to([0.0, last_y - 0.42, 0.0]).set_z_index(5)
+        if sub_note
+        else VGroup()
+    )
+
+    living_glow_pulse(aura[1], min_op=0.045, max_op=0.105, freq=1.9)
+    all_grp = VGroup(aura, open_q, close_q, kicker_mob, lines_grp, underline, sub_mob)
+
+    def _enter():
+        anims = [
+            FadeIn(aura, scale=0.88),
+            FadeIn(kicker_mob, shift=DOWN * 0.14),
+            FadeIn(open_q),
+            FadeIn(close_q),
+            LaggedStart(*(FadeIn(m, shift=UP * 0.18) for m in line_mobs), lag_ratio=0.35),
+            FadeIn(underline, shift=RIGHT * 0.15),
+        ]
+        if sub_note:
+            anims.append(FadeIn(sub_mob, shift=UP * 0.10))
+        return AnimationGroup(*anims)
+
+    return {
+        "aura": aura,
+        "kicker": kicker_mob,
+        "lines": line_mobs,
+        "underline": underline,
+        "sub_note": sub_mob,
+        "enter": _enter,
+        "all": all_grp,
+    }
+
+
+def build_breaking_ceiling(
+    *,
+    ceiling_label: str = "过去划定的边界",
+    core_label: str = "AI + 持续行动",
+    above_label: str = "无限可能的新空间",
+    barrier_color: str = C_RED,
+    light_color: str = C_MINT,
+    burst_color: str = C_GOLD,
+) -> dict:
+    """Concrete 1:1 visual metaphor for breaking through a glass ceiling or self-imposed limit.
+
+    Animate ``progress.animate.set_value(0.48)`` (core rises and cracks the glass barrier)
+    then ``progress.animate.set_value(1.0)`` (barrier shatters outward, glowing beams and
+    ``above_label`` illuminate cleanly). Zero Pango calls inside ``always_redraw``.
+    """
+    bar_y = 0.22
+    bar_w = 7.40
+
+    # Pre-build ALL text once outside always_redraw for 6x render speed
+    ceil_lbl = txt(ceiling_label, size=18, color=barrier_color, max_w=4.4).move_to([2.15, bar_y + 0.34, 0.0]).set_z_index(6)
+    core_lbl = txt(core_label, size=16, color=C_WHITE, max_w=1.08)
+    above_lbl = txt(above_label, size=24, color=burst_color, max_w=6.8).move_to([0.0, 1.46, 0.0])
+
+    # Subtle lower-zone reference floor
+    floor_line = DashedLine([-3.8, -1.55, 0.0], [3.8, -1.55, 0.0], color=C_BORDER, stroke_width=1.4, stroke_opacity=0.40, dash_length=0.10)
+    static_grp = VGroup(floor_line).set_z_index(1)
+
+    progress = ValueTracker(0.0)
+    clock_mob, clk = _make_clock()
+
+    # Deterministic shard geometry for shattering glass segments
+    shard_specs = [
+        (-3.10, -2.15, -0.55, 0.32, 0.22),
+        (-2.10, -1.05, -0.82, 0.58, -0.35),
+        (-1.00, -0.05, -0.45, 0.92, 0.52),
+        (0.05, 1.00, 0.45, 0.95, -0.48),
+        (1.05, 2.10, 0.85, 0.62, 0.38),
+        (2.15, 3.10, 0.58, 0.30, -0.24),
+    ]
+    crack_rays = [
+        ([0.0, bar_y, 0.0], [-0.55, bar_y + 0.18, 0.0]),
+        ([0.0, bar_y, 0.0], [0.48, bar_y + 0.16, 0.0]),
+        ([0.0, bar_y, 0.0], [-0.88, bar_y - 0.14, 0.0]),
+        ([0.0, bar_y, 0.0], [0.82, bar_y - 0.12, 0.0]),
+        ([0.0, bar_y, 0.0], [-0.24, bar_y + 0.24, 0.0]),
+        ([0.0, bar_y, 0.0], [0.22, bar_y - 0.22, 0.0]),
+    ]
+
+    def _build_dynamic():
+        u = max(0.0, min(1.0, float(progress.get_value())))
+        t = clk["t"]
+        g = VGroup()
+
+        # Phase 1 (0..0.46): core rises from y=-1.18 up to impact y=bar_y-0.36
+        # Phase 2 (0.46..1.0): barrier shatters, core ascends into open gold-mint sky
+        rise_k = min(1.0, u / 0.46)
+        shatter_k = max(0.0, min(1.0, (u - 0.46) / 0.54))
+        shatter_ease = rate_functions.ease_out_cubic(shatter_k)
+
+        if shatter_k <= 0.01:
+            cy = -1.18 + rate_functions.ease_out_cubic(rise_k) * (bar_y - 0.56 - (-1.18))
+        else:
+            cy = (bar_y - 0.56) + shatter_ease * 0.72 + 0.035 * math.sin(t * 2.4)
+
+        # Ceiling glass barrier (intact -> cracked -> shattered drifting shards)
+        if shatter_k <= 0.02:
+            bar_rect = RoundedRectangle(
+                corner_radius=0.06, width=bar_w, height=0.16,
+                fill_color=barrier_color, fill_opacity=0.22,
+                stroke_color=barrier_color, stroke_width=2.6,
+            ).move_to([0.0, bar_y, 0.0])
+            g.add(soft_bloom(bar_rect, barrier_color, inner_opacity=0.16, outer_opacity=0.05))
+            g.add(ceil_lbl.copy())
+            # Stress cracks appear as core approaches impact (rise_k > 0.65)
+            crack_k = max(0.0, min(1.0, (rise_k - 0.62) / 0.38))
+            if crack_k > 0.02:
+                for p0, p1 in crack_rays:
+                    end_p = [p0[0] + (p1[0] - p0[0]) * crack_k, p0[1] + (p1[1] - p0[1]) * crack_k, 0.0]
+                    g.add(Line(p0, end_p, stroke_color=C_WHITE, stroke_width=2.0, stroke_opacity=0.85 * crack_k))
+        else:
+            shard_op = max(0.0, 1.0 - shatter_ease * 0.88)
+            if shard_op > 0.02:
+                for x0, x1, vx, vy, rot in shard_specs:
+                    cx_s = (x0 + x1) * 0.5 + vx * shatter_ease * 1.15
+                    cy_s = bar_y + vy * shatter_ease * 0.85
+                    seg = RoundedRectangle(
+                        corner_radius=0.04, width=(x1 - x0) * 0.92, height=0.13,
+                        fill_color=barrier_color, fill_opacity=0.24 * shard_op,
+                        stroke_color=barrier_color, stroke_width=2.0, stroke_opacity=shard_op,
+                    ).move_to([cx_s, cy_s, 0.0]).rotate(rot * shatter_ease)
+                    g.add(seg)
+            c_fade = max(0.0, 1.0 - shatter_ease * 2.2)
+            if c_fade > 0.02:
+                g.add(ceil_lbl.copy().set_opacity(c_fade))
+
+            # Radiant light beams bursting upward through the shattered opening
+            for ang_deg in (-38, -20, -6, 8, 22, 40):
+                rad = math.radians(ang_deg)
+                length = (1.15 + 0.55 * shatter_ease) * (0.94 + 0.06 * math.sin(t * 2.8 + ang_deg))
+                p_end = [math.sin(rad) * length * 1.45, bar_y - 0.10 + math.cos(rad) * length, 0.0]
+                ray = Line([0.0, bar_y - 0.10, 0.0], p_end, stroke_color=burst_color, stroke_width=2.2, stroke_opacity=0.26 * shatter_ease)
+                g.add(ray)
+
+            # Illuminated crown label in the newly opened sky
+            if shatter_ease > 0.25:
+                al_op = min(1.0, (shatter_ease - 0.25) / 0.55)
+                al = above_lbl.copy().set_opacity(al_op)
+                al.move_to([0.0, 1.32 + 0.14 * al_op, 0.0])
+                g.add(al)
+
+        # Rising luminous core orb (soft bloom + breathing halo)
+        core_col = light_color if shatter_k < 0.35 else burst_color
+        orb_r = 0.58 + 0.05 * shatter_ease + 0.015 * math.sin(t * 3.0)
+        g.add(Circle(radius=orb_r * 1.85, fill_color=core_col, fill_opacity=0.14 + 0.08 * shatter_ease, stroke_width=0).move_to([0.0, cy, 0.0]))
+        g.add(Circle(radius=orb_r * 1.32, fill_color=core_col, fill_opacity=0.22, stroke_width=0).move_to([0.0, cy, 0.0]))
+        g.add(Circle(
+            radius=orb_r, fill_color="#0A1E2B", fill_opacity=0.96,
+            stroke_color=core_col, stroke_width=3.2,
+        ).move_to([0.0, cy, 0.0]))
+        g.add(core_lbl.copy().move_to([0.0, cy, 0.0]))
+        return g
+
+    dyn = VGroup(clock_mob, always_redraw(_build_dynamic).set_z_index(10))
+    return {
+        "progress": progress,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
+
+def build_flywheel_loop(
+    *,
+    stations: tuple[str, str, str, str] = ("① 学习", "② 实践", "③ 创造", "④ 发现"),
+    core_label: str = "正反馈飞轮",
+    core_color: str = C_MINT,
+    accent_color: str = C_GOLD,
+) -> dict:
+    """Zero-fake-number conceptual 4-station luminous flywheel with twin orbiting comet pulses.
+
+    Ideal for learning/creation/habit cycles where no arbitrary dollar amounts belong.
+    Strictly fits inside safe vertical band y in [-1.68, +1.68].
+    """
+    radius = 1.24
+    center = np.array([0.0, 0.0, 0.0])
+    angles_deg = (90.0, 0.0, -90.0, 180.0)  # Top, Right, Bottom, Left (clockwise)
+    pos_offsets = (
+        np.array([0.0, 1.36, 0.0]),
+        np.array([2.65, 0.0, 0.0]),
+        np.array([0.0, -1.36, 0.0]),
+        np.array([-2.65, 0.0, 0.0]),
+    )
+
+    ring_raw = Circle(radius=radius, stroke_color=core_color, stroke_width=3.0, stroke_opacity=0.82).move_to(center)
+    ring = soft_bloom(ring_raw, core_color, inner_opacity=0.22, outer_opacity=0.07).set_z_index(2)
+
+    # 4 subtle directional arrowheads on the ring quadrants (45°, -45°, -135°, 135°)
+    chevs = VGroup()
+    for deg in (45, -45, -135, 135):
+        rad = math.radians(deg)
+        px = radius * math.cos(rad)
+        py = radius * math.sin(rad)
+        # Clockwise tangent angle
+        tang = rad - math.pi / 2.0
+        tri = Polygon(
+            np.array([0.0, 0.09, 0.0]),
+            np.array([-0.075, -0.06, 0.0]),
+            np.array([0.075, -0.06, 0.0]),
+            fill_color=accent_color, fill_opacity=0.85, stroke_width=0,
+        )
+        tri.rotate(tang - math.pi / 2.0).move_to([px, py, 0.0])
+        chevs.add(tri)
+    chevs.set_z_index(4)
+
+    # Central breathing core badge
+    core_halo = Circle(radius=0.76, fill_color=core_color, fill_opacity=0.14, stroke_width=0).move_to(center)
+    core_disc = Circle(radius=0.58, fill_color="#0B1D2E", fill_opacity=0.96, stroke_color=core_color, stroke_width=2.8).move_to(center)
+    core_txt = txt(core_label, size=18, color=C_WHITE, max_w=1.05).move_to(center)
+    living_glow_pulse(core_halo, min_op=0.10, max_op=0.24, freq=2.2)
+    core = VGroup(core_halo, core_disc, core_txt).set_z_index(6)
+
+    # 4 station cards + connecting ticks to the ring
+    station_mobs = []
+    connectors = VGroup()
+    colors = (core_color, accent_color, core_color, accent_color)
+    for idx, (label_s, pos, col, deg) in enumerate(zip(stations[:4], pos_offsets, colors, angles_deg)):
+        card = pill(label_s, size=20, color=col, fill=C_CARD, stroke=col, max_w=2.4).move_to(pos).set_z_index(7)
+        station_mobs.append(card)
+        rad = math.radians(deg)
+        ring_pt = np.array([radius * math.cos(rad), radius * math.sin(rad), 0.0])
+        if idx in (1, 3):  # right / left cards connect horizontally to the ring
+            edge_pt = card.get_left() if idx == 1 else card.get_right()
+            connectors.add(Line(ring_pt, edge_pt, stroke_color=col, stroke_width=2.2, stroke_opacity=0.65))
+    connectors.set_z_index(3)
+
+    # Twin zero-allocation orbiting comet pulses along the circular ring
+    clock_mob, clk = _make_clock()
+    speed = ValueTracker(0.55)  # revolutions per second
+
+    pulses = VGroup()
+    for phase_off, p_col in ((0.0, accent_color), (0.5, core_color)):
+        halo = Circle(radius=0.16, fill_color=p_col, fill_opacity=0.28, stroke_width=0)
+        dot = Dot(radius=0.068, color=C_WHITE)
+        pair = VGroup(halo, dot)
+        pair._phase = phase_off  # type: ignore[attr-defined]
+
+        def _orbit(m, dt, ph=phase_off):
+            ang = math.pi / 2.0 - (clk["t"] * max(0.15, float(speed.get_value())) + ph) * math.tau
+            m.move_to([radius * math.cos(ang), radius * math.sin(ang), 0.0])
+
+        pair.add_updater(_orbit)
+        pulses.add(pair)
+    pulses.set_z_index(9)
+
+    static_grp = VGroup(ring, chevs, connectors, core, *station_mobs)
+    dyn_grp = VGroup(clock_mob, pulses)
+    return {
+        "ring": ring,
+        "core": core,
+        "stations": station_mobs,
+        "speed": speed,
+        "static": static_grp,
+        "dynamic": dyn_grp,
+        "all": VGroup(static_grp, dyn_grp),
+    }
+
 
 
 

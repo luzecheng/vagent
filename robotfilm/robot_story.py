@@ -803,16 +803,32 @@ class Film(WordsFilm):
         s = self.shots[i]
         lt, dur = t - s["start"], s["end"] - s["start"]
         if not self.svg_diagrams:
-            return _mix(self.cam_in[i], self.cam_to[i], smooth(min(1.0, lt / dur))) if dur > 0 else self.cam_to[i]
-        stages = self.camera_stages[i]
-        if dur <= 0:
-            return stages[-1][1]
-        p = smooth(min(1.0, lt / dur))
-        for (p0, c0), (p1, c1) in zip(stages, stages[1:]):
-            if p <= p1:
-                k = (p - p0) / max(1e-6, p1 - p0)
-                return _mix(c0, c1, smooth(k))
-        return stages[-1][1]
+            base = _mix(self.cam_in[i], self.cam_to[i], smooth(min(1.0, lt / dur))) if dur > 0 else self.cam_to[i]
+        else:
+            stages = self.camera_stages[i]
+            if dur <= 0:
+                base = stages[-1][1]
+            else:
+                p = smooth(min(1.0, lt / dur))
+                base = stages[-1][1]
+                for (p0, c0), (p1, c1) in zip(stages, stages[1:]):
+                    if p <= p1:
+                        k = (p - p0) / max(1e-6, p1 - p0)
+                        base = _mix(c0, c1, smooth(k))
+                        break
+        # Breathing Cinema Camera: even under STEADY_CAMERA=True, add an ultra-smooth Ken Burns
+        # slow push/breath (zero cuts, <= +0.036 zoom) so the 5-layer parallax world feels alive.
+        if (
+            bool(getattr(self.ep, "STEADY_CAMERA", True))
+            and bool(getattr(self.ep, "BREATHING_CAMERA", True))
+            and t > 0.0
+        ):
+            total_dur = max(12.0, float(self.tl.get("duration") or 12.0))
+            breath = 0.016 * (0.5 - 0.5 * math.cos(t * math.tau / 24.0))
+            slow_push = 0.018 * smooth(min(1.0, t / total_dur))
+            target_z = base[0] + breath + slow_push
+            return self._full(target_z)
+        return base
 
     def world_camera(self, camera):
         if self.portrait and getattr(self.ep, "PORTRAIT_LOCK_BACKGROUND", False):
@@ -1160,7 +1176,85 @@ class Film(WordsFilm):
     def screen_x(self, world_x, t):
         return world_x - self.trav(t)
 
-    def robot(self, cr, x, ground, q, alpha=1.0, flip=False, height=None, chest=1.0, t=None):
+    def _robot_expression(self, i: int, t: float) -> str:
+        """Resolve the robot's visor eye expression from active pose and emotional mood."""
+        b = self.beat(i)
+        lt = max(0.0, t - self.shots[i]["start"])
+        pose_name = str(b.get("pose", "") or "").lower()
+        actions = b.get("actions")
+        if isinstance(actions, (list, tuple)) and actions:
+            acc = float(b.get("walk", 0.0))
+            if lt >= acc:
+                for act in actions:
+                    if isinstance(act, dict):
+                        dur = float(act.get("duration", 1.5))
+                        pose_name = str(act.get("pose", pose_name) or "").lower()
+                        acc += dur
+                        if lt < acc:
+                            break
+        mood = str(b.get("mood", "") or "").lower()
+        if pose_name in {"heart", "wave", "breathe"} or mood == "warm":
+            return "warm"
+        if pose_name in {"think", "reflect", "read"}:
+            return "think"
+        if pose_name in {"shrug", "cross_arms"} or mood == "tension":
+            return "tension"
+        return "calm"
+
+    def _robot_rim_rgb(self, t: float) -> tuple[float, float, float]:
+        """Subtle top-down rim light blending moon-cyan with the active emotional sky tint."""
+        base = (0.66, 0.86, 1.0)
+        mt = self._mood_tint_at(t)
+        if mt is not None and len(mt) == 4 and float(mt[3]) > 0.005:
+            w = min(0.55, float(mt[3]) * 2.5)
+            return (
+                base[0] * (1.0 - w) + float(mt[0]) * w,
+                base[1] * (1.0 - w) + float(mt[1]) * w,
+                base[2] * (1.0 - w) + float(mt[2]) * w,
+            )
+        return base
+
+    def _draw_robot_reflection(self, cr, x, ground, q, alpha, height, flip=False):
+        """Soft vertical mirror reflection of the robot on the wet night asphalt."""
+        if alpha <= 0.02 or self.gltf_actor_frames:
+            return
+        h = height or self.height
+        cr.save()
+        cr.push_group()
+        cr.save()
+        cr.translate(x, ground)
+        cr.scale(-1.0 if flip else 1.0, -0.40)
+        cr.translate(-x, -ground)
+        self.walker.draw(cr, x, ground, q, h, alpha * 0.72, show_eye=False)
+        cr.restore()
+        pat = cr.pop_group()
+        mask = cairo.LinearGradient(0, ground, 0, ground + h * 0.42)
+        mask.add_color_stop_rgba(0.0, 1, 1, 1, 0.24 * alpha)
+        mask.add_color_stop_rgba(0.45, 1, 1, 1, 0.09 * alpha)
+        mask.add_color_stop_rgba(1.0, 1, 1, 1, 0.0)
+        cr.set_source(pat)
+        cr.mask(mask)
+        cr.restore()
+
+    def _draw_cinema_vignette(self, cr, i: int) -> None:
+        """Restrained cinema edge vignette that deepens slightly on tension/warm emotional peaks."""
+        if not getattr(self.ep, "CINEMA_VIGNETTE", True):
+            return
+        mood = str(self.beat(i).get("mood", "") or "").lower()
+        edge_a = 0.25 if mood in {"tension", "warm"} else 0.16
+        cx, cy = self.W * 0.5, self.H * 0.48
+        r_in = max(self.W, self.H) * 0.44
+        r_out = max(self.W, self.H) * 0.86
+        vg = cairo.RadialGradient(cx, cy, r_in, cx, cy, r_out)
+        vg.add_color_stop_rgba(0.0, 0.01, 0.015, 0.04, 0.0)
+        vg.add_color_stop_rgba(0.65, 0.01, 0.015, 0.04, edge_a * 0.42)
+        vg.add_color_stop_rgba(1.0, 0.01, 0.015, 0.04, edge_a)
+        cr.set_source(vg)
+        cr.rectangle(0, 0, self.W, self.H)
+        cr.fill()
+
+    def robot(self, cr, x, ground, q, alpha=1.0, flip=False, height=None, chest=1.0, t=None,
+              expression: str = "calm", rim_rgb: tuple[float, float, float] | None = None):
         """Draw a robot (also the extra ones); returns joints in screen space and its chest-core position."""
         h = height or self.height
         if self.gltf_actor_frames and t is not None:
@@ -1189,7 +1283,12 @@ class Film(WordsFilm):
             cr.save()
             cr.translate(2 * x, 0)
             cr.scale(-1, 1)
-        J = self.walker.draw(cr, x, ground, q, h, alpha)
+        J = self.walker.draw(
+            cr, x, ground, q, h, alpha,
+            t=0.0 if t is None else float(t),
+            expression=expression,
+            rim_rgb=rim_rgb,
+        )
         c = self.chest(J, h)
         if chest < 1:          # the chest core dims: a dark disc over it
             cr.arc(c[0], c[1], h * 0.03, 0, 2 * math.pi)
@@ -1317,8 +1416,17 @@ class Film(WordsFilm):
             self._front(cr, ctx, front)
             J = None
         else:                                     # the side view, dissolving into another angle when there is one
-            J = (self.robot(cr, rx, self.ground - lift, q, alpha=1 - ak, chest=extra.get("chest", 1.0), t=t)
-                 if not artifact_focus and ak < 1 else None)
+            if not artifact_focus and ak < 1 and shade > 0.2:
+                self._draw_robot_reflection(cr, rx, self.ground, q, (1 - ak) * shade, self.height)
+            J = (
+                self.robot(
+                    cr, rx, self.ground - lift, q, alpha=1 - ak, chest=extra.get("chest", 1.0), t=t,
+                    expression=self._robot_expression(i, t),
+                    rim_rgb=self._robot_rim_rgb(t),
+                )
+                if not artifact_focus and ak < 1
+                else None
+            )
             if not artifact_focus and angle and angle != "over_shoulder" and ak > 0:
                 self.angles.stand(cr, angle, rx, self.ground - lift, self.height * ANGLE_SCALE[angle], t, ak)
             if ak > 0:
@@ -1346,6 +1454,7 @@ class Film(WordsFilm):
         if b.get("drift"):                       # leaves or paper drifting across a still shot, near the lens
             self._drift(cr, b["drift"], lt, t)
         self._foreground(cr, t)
+        self._draw_cinema_vignette(cr, i)
         self._words(cr, i, t)
         # Closing 0.65s cinema midnight fade-out (smooth finish instead of hard cut; opt-out via CLOSING_FADE=False)
         if getattr(self.ep, "CLOSING_FADE", True):
