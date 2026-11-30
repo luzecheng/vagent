@@ -794,3 +794,49 @@ def test_v3_cinema_suite_robot_soul_breathing_camera_hero_cover_and_manim_motifs
         assert name in manim_kit.MOTIFS
         assert callable(getattr(manim_kit, f"build_{name}"))
     assert callable(manim_kit.soft_bloom)
+
+
+def test_level1_elastic_motion_library_jump_and_non_sliding_dance(tmp_path):
+    from types import SimpleNamespace
+    from robotfilm import robot_story
+    from robotfilm.poses import POSES, resolve
+    from robotfilm.walker import STAND, blend_elastic
+
+    # 1. All new Level 1 dynamic poses are registered and return valid joint dicts
+    for name in ("dance", "dance_groove", "celebrate", "jump", "explain", "clap", "run", "nod", "shake_head", "moonwalk", "crouch", "stretch", "salute"):
+        fn = resolve(name)
+        assert callable(fn)
+        q = fn(0.5, 2.0)
+        assert isinstance(q, dict) and "lean" in q and "ua_f" in q
+
+    # 2. Classic poses now breathe/move organically over time (wave actually waves!)
+    w0 = POSES["wave"](0.0, 2.0)
+    w1 = POSES["wave"](0.22, 2.0)
+    assert abs(w1["la_f"] - w0["la_f"]) > 10.0
+
+    # 3. Celebrate/jump reaches real airborne height and returns cleanly to ground
+    peak_jump = max(POSES["celebrate"](k * 0.05, 1.5).get("jump", 0.0) for k in range(28))
+    assert peak_jump > 0.18
+    assert POSES["celebrate"](0.10, 1.5).get("jump", 0.0) == 0.0
+
+    # 4. Disney elastic blend overshoots slightly before settling at exact target
+    target = {**STAND, "ua_f": 120.0, "la_f": 150.0, "head": -20.0}
+    mid_q = blend_elastic(STAND, target, 0.72, overshoot=0.16)
+    end_q = blend_elastic(STAND, target, 1.0, overshoot=0.16)
+    assert mid_q["ua_f"] > STAND["ua_f"] + (target["ua_f"] - STAND["ua_f"]) * 0.85
+    assert abs(end_q["ua_f"] - target["ua_f"]) < 1e-6
+
+    # 5. Dancing/jumping in place does NOT falsely scroll the background road travel
+    tl = {
+        "duration": 4.0,
+        "shots": [{"id": 1, "start": 0.0, "end": 4.0, "voice_end": 3.5, "narration": "跳舞。", "subs": []}],
+    }
+    beats = SimpleNamespace(
+        PROPS=[], MACHINE=None, MANIM_AUTO=False,
+        BEATS={1: {"walk": 0.0, "still_open": True, "actions": [{"pose": "dance", "duration": 2.0}, {"pose": "celebrate", "duration": 2.0}]}},
+    )
+    film = robot_story.Film(tmp_path, tl, 1080, 1920, beats, "zh", world="color")
+    assert film.trav(3.9) == 0.0
+    # Smooth frame rendering succeeds across crouch, airborne jump, and dance
+    assert _frame(film, 1.0).shape == (1920, 1080)
+    assert _frame(film, 2.6).shape == (1920, 1080)

@@ -118,7 +118,74 @@ PERIOD = 1.15          # seconds per full cycle (two steps)
 
 
 def blend(a: dict, b: dict, k: float) -> dict:
-    return {key: a[key] + (b[key] - a[key]) * k for key in KEYS}
+    out = {key: a[key] + (b[key] - a[key]) * k for key in KEYS}
+    ja, jb = float(a.get("jump", 0.0)), float(b.get("jump", 0.0))
+    if ja != 0.0 or jb != 0.0:
+        out["jump"] = ja + (jb - ja) * k
+    if b.get("flip") if k >= 0.5 else a.get("flip"):
+        out["flip"] = True
+    return out
+
+
+def _ease_back_out(k: float, overshoot: float = 0.14) -> float:
+    """Smooth cubic ease-out with subtle Disney spring overshoot (returns 0 at 0, 1 at 1)."""
+    k = max(0.0, min(1.0, float(k)))
+    # Smoothstep base + damped overshoot hump peaking near k=0.72 and vanishing cleanly at 0 and 1
+    base = k * k * (3.0 - 2.0 * k)
+    bump = overshoot * math.sin(math.pi * (k ** 1.35)) * (k ** 1.2)
+    return base + bump
+
+
+_CORE_KEYS = ("lean", "th_f", "sh_f", "th_b", "sh_b", "ft_f", "ft_b")
+_UPPER_KEYS = ("ua_f", "ua_b")
+_FOLLOW_KEYS = ("la_f", "la_b", "head")
+
+
+def blend_elastic(a: dict, b: dict, k: float, *, overshoot: float = 0.14) -> dict:
+    """Disney 12-principles transition: core leads, upper arms follow, forearms & head lag + spring settle."""
+    k = max(0.0, min(1.0, float(k)))
+    if k <= 0.0:
+        return dict(a)
+    if k >= 1.0:
+        return dict(b)
+    kc = _ease_back_out(min(1.0, k * 1.16), overshoot=overshoot * 0.55)
+    ku = _ease_back_out(k, overshoot=overshoot)
+    kf = _ease_back_out(max(0.0, (k - 0.12) / 0.88), overshoot=overshoot * 1.25)
+    out = {}
+    for key in _CORE_KEYS:
+        out[key] = a[key] + (b[key] - a[key]) * kc
+    for key in _UPPER_KEYS:
+        out[key] = a[key] + (b[key] - a[key]) * ku
+    for key in _FOLLOW_KEYS:
+        out[key] = a[key] + (b[key] - a[key]) * kf
+    ja, jb = float(a.get("jump", 0.0)), float(b.get("jump", 0.0))
+    if ja != 0.0 or jb != 0.0:
+        out["jump"] = max(0.0, ja + (jb - ja) * (k * k * (3.0 - 2.0 * k)))
+    if b.get("flip") if k >= 0.5 else a.get("flip"):
+        out["flip"] = True
+    return out
+
+
+def with_idle_life(q: dict, t: float, *, weight: float = 1.0) -> dict:
+    """Add subtle physiological breathing and elastic micro-sway so the robot never looks frozen."""
+    if weight <= 0.0:
+        return q
+    out = dict(q)
+    breath = math.sin(t * 1.95)
+    sway = math.sin(t * 1.15 + 0.8)
+    out["lean"] = out["lean"] + 0.85 * breath * weight
+    out["head"] = out["head"] + (1.35 * sway - 0.55 * breath) * weight
+    out["ua_f"] = out["ua_f"] + 1.4 * breath * weight
+    out["la_f"] = out["la_f"] + 2.1 * math.sin(t * 1.95 - 0.55) * weight
+    out["ua_b"] = out["ua_b"] - 1.1 * breath * weight
+    out["la_b"] = out["la_b"] - 1.6 * math.sin(t * 1.95 - 0.55) * weight
+    # Gentle knee buoyancy when standing on ground (never bends straight legs stiffly)
+    knee = 1.3 * (0.5 + 0.5 * breath) * weight
+    out["th_f"] = out["th_f"] + knee
+    out["sh_f"] = out["sh_f"] - 2.2 * knee
+    out["th_b"] = out["th_b"] + knee * 0.7
+    out["sh_b"] = out["sh_b"] - 1.6 * knee
+    return out
 
 
 def walk_pose(t: float) -> dict:
@@ -174,7 +241,8 @@ class Walker:
             return max(ankle[1] + (px - ax) * math.sin(r) + (py - ay) * math.cos(r) for px, py in foot.sole)
         sole = {s: low(s) for s in "fb"}
         ground = max(sole.values())
-        move = lambda p: (p[0], p[1] - ground)
+        jump_px = max(0.0, float(q.get("jump", 0.0))) * self.stand_h
+        move = lambda p: (p[0], p[1] - ground - jump_px)
         return {"neck": move(neck), "hip": move((0.0, 0.0)), "sh": move(sh), "q": q,
                 "arm_f": [move(p) for p in arm("f")], "arm_b": [move(p) for p in arm("b")],
                 "leg_f": [move(p) for p in legs["f"]], "leg_b": [move(p) for p in legs["b"]],

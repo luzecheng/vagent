@@ -44,7 +44,7 @@ from .front import Front
 from .puppet import ICE, _surface
 from .poses import resolve
 from .series_assets import validate as validate_series_assets
-from .walker import STAND, Walker, blend, cutout, load_side_parts, walk_pose
+from .walker import STAND, Walker, blend, blend_elastic, cutout, load_side_parts, walk_pose
 from .world import HORIZON, WIDE, StoryWorld, World, layer_camera, soft_ellipse
 from .broll import prepare as prepare_broll
 from .manim_selector import extract_overlay_frame, prepare_sky_overlay, select_and_render
@@ -484,21 +484,53 @@ class Film(WordsFilm):
                 return i
         return len(self.shots) - 1
 
+    def _eval_action_item(self, action: dict, elapsed: float, duration: float) -> dict:
+        if action.get("walk"):
+            return walk_pose(elapsed + float(action.get("phase", 0.0)))
+        p = resolve(action.get("pose", "stand"))
+        return p(elapsed, duration) if callable(p) else p
+
     def action_pose(self, i, lt):
         b, s = self.beat(i), self.shots[i]
         actions = b.get("actions")
         if actions:
             elapsed = max(0.0, lt)
+            action_blend = 0.34
+            prev_action = None
+            prev_dur = 0.0
             for action in actions:
                 duration = float(action.get("duration", 0.0))
                 if elapsed <= duration or action is actions[-1]:
-                    if action.get("walk"):
-                        return walk_pose(elapsed + float(action.get("phase", 0.0)))
-                    p = resolve(action.get("pose", "stand"))
-                    return p(elapsed, duration) if callable(p) else p
+                    cur_q = self._eval_action_item(action, elapsed, duration)
+                    if prev_action is not None and elapsed < action_blend:
+                        prev_q = self._eval_action_item(prev_action, prev_dur, prev_dur)
+                        return blend_elastic(prev_q, cur_q, elapsed / action_blend)
+                    return cur_q
                 elapsed -= duration
+                prev_action = action
+                prev_dur = duration
         p = resolve(b.get("pose", STAND))
         return p(lt, s["end"] - s["start"]) if callable(p) else p
+
+    def _is_locomoting(self, t: float) -> bool:
+        """True when the robot is actively walking/running forward so foot contact should scroll the road."""
+        i = self.shot_at(t)
+        s, b = self.shots[i], self.beat(i)
+        lt = t - s["start"]
+        w = b.get("walk", 0.0)
+        if b.get("leave") and lt >= (s["end"] - s["start"] - b["leave"]):
+            return True
+        if w > 0 and lt <= w:
+            return True
+        actions = b.get("actions")
+        if actions:
+            elapsed = max(0.0, lt - w)
+            for action in actions:
+                dur = float(action.get("duration", 0.0))
+                if elapsed <= dur or action is actions[-1]:
+                    return bool(action.get("walk")) or str(action.get("pose", "")).lower() in {"run"}
+                elapsed -= dur
+        return str(b.get("pose", "")).lower() in {"run"}
 
     def pose(self, t):
         i = self.shot_at(t)
@@ -511,6 +543,12 @@ class Film(WordsFilm):
             if off >= 0:
                 return blend(act, walk_pose(t), smooth(min(1.0, off / BLEND)))
         if w <= 0:
+            if lt < 0.34 and i > 0:
+                prev_s = self.shots[i - 1]
+                prev_w = self.beat(i - 1).get("walk", 0.0)
+                prev_lt = max(0.0, (prev_s["end"] - prev_s["start"]) - prev_w)
+                prev_q = self.action_pose(i - 1, prev_lt)
+                return blend_elastic(prev_q, act, lt / 0.34)
             return act
         if lt < w:
             q = walk_pose(t)
@@ -518,7 +556,9 @@ class Film(WordsFilm):
                 prev = self.action_pose(i - 1, self.shots[i - 1]["end"] - self.shots[i - 1]["start"])
                 return blend(prev, q, smooth(lt / BLEND))
             return q
-        return blend(walk_pose(t), act, smooth(min(1.0, (lt - w) / BLEND)))
+        if lt - w < BLEND:
+            return blend_elastic(walk_pose(t), act, (lt - w) / BLEND)
+        return act
 
     def _plan(self):
         n = int(math.ceil(self.tl["duration"] * FPS)) + 2
@@ -526,9 +566,10 @@ class Film(WordsFilm):
         self.travel = [0.0]
         prev = self.walker.solve(self.pose(0.0))
         for f in range(1, n):
-            cur = self.walker.solve(self.pose(f / FPS))
+            ft = f / FPS
+            cur = self.walker.solve(self.pose(ft))
             side = prev["support"]
-            dx = (prev["leg_" + side][-1][0] - cur["leg_" + side][-1][0]) * s
+            dx = (prev["leg_" + side][-1][0] - cur["leg_" + side][-1][0]) * s if self._is_locomoting(ft) else 0.0
             self.travel.append(self.travel[-1] + max(0.0, dx))
             prev = cur
         # stations: props placed in the world where the robot stops for that shot
@@ -1193,11 +1234,11 @@ class Film(WordsFilm):
                         if lt < acc:
                             break
         mood = str(b.get("mood", "") or "").lower()
-        if pose_name in {"heart", "wave", "breathe"} or mood == "warm":
+        if pose_name in {"heart", "wave", "breathe", "dance", "dance_groove", "celebrate", "jump", "clap", "stretch"} or mood == "warm":
             return "warm"
-        if pose_name in {"think", "reflect", "read"}:
+        if pose_name in {"think", "reflect", "read", "crouch"}:
             return "think"
-        if pose_name in {"shrug", "cross_arms"} or mood == "tension":
+        if pose_name in {"shrug", "cross_arms", "shake_head"} or mood == "tension":
             return "tension"
         return "calm"
 
@@ -1406,21 +1447,27 @@ class Film(WordsFilm):
         fx = b.get("fx")
         if fx and b.get("fx_behind") and not artifact_focus:
             extra = fx(self, cr, ctx) or {}
-        lift = extra.get("lift", 0.0) + self.climb(self.trav(t))
+        q_jump = max(0.0, float(q.get("jump", 0.0))) * self.height
+        q_draw = {**q, "jump": 0.0} if q_jump > 0.0 else q
+        robot_flip = bool(b.get("flip", False) or q.get("flip", False))
+        lift = extra.get("lift", 0.0) + self.climb(self.trav(t)) + q_jump
         if "settle" in b:                 # comes back down from where the last shot left it
             lift += b["settle"] * self.height * (1 - smooth(ramp(lt, 0.0, 0.8)))
         shade = max(0.0, 1 - lift / (self.height * 0.6))     # the robot's own shadow, fainter when it is lifted
-        soft_ellipse(cr, rx + self.height * 0.02, self.ground + 3 * self.u, self.height * 0.21,
+        soft_ellipse(cr, rx + self.height * 0.02, self.ground + 3 * self.u, self.height * (0.14 + 0.07 * shade),
                      self.height * 0.035, SHADOW, 0.8 * shade)
         if front is not None and lt >= front[0] and not artifact_focus:
             self._front(cr, ctx, front)
             J = None
         else:                                     # the side view, dissolving into another angle when there is one
-            if not artifact_focus and ak < 1 and shade > 0.2:
-                self._draw_robot_reflection(cr, rx, self.ground, q, (1 - ak) * shade, self.height)
+            if not artifact_focus and ak < 1 and shade > 0.15:
+                self._draw_robot_reflection(
+                    cr, rx, self.ground + lift * 0.22, q_draw, (1 - ak) * shade, self.height, flip=robot_flip,
+                )
             J = (
                 self.robot(
-                    cr, rx, self.ground - lift, q, alpha=1 - ak, chest=extra.get("chest", 1.0), t=t,
+                    cr, rx, self.ground - lift, q_draw, alpha=1 - ak, flip=robot_flip,
+                    chest=extra.get("chest", 1.0), t=t,
                     expression=self._robot_expression(i, t),
                     rim_rgb=self._robot_rim_rgb(t),
                 )
