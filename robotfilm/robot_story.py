@@ -254,13 +254,41 @@ def _angles(folder: str) -> Angles:
     return Angles(Path(folder))
 
 
+def _beats_with_sky_fps(beats, sky_fps: int):
+    """Return a thin read-only proxy over ``beats`` overriding Manim sky fps for fast QA preflight."""
+    fps_val = max(1, int(sky_fps))
+    raw_overlay = getattr(beats, "MANIM_SKY_OVERLAY", None)
+    patched_overlay = raw_overlay
+    if isinstance(raw_overlay, dict) and raw_overlay:
+        patched_overlay = {}
+        for k, v in raw_overlay.items():
+            if isinstance(v, dict):
+                copy_v = dict(v)
+                copy_v["fps"] = fps_val
+                patched_overlay[k] = copy_v
+            else:
+                patched_overlay[k] = v
+        if "script" in patched_overlay or "video" in patched_overlay:
+            patched_overlay["fps"] = fps_val
+
+    class _BeatsProxy:
+        def __getattr__(self, name: str):
+            if name == "MANIM_DIAGRAM_FPS":
+                return fps_val
+            if name == "MANIM_SKY_OVERLAY":
+                return patched_overlay
+            return getattr(beats, name)
+
+    return _BeatsProxy()
+
+
 class Film(WordsFilm):
     """One language, one format.  Words (cover, quotes, subtitles, ①②③) come from compose.Film."""
 
     def __init__(self, folder: Path, timeline: dict, W: int, H: int, beats, lang: str, world: str = "robot",
                  svg_diagrams: bool | None = None, director_plan_path: Path | None = None,
                  director_strategy_dispatch: bool = False, render_sky_overlay_in_cairo: bool = True,
-                 sky_overlay_time_offset: float = 0.0):
+                 sky_overlay_time_offset: float = 0.0, sky_fps_override: int | None = None):
         self.W, self.H, self.portrait = W, H, H > W
         self.u = min(W, H) / 1080
         self.tl, self.shots, self.lang = timeline, timeline["shots"], lang
@@ -302,9 +330,11 @@ class Film(WordsFilm):
         board_path = folder / "storyboard.json"
         board = json.loads(board_path.read_text(encoding="utf-8")) if board_path.is_file() else None
         self.diagram_plans = {}
+        sky_beats = _beats_with_sky_fps(beats, sky_fps_override) if sky_fps_override else beats
+        sky_fps = int(sky_fps_override) if sky_fps_override else int(getattr(beats, "MANIM_DIAGRAM_FPS", 30))
         self.sky_overlay = prepare_sky_overlay(
-            folder, beats, lang,
-            fps=int(getattr(beats, "MANIM_DIAGRAM_FPS", 30)),
+            folder, sky_beats, lang,
+            fps=sky_fps,
             timeline=timeline,
             storyboard=board,
         )
@@ -1695,6 +1725,223 @@ def sheet(film, out, cols=6, at=0.7, *, samples=None):
     big.write_to_png(str(out))
 
 
+def _has_active_sub(film, timestamp: float) -> bool:
+    for shot in film.shots:
+        for sub in shot.get("subs") or []:
+            if sub["start"] <= timestamp <= sub["end"]:
+                return True
+    return False
+
+
+def _pick_sub_time(film, start: float, end: float, target: float) -> float:
+    """Snap ``target`` slightly toward an active subtitle inside ``[start, end]`` if one exists."""
+    if _has_active_sub(film, target):
+        return target
+    best_t = target
+    best_dist = float("inf")
+    for shot in film.shots:
+        if shot["end"] < start or shot["start"] > end:
+            continue
+        for sub in shot.get("subs") or []:
+            mid = 0.5 * (sub["start"] + sub["end"])
+            if start <= mid <= end:
+                dist = abs(mid - target)
+                if dist < best_dist:
+                    best_dist = dist
+                    best_t = mid
+    return best_t
+
+
+def qa_preflight_samples(film, max_samples: int = 8) -> list[tuple[str, str, float]]:
+    """Select 6-8 high-signal timestamps: cover, cover crossfade, per-act peaks, and closing fade."""
+    duration = float(film.tl.get("duration") or (film.shots[-1]["end"] if film.shots else 1.0))
+    samples: list[tuple[str, str, float]] = []
+
+    t_cover = min(0.25, max(0.0, duration * 0.5))
+    samples.append(("01_cover", f"cover / {t_cover:.2f}s", t_cover))
+
+    fade_start, fade_dur = film._sky_overlay_cover_window()
+    if fade_dur > 0.0 and fade_start + fade_dur < duration:
+        t_fade = min(duration - 0.1, fade_start + fade_dur * 0.55)
+        samples.append(("02_cover_fade", f"cover_fade / {t_fade:.2f}s", t_fade))
+
+    # Group contiguous shots by act/mood or fallback to individual shots
+    acts: list[tuple[str, float, float]] = []
+    beats_acts = getattr(film.ep, "ACTS", None)
+    if isinstance(beats_acts, (list, tuple)) and beats_acts:
+        for idx, act in enumerate(beats_acts, 1):
+            if isinstance(act, dict):
+                a_start = float(act.get("start", 0.0))
+                a_end = float(act.get("end", duration))
+                a_name = str(act.get("name") or act.get("id") or f"act{idx}")
+                acts.append((a_name, a_start, a_end))
+    if not acts:
+        # Partition post-cover timeline into up to 5 evenly-spaced act windows
+        post_start = min(duration - 0.2, fade_start + fade_dur + 0.4)
+        post_end = max(post_start + 0.2, duration - 0.7)
+        n_windows = min(max(1, len(film.shots)), max(1, max_samples - len(samples) - 1))
+        step = (post_end - post_start) / n_windows
+        for k in range(n_windows):
+            w0 = post_start + k * step
+            w1 = post_start + (k + 1) * step
+            acts.append((f"act{k + 1}", w0, w1))
+
+    body_budget = max(1, max_samples - len(samples) - 1)
+    if len(acts) > body_budget:
+        idxs = [int(round(k * (len(acts) - 1) / max(1, body_budget - 1))) for k in range(body_budget)]
+        acts = [acts[i] for i in dict.fromkeys(idxs)]
+
+    for a_name, w0, w1 in acts:
+        raw_t = min(max(0.0, w0 + (w1 - w0) * 0.62), max(0.0, duration - 0.5))
+        t = _pick_sub_time(film, w0, min(w1, max(w0, duration - 0.45)), raw_t)
+        slug = f"{len(samples) + 1:02d}_{a_name.lower().replace(' ', '_')[:18]}"
+        samples.append((slug, f"{a_name} / {t:.2f}s", t))
+
+    t_end = max(0.0, duration - 0.18)
+    samples.append((f"{len(samples) + 1:02d}_ending", f"ending / {t_end:.2f}s", t_end))
+    return samples
+
+
+def _edge_bright_rows(surface: cairo.ImageSurface, y0: int, y1: int, edge_px: int,
+                      *, min_r: int = 210, min_g: int = 190, min_b: int = 120) -> tuple[int, int]:
+    """Count distinct vertical rows with bright text-like pixels touching left/right edges."""
+    w, h = surface.get_width(), surface.get_height()
+    y0 = max(0, min(h, int(y0)))
+    y1 = max(y0, min(h, int(y1)))
+    if y1 <= y0 or edge_px <= 0:
+        return 0, 0
+    arr = np.frombuffer(surface.get_data(), dtype=np.uint8).reshape((h, w, 4))
+    # Cairo ARGB32 on little-endian stores bytes as B, G, R, A
+    band = arr[y0:y1]
+    bright = (band[:, :, 2] >= min_r) & (band[:, :, 1] >= min_g) & (band[:, :, 0] >= min_b)
+    left_rows = int(bright[:, :edge_px].any(axis=1).sum())
+    right_rows = int(bright[:, max(0, w - edge_px):].any(axis=1).sum())
+    return left_rows, right_rows
+
+
+def run_visual_preflight_gates(
+    film,
+    samples: list[tuple[str, str, float]],
+    folder: Path,
+    lang: str,
+    *,
+    surfaces: dict[str, cairo.ImageSurface] | None = None,
+) -> dict:
+    """Run automated pixel + contract gates on rendered QA preflight frames."""
+    errors: list[dict] = []
+    warnings: list[dict] = []
+    W, H = film.W, film.H
+
+    def _get_surface(slug: str, ts: float) -> cairo.ImageSurface:
+        if surfaces and slug in surfaces:
+            return surfaces[slug]
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+        film.draw(cairo.Context(surf), ts)
+        return surf
+
+    # Gate 1: Cover title/subtitle edge clipping
+    cover_entry = next((item for item in samples if item[0].endswith("_cover")), samples[0] if samples else None)
+    if cover_entry is not None:
+        slug, label, ts = cover_entry
+        surf = _get_surface(slug, ts)
+        y0, y1 = (int(0.12 * H), int(0.56 * H)) if film.portrait else (int(0.55 * H), int(0.96 * H))
+        edge_px = max(12, int(round(18 * film.u)))
+        l_rows, r_rows = _edge_bright_rows(surf, y0, y1, edge_px)
+        if l_rows >= 18 or r_rows >= 18:
+            errors.append({
+                "code": "COVER_CLIP",
+                "frame": slug,
+                "message": f"封面文字疑似触边被裁切（左边缘 {l_rows} 行 / 右边缘 {r_rows} 行高亮像素，{label}）",
+            })
+
+    # Gate 2: Subtitle edge clipping on body frames with active subtitles
+    sub_y0, sub_y1 = int(0.70 * H), int(0.96 * H)
+    sub_edge_px = max(10, int(round(16 * film.u)))
+    for slug, label, ts in samples:
+        if slug.endswith("_cover") or slug.endswith("_ending"):
+            continue
+        if not _has_active_sub(film, ts):
+            continue
+        surf = _get_surface(slug, ts)
+        l_rows, r_rows = _edge_bright_rows(surf, sub_y0, sub_y1, sub_edge_px, min_r=210, min_g=200, min_b=120)
+        if l_rows >= 14 or r_rows >= 14:
+            errors.append({
+                "code": "SUBTITLE_CLIP",
+                "frame": slug,
+                "message": f"字幕疑似触边被裁切（左边缘 {l_rows} 行 / 右边缘 {r_rows} 行高亮像素，{label}）",
+            })
+
+    # Gate 3: Anti-degradation check (bespoke Manim sky fell back to AutoSky/Cairo)
+    rec_path = folder / "robot2/review" / f"sky_recovery_{lang}.json"
+    if rec_path.is_file():
+        try:
+            rec = json.loads(rec_path.read_text(encoding="utf-8"))
+            if rec.get("degraded"):
+                errors.append({
+                    "code": "SKY_DEGRADED",
+                    "frame": "sky_overlay",
+                    "message": (
+                        f"定制 Manim 脚本已降级为 {rec.get('selected_tool')}，"
+                        f"请先修复 robot2/manim_sky_{lang}.py（详情见 {rec_path}）"
+                    ),
+                })
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    # Gate 4: Moon / sky-stage layout collision warnings
+    for warn_msg in sky_layout_warnings(film, [(label, ts) for _, label, ts in samples]):
+        warnings.append({"code": "SKY_LAYOUT", "frame": "sky_overlay", "message": warn_msg})
+
+    return {
+        "lang": lang,
+        "ok": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+def render_qa_frames(film, folder: Path, lang: str, *, max_samples: int = 8) -> dict:
+    """Render full-res QA key frames + contact sheet + preflight report in ~15 seconds."""
+    samples = qa_preflight_samples(film, max_samples=max_samples)
+    out_dir = folder / "robot2/review" / f"qa_frames_{lang}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    surfaces: dict[str, cairo.ImageSurface] = {}
+    frame_records: list[dict] = []
+
+    for slug, label, ts in samples:
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, film.W, film.H)
+        film.draw(cairo.Context(surf), ts)
+        png_path = out_dir / f"{slug}.png"
+        surf.write_to_png(str(png_path))
+        surfaces[slug] = surf
+        frame_records.append({"slug": slug, "label": label, "time": round(ts, 3), "path": str(png_path)})
+
+    # Build a 4-column montage directly from rendered surfaces (zero re-drawing)
+    cols = min(4, max(1, len(samples)))
+    rows = math.ceil(len(samples) / cols)
+    tw, th = film.W // 4, film.H // 4
+    grid_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, tw * cols, th * rows)
+    gc = cairo.Context(grid_surf)
+    for idx, (slug, label, _ts) in enumerate(samples):
+        gc.save()
+        gc.translate((idx % cols) * tw, (idx // cols) * th)
+        gc.scale(0.25, 0.25)
+        gc.set_source_surface(surfaces[slug], 0, 0)
+        gc.paint()
+        gc.restore()
+        text(gc, label, 22, (idx % cols) * tw + tw * 0.5, (idx // cols) * th + 22, GOLD)
+    grid_path = folder / "robot2/review" / f"qa_grid_{lang}.png"
+    grid_surf.write_to_png(str(grid_path))
+
+    report = run_visual_preflight_gates(film, samples, folder, lang, surfaces=surfaces)
+    report["frames"] = frame_records
+    report["grid"] = str(grid_path)
+    report_path = folder / "robot2/review" / f"qa_preflight_{lang}.json"
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report["report_path"] = str(report_path)
+    return report
+
+
 def _antigravity_gate(folder: Path, langs: list[str]) -> None:
     """Run the read-only Antigravity review before a real Robot render."""
     from vagent.antigravity_review import ReviewBridgeError, episode_package, review
@@ -1908,6 +2155,13 @@ def main(argv=None):
     ap.add_argument("--lang", choices=["zh", "en", "all"], default="all")
     ap.add_argument("--preview", action="store_true")
     ap.add_argument("--sheet", action="store_true")
+    ap.add_argument("--qa-frames", action="store_true",
+                    help="fast (~15s) pre-render visual QA: compile Manim at --qa-fps, export 6-8 full-res "
+                         "composited PNGs + grid, and run automated edge-clip / anti-degradation gates")
+    ap.add_argument("--qa-fps", type=int, default=2,
+                    help="Manim preview fps used with --qa-frames (default: 2; separate cache from 30fps)")
+    ap.add_argument("--no-strict-qa", action="store_true",
+                    help="with --qa-frames, report gate errors without exiting non-zero")
     ap.add_argument("--at", type=float, default=0.7)
     ap.add_argument("--world", choices=["robot", "color", "story", "dusk"], default="color",
                     help="color: the user's favourite night in colour (navy sky, big soft lit clouds, green hills; "
@@ -1927,7 +2181,7 @@ def main(argv=None):
                     help="dispatch the local Visual Director strategy to renderers (default: enabled)")
     args = ap.parse_args(argv)
     folder = args.folder.resolve()
-    if (args.lang in ("zh", "all") and not args.sheet and not args.preview
+    if (args.lang in ("zh", "all") and not args.sheet and not args.preview and not args.qa_frames
             and folder.is_dir() and (args.lang == "zh" or (folder / "timeline.json").exists()
                                     or (folder / "build/voice_review_zh.json").exists())):
         from vagent.episode.voice_review import audio_lock, check
@@ -1962,7 +2216,7 @@ def _render(folder, args):
         print(format_text(report), file=sys.stderr)
         raise SystemExit(2)
     review_langs = ["zh", "en"] if args.lang == "all" else [args.lang]
-    if not args.sheet and os.environ.get("VAGENT_SKIP_ANTIGRAVITY", "").lower() not in {"1", "true", "yes"}:
+    if not args.sheet and not args.qa_frames and os.environ.get("VAGENT_SKIP_ANTIGRAVITY", "").lower() not in {"1", "true", "yes"}:
         _antigravity_gate(folder, review_langs)
     from vagent.run_manifest import update as update_manifest
     source_path = folder / "script_zh.txt"
@@ -1979,6 +2233,7 @@ def _render(folder, args):
     from vagent.audio.mix import mix
     from vagent.render.engine import embed_artwork
     beats = load_beats(folder)
+    qa_had_errors = False
     for lang in (["zh", "en"] if args.lang == "all" else [args.lang]):
         tag = "" if lang == "zh" else f"_{lang}"
         name, W, H = FORMATS[lang]
@@ -1996,8 +2251,11 @@ def _render(folder, args):
         director_plan_path = args.director_plan.resolve() if args.director_plan else build_and_write(folder, beats, lang)
         if director_plan_path:
             print("using director plan", director_plan_path, flush=True)
-        film = Film(folder, tl, W, H, beats, lang, args.world, args.svg_diagrams, director_plan_path,
-                    args.director_strategy_dispatch, sky_overlay_time_offset=clip_start)
+        film = Film(
+            folder, tl, W, H, beats, lang, args.world, args.svg_diagrams, director_plan_path,
+            args.director_strategy_dispatch, sky_overlay_time_offset=clip_start,
+            sky_fps_override=args.qa_fps if args.qa_frames else None,
+        )
         rec_path = folder / "robot2/review" / f"sky_recovery_{lang}.json"
         if rec_path.is_file():
             try:
@@ -2010,6 +2268,19 @@ def _render(folder, args):
                     )
             except (OSError, json.JSONDecodeError):
                 pass
+        if args.qa_frames:
+            qa_report = render_qa_frames(film, folder, lang)
+            print(f"wrote QA grid ({lang}): {qa_report['grid']}", flush=True)
+            for item in qa_report["frames"]:
+                print(f"  QA frame [{item['label']}]: {item['path']}", flush=True)
+            for err in qa_report["errors"]:
+                print(f"🔴 [{err['code']}] {err['message']}", flush=True)
+            for warn in qa_report["warnings"]:
+                print(f"🟡 [{warn['code']}] {warn['message']}", flush=True)
+            print(f"wrote QA preflight report ({lang}): {qa_report['report_path']}", flush=True)
+            if not qa_report["ok"]:
+                qa_had_errors = True
+            continue
         trace_path = folder / "robot2/review" / f"renderer_trace_{lang}.json"
         trace_path.parent.mkdir(parents=True, exist_ok=True)
         trace_path.write_text(json.dumps({"director_plan": str(director_plan_path) if director_plan_path else None,
@@ -2101,6 +2372,8 @@ def _render(folder, args):
                                   "svg_diagrams": args.svg_diagrams, "fps": fps},
                         artifacts=common_artifacts, outputs=[out])
         print("wrote", out, flush=True)
+    if args.qa_frames and qa_had_errors and not args.no_strict_qa:
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

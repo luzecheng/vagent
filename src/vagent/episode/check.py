@@ -241,8 +241,18 @@ def _check_storyboard_text(board: Storyboard, report: Report) -> None:
         _add(report, "warn", "SB008", f"英文只覆盖了部分镜头；缺 narration_en 的镜头：{missing}",
              "storyboard.json")
     _check_spoken_english(board, report)
+    _check_tts_risk_hints(board, report)
     _check_diagrams(board, report)
     _check_diagram_plan_freshness(report.folder, report)
+
+
+def _check_tts_risk_hints(board: Storyboard, report: Report) -> None:
+    """Emit advisory TTS001 hints for high-retry-risk Chinese shots before TTS synthesis."""
+    from ..qa.fast_screen import precheck_tts_text
+
+    raw_shots = [{"id": s.id, "narration": s.narration, "narration_en": s.narration_en} for s in board.shots]
+    for hint in precheck_tts_text(raw_shots, lang="zh"):
+        _add(report, hint["level"], hint["code"], hint["message"], "storyboard.json")
 
 
 def _check_spoken_english(board: Storyboard, report: Report) -> None:

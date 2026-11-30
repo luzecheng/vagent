@@ -657,3 +657,58 @@ def test_polish_suite_lamp_clearance_cjk_word_wrap_and_closing_fade(tmp_path):
         SimpleNamespace(PROPS=[], MACHINE=None, CLOSING_FADE=False, BEATS={1: {}}), "zh",
     )
     assert float(_frame(film_off, 5.95).mean()) > mid_luma * 0.85
+
+
+def test_qa_frames_and_visual_preflight_gates(tmp_path):
+    import json
+    import cairo
+    from types import SimpleNamespace
+    from robotfilm import robot_story
+
+    tl = {
+        "duration": 12.0,
+        "cover": {"title": "What Is AI Harness?", "subtitle": "From Prompt Tricks to Reliable Engineering"},
+        "shots": [
+            {
+                "id": 1, "start": 0.0, "end": 6.0, "voice_end": 5.5,
+                "narration": "First shot.",
+                "subs": [{"text": "First clean subtitle line", "start": 2.4, "end": 5.2}],
+            },
+            {
+                "id": 2, "start": 6.0, "end": 12.0, "voice_end": 11.2,
+                "narration": "Second shot.",
+                "subs": [{"text": "Second clean subtitle line", "start": 6.4, "end": 10.8}],
+            },
+        ],
+    }
+    beats = SimpleNamespace(PROPS=[], MACHINE=None, MANIM_AUTO=False, BEATS={1: {}, 2: {}})
+    film = robot_story.Film(tmp_path, tl, 1080, 1920, beats, "en", world="color")
+
+    report = robot_story.render_qa_frames(film, tmp_path, "en", max_samples=6)
+    assert report["ok"] is True
+    assert report["errors"] == []
+    assert len(report["frames"]) >= 4
+    assert Path(report["grid"]).is_file()
+    assert Path(report["report_path"]).is_file()
+    assert all(Path(item["path"]).is_file() for item in report["frames"])
+
+    # Gate catches degraded Manim fallback via sky_recovery_en.json
+    rec_path = tmp_path / "robot2/review/sky_recovery_en.json"
+    rec_path.write_text(json.dumps({"degraded": True, "selected_tool": "manim_auto_sky"}), encoding="utf-8")
+    samples = robot_story.qa_preflight_samples(film, max_samples=6)
+    degraded_rep = robot_story.run_visual_preflight_gates(film, samples, tmp_path, "en")
+    assert degraded_rep["ok"] is False
+    assert any(err["code"] == "SKY_DEGRADED" for err in degraded_rep["errors"])
+
+    # Gate catches clipped bright cover text touching the left edge
+    rec_path.unlink()
+    bad_cover = cairo.ImageSurface(cairo.FORMAT_ARGB32, 1080, 1920)
+    cr = cairo.Context(bad_cover)
+    cr.set_source_rgb(1.0, 0.96, 0.85)
+    cr.rectangle(0, 500, 30, 80)  # 80 bright rows touching x=0 inside cover band
+    cr.fill()
+    clip_rep = robot_story.run_visual_preflight_gates(
+        film, samples, tmp_path, "en", surfaces={samples[0][0]: bad_cover},
+    )
+    assert clip_rep["ok"] is False
+    assert any(err["code"] == "COVER_CLIP" for err in clip_rep["errors"])
