@@ -445,9 +445,9 @@ def test_auto_extracts_beat_synced_sfx_from_manim_sky_script_and_normalizes_volu
     assert "click" in names
     assert "chime" in names
 
-    # Peak normalization guarantees quiet chime.mp3 reaches clear audible level (~0.23 peak at gain=0.26)
-    bed = _render_sfx_bed([(0.5, "chime", 0.26)], int(3.5 * SR), tmp_path / "work")
-    assert float(np.max(np.abs(bed))) > 0.20
+    # Peak normalization + soft LPF guarantees quiet chime.mp3 reaches clear audible level (~0.186 peak at gain=0.26)
+    bed, _ = _render_sfx_bed([(0.5, "chime", 0.26)], int(3.5 * SR), tmp_path / "work")
+    assert float(np.max(np.abs(bed))) > 0.16
 
 
 def test_visual_metaphor_first_motifs_are_registered_routed_and_sfx_extracted(tmp_path):
@@ -565,8 +565,8 @@ def test_voice_aware_micro_sfx_ducking_attenuates_during_speech(tmp_path):
     t_arr = np.arange(n, dtype=np.float32) / SR
     active_voice = (0.18 * np.sin(2 * np.pi * 220.0 * t_arr)).astype(np.float32)
 
-    bed_quiet = _render_sfx_bed(events, n, tmp_path / "q", voice=silent_voice, duck_db=3.0)
-    bed_ducked = _render_sfx_bed(events, n, tmp_path / "d", voice=active_voice, duck_db=3.0)
+    bed_quiet, _ = _render_sfx_bed(events, n, tmp_path / "q", voice=silent_voice, duck_db=3.0)
+    bed_ducked, _ = _render_sfx_bed(events, n, tmp_path / "d", voice=active_voice, duck_db=3.0)
     rms_q = float(np.sqrt(np.mean(bed_quiet ** 2)))
     rms_d = float(np.sqrt(np.mean(bed_ducked ** 2)))
     assert rms_q > 0.0

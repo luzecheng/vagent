@@ -271,6 +271,24 @@ def render_grace_video(episode_dir: Path, lang: str = "zh", *, check_first: bool
         env=_clean_env(),
         check=True,
     )
+    from robotfilm.robot_story import verify_mp4_output
+
+    summary_path = proj / "acts_timing.json"
+    expected_frames: int | None = None
+    if summary_path.is_file():
+        try:
+            dur = float(json.loads(summary_path.read_text(encoding="utf-8")).get("duration") or 0.0)
+            if dur > 0.0:
+                expected_frames = int(round(dur * 30.0))
+        except (ValueError, TypeError, json.JSONDecodeError):
+            expected_frames = None
+    verify_mp4_output(
+        out_mp4,
+        expected_frames=expected_frames,
+        expected_size=(1080, 1920),
+        require_audio=True,
+        require_bt709=False,
+    )
     return out_mp4
 
 

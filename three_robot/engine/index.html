@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Vagent Three.js 3D Talking Actor Engine v2</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: transparent;
+    }
+    canvas {
+      display: block;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../node_modules/three/build/three.module.js",
+        "three/addons/": "../node_modules/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <script type="module">
+    import * as THREE from '../node_modules/three/build/three.module.js';
+    import { createNightEnvironmentMap, createVagentRobotV2 } from './vagent_robot_v2.js';
+    import { loadCustomRobotGlb } from './glb_loader.js';
+    import { applyEpisodeChoreography } from './choreographer.js';
+
+    const params = new URLSearchParams(location.search);
+    const W = Number(params.get('w') || 1080);
+    const H = Number(params.get('h') || 1920);
+    const transparent = params.get('transparent') !== '0';
+    const planUrl = params.get('plan') || './speech_plan.json';
+
+    if (!transparent) {
+      document.body.style.background = '#050b18';
+    }
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: transparent,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    renderer.domElement.style.width = `${W}px`;
+    renderer.domElement.style.height = `${H}px`;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.setClearColor(0x050b18, transparent ? 0 : 1);
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.environment = createNightEnvironmentMap(renderer);
+
+    const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 60);
+
+    // Cinema 3-point lighting matching Vagent's midnight world
+    const hemi = new THREE.HemisphereLight(0xb2dcff, 0x0e1a2e, 1.15);
+    scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xf0f7ff, 2.2);
+    keyLight.position.set(-2.6, 3.8, 4.0);
+    scene.add(keyLight);
+
+    const moonRim = new THREE.DirectionalLight(0x7fd4ff, 3.2);
+    moonRim.position.set(2.5, 4.0, -2.8);
+    scene.add(moonRim);
+
+    const warmFill = new THREE.PointLight(0xffd28c, 0.25, 6.0, 1.5);
+    warmFill.position.set(-1.6, 1.9, 2.2);
+    scene.add(warmFill);
+
+    const plan = await fetch(planUrl).then((r) => r.json());
+    let robotObj;
+    if (plan.glb_model) {
+      try {
+        robotObj = await loadCustomRobotGlb('/__custom_robot.glb');
+      } catch (err) {
+        console.warn('[Three3D] Failed to load custom GLB, falling back to procedural V2 robot:', err);
+        robotObj = createVagentRobotV2();
+      }
+    } else {
+      robotObj = createVagentRobotV2();
+    }
+    scene.add(robotObj.root);
+    const lights = { keyLight, moonRim, warmFill };
+
+    function renderAt(t) {
+      applyEpisodeChoreography({
+        t: Number(t),
+        plan,
+        robotObj,
+        camera,
+        lights,
+        transparent,
+      });
+      renderer.render(scene, camera);
+    }
+
+    window.__plan = plan;
+    window.__seek = (t) => {
+      renderAt(t);
+      return true;
+    };
+
+    renderAt(Number(params.get('t') || 0));
+    window.__ready = true;
+  </script>
+</body>
+</html>

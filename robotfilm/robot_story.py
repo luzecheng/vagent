@@ -21,6 +21,7 @@ import json
 import math
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -45,6 +46,7 @@ from .puppet import ICE, _surface
 from .poses import resolve
 from .series_assets import validate as validate_series_assets
 from .walker import STAND, Walker, blend, blend_elastic, cutout, load_side_parts, walk_pose
+from .three_actor import Three3DActor, prepare_three3d_actor
 from .world import HORIZON, WIDE, StoryWorld, World, layer_camera, soft_ellipse
 from .broll import prepare as prepare_broll
 from .manim_selector import extract_overlay_frame, prepare_sky_overlay, select_and_render
@@ -77,6 +79,121 @@ SMOKE = (0.85, 0.86, 0.9)
 WARM_LIGHT = (1.0, 0.72, 0.38)     # station glow=True: firelight / lamplight
 RED = (1.0, 0.56, 0.30)
 smooth = lambda k: k * k * (3 - 2 * k)
+
+# Standardized HD BT.709 + TV-range color conversion & metadata tags for consistent
+# playback across iOS, WeChat Channels, YouTube, X, and Chrome.
+BT709_VF = (
+    "scale=out_color_matrix=bt709:out_range=tv,"
+    "format=yuv420p,"
+    "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
+)
+BT709_FFMPEG_FLAGS = [
+    "-color_primaries", "bt709",
+    "-color_trc", "bt709",
+    "-colorspace", "bt709",
+    "-color_range", "tv",
+]
+
+
+def probe_media_duration(path: Path) -> float | None:
+    """Return media duration in seconds via ffprobe, or None if unavailable."""
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe or not Path(path).is_file():
+        return None
+    proc = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    try:
+        dur = json.loads(proc.stdout).get("format", {}).get("duration")
+        return float(dur) if dur is not None else None
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+def verify_mp4_output(
+    path: Path,
+    *,
+    expected_frames: int | None = None,
+    expected_size: tuple[int, int] | None = None,
+    require_audio: bool = True,
+    require_bt709: bool = True,
+) -> dict:
+    """Verify exported MP4 streams, resolution, color tags, and exact frame count via ffprobe."""
+    p = Path(path)
+    if not p.is_file() or p.stat().st_size == 0:
+        raise RuntimeError(f"MP4 export missing or empty: {p}")
+    ffprobe = shutil.which("ffprobe")
+    if not ffprobe:
+        raise RuntimeError("ffprobe not found on PATH; cannot verify exported MP4")
+    proc = subprocess.run(
+        [
+            ffprobe, "-v", "error", "-count_packets",
+            "-show_entries",
+            "stream=codec_type,codec_name,width,height,pix_fmt,color_space,color_primaries,color_transfer,nb_read_packets,nb_frames,r_frame_rate:stream_disposition=attached_pic",
+            "-show_entries", "format=duration",
+            "-of", "json", str(p),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        raise RuntimeError(f"ffprobe failed on {p}: {proc.stderr.strip()[:300]}")
+    data = json.loads(proc.stdout)
+    streams = data.get("streams") or []
+    video_streams = [
+        s for s in streams
+        if s.get("codec_type") == "video" and not (s.get("disposition") or {}).get("attached_pic")
+    ]
+    audio_streams = [s for s in streams if s.get("codec_type") == "audio"]
+    if not video_streams:
+        raise RuntimeError(f"MP4 has no primary video stream: {p}")
+    if require_audio and not audio_streams:
+        raise RuntimeError(f"MP4 has no audio stream: {p}")
+
+    vs = video_streams[0]
+    w, h = int(vs.get("width") or 0), int(vs.get("height") or 0)
+    if expected_size is not None and (w, h) != tuple(expected_size):
+        raise RuntimeError(f"MP4 resolution mismatch for {p}: got {w}x{h}, expected {expected_size[0]}x{expected_size[1]}")
+    pix_fmt = str(vs.get("pix_fmt") or "")
+    if pix_fmt and pix_fmt != "yuv420p":
+        raise RuntimeError(f"MP4 pixel format must be yuv420p for {p}, got {pix_fmt!r}")
+
+    raw_frames = vs.get("nb_read_packets") or vs.get("nb_frames")
+    actual_frames = int(raw_frames) if raw_frames and str(raw_frames).isdigit() else 0
+    if actual_frames <= 0:
+        raise RuntimeError(f"MP4 has 0 readable video frames: {p}")
+    if expected_frames is not None and expected_frames > 0:
+        tol = max(3, int(round(expected_frames * 0.025)))
+        if abs(actual_frames - expected_frames) > tol:
+            raise RuntimeError(
+                f"MP4 frame-count mismatch for {p}: got {actual_frames} frames, "
+                f"expected {expected_frames} (±{tol})"
+            )
+
+    color_space = str(vs.get("color_space") or "")
+    color_primaries = str(vs.get("color_primaries") or "")
+    color_transfer = str(vs.get("color_transfer") or "")
+    if require_bt709 and color_space != "bt709":
+        raise RuntimeError(f"MP4 missing bt709 color_space tag for {p}: got {color_space!r}")
+
+    dur_raw = (data.get("format") or {}).get("duration")
+    duration = float(dur_raw) if dur_raw is not None else 0.0
+    return {
+        "path": str(p),
+        "width": w,
+        "height": h,
+        "frames": actual_frames,
+        "duration": round(duration, 3),
+        "pix_fmt": pix_fmt,
+        "color_space": color_space,
+        "color_primaries": color_primaries,
+        "color_transfer": color_transfer,
+        "has_audio": bool(audio_streams),
+    }
 
 
 def director_visibility(state_model: dict | None) -> dict[str, bool]:
@@ -288,8 +405,10 @@ class Film(WordsFilm):
     def __init__(self, folder: Path, timeline: dict, W: int, H: int, beats, lang: str, world: str = "robot",
                  svg_diagrams: bool | None = None, director_plan_path: Path | None = None,
                  director_strategy_dispatch: bool = False, render_sky_overlay_in_cairo: bool = True,
-                 sky_overlay_time_offset: float = 0.0, sky_fps_override: int | None = None):
+                 sky_overlay_time_offset: float = 0.0, sky_fps_override: int | None = None,
+                 three3d_actor: Three3DActor | None = None):
         self.W, self.H, self.portrait = W, H, H > W
+        self.three3d_actor = three3d_actor
         self.u = min(W, H) / 1080
         self.tl, self.shots, self.lang = timeline, timeline["shots"], lang
         self.ep = beats
@@ -443,6 +562,19 @@ class Film(WordsFilm):
                     "visibility": director_visibility(director.get("state_model")),
                     "renderer": "manim overlay or native robot animation",
                 }
+
+    def _is_artifact_focus(self, shot_id: int) -> bool:
+        """Return True only when legacy artifact-focus mode should hide the robot.
+
+        In Prop-Free Robot + Manim Sky Stage mode (SVG diagrams disabled), the
+        sky stage sits in the upper sky and never replaces the robot on the road.
+        """
+        dispatch = self.director_dispatch.get(int(shot_id))
+        if not dispatch or dispatch["visibility"]["robot"]:
+            return False
+        if self.sky_overlay and not self.svg_diagrams and not getattr(self.ep, "ALLOW_ARTIFACT_FOCUS_HIDE_ROBOT", False):
+            return False
+        return True
     @staticmethod
     def _background_mode(shot, plan, board, lang):
         src = {}
@@ -1367,15 +1499,14 @@ class Film(WordsFilm):
         s = self.shots[i]
         lt = t - s["start"]
         b = self.beat(i)
-        travel = self.view_trav(t)
+        travel = self.three3d_actor.world_travel_at(t) if self.three3d_actor is not None else self.view_trav(t)
         rx = self.robot_x(t)
         cam = self.camera(t)
         angle, ak = self.angle_mix(t)
         cr.save()                                 # low / high angle: the whole scene tilts (not the subtitles)
         cr.translate(0, self.tilt(t))
         mode = self.background_modes.get(s.get("id"), "default")
-        dispatch = self.director_dispatch.get(int(s.get("id", i + 1)))
-        artifact_focus = bool(dispatch and not dispatch["visibility"]["robot"])
+        artifact_focus = self._is_artifact_focus(int(s.get("id", i + 1)))
         # Keep world background camera synchronized with the foreground subject
         # so hills, sky, props and robot footing remain locked to the horizon.
         world_cam = self.world_camera(cam)
@@ -1459,31 +1590,34 @@ class Film(WordsFilm):
         lift = extra.get("lift", 0.0) + self.climb(self.trav(t)) + q_jump
         if "settle" in b:                 # comes back down from where the last shot left it
             lift += b["settle"] * self.height * (1 - smooth(ramp(lt, 0.0, 0.8)))
-        shade = max(0.0, 1 - lift / (self.height * 0.6))     # the robot's own shadow, fainter when it is lifted
-        soft_ellipse(cr, rx + self.height * 0.02, self.ground + 3 * self.u, self.height * (0.14 + 0.07 * shade),
-                     self.height * 0.035, SHADOW, 0.8 * shade)
-        if front is not None and lt >= front[0] and not artifact_focus:
-            self._front(cr, ctx, front)
+        if self.three3d_actor is not None:
             J = None
-        else:                                     # the side view, dissolving into another angle when there is one
-            if not artifact_focus and ak < 1 and shade > 0.15:
-                self._draw_robot_reflection(
-                    cr, rx, self.ground + lift * 0.22, q_draw, (1 - ak) * shade, self.height, flip=robot_flip,
-                )
-            J = (
-                self.robot(
-                    cr, rx, self.ground - lift, q_draw, alpha=1 - ak, flip=robot_flip,
-                    chest=extra.get("chest", 1.0), t=t,
-                    expression=self._robot_expression(i, t),
-                    rim_rgb=self._robot_rim_rgb(t),
-                )
-                if not artifact_focus and ak < 1
-                else None
-            )
-            if not artifact_focus and angle and angle != "over_shoulder" and ak > 0:
-                self.angles.stand(cr, angle, rx, self.ground - lift, self.height * ANGLE_SCALE[angle], t, ak)
-            if ak > 0:
+        else:
+            shade = max(0.0, 1 - lift / (self.height * 0.6))     # the robot's own shadow, fainter when it is lifted
+            soft_ellipse(cr, rx + self.height * 0.02, self.ground + 3 * self.u, self.height * (0.14 + 0.07 * shade),
+                         self.height * 0.035, SHADOW, 0.8 * shade)
+            if front is not None and lt >= front[0] and not artifact_focus:
+                self._front(cr, ctx, front)
                 J = None
+            else:                                     # the side view, dissolving into another angle when there is one
+                if not artifact_focus and ak < 1 and shade > 0.15:
+                    self._draw_robot_reflection(
+                        cr, rx, self.ground + lift * 0.22, q_draw, (1 - ak) * shade, self.height, flip=robot_flip,
+                    )
+                J = (
+                    self.robot(
+                        cr, rx, self.ground - lift, q_draw, alpha=1 - ak, flip=robot_flip,
+                        chest=extra.get("chest", 1.0), t=t,
+                        expression=self._robot_expression(i, t),
+                        rim_rgb=self._robot_rim_rgb(t),
+                    )
+                    if not artifact_focus and ak < 1
+                    else None
+                )
+                if not artifact_focus and angle and angle != "over_shoulder" and ak > 0:
+                    self.angles.stand(cr, angle, rx, self.ground - lift, self.height * ANGLE_SCALE[angle], t, ak)
+                if ak > 0:
+                    J = None
         ctx["J"] = J
         if J is not None and b.get("hold"):      # the robot holds a prop: hold=(prop, height in design px[, from s])
             name, hh, *since = b["hold"]
@@ -1494,6 +1628,8 @@ class Film(WordsFilm):
             fx(self, cr, ctx)
         cr.restore()                              # ... but not the subtitles and quotes: they stay put
         cr.restore()                              # (the tilt)
+        if self.three3d_actor is not None and not artifact_focus:
+            self.three3d_actor.draw(cr, t, alpha=1.0, W=self.W, H=self.H)
         # Manim is the only explanatory overlay renderer.  If a shot has no
         # Manim asset, its meaning is carried by the robot, props and native
         # motion rather than by a second diagram system.
@@ -1805,14 +1941,28 @@ def clip_timeline(timeline: dict, start: float, end: float) -> dict:
 
 
 def _render_part(args):
-    folder, tl, W, H, lang, fps, first, last, out, world, svg_diagrams, director_plan_path, director_dispatch = args
+    three3d_cache_dir = None
+    three3d_fps = FPS
+    if len(args) >= 15:
+        (folder, tl, W, H, lang, fps, first, last, out, world, svg_diagrams,
+         director_plan_path, director_dispatch, three3d_cache_dir, three3d_fps) = args[:15]
+    else:
+        folder, tl, W, H, lang, fps, first, last, out, world, svg_diagrams, director_plan_path, director_dispatch = args
+    actor = (
+        Three3DActor(Path(three3d_cache_dir), fps=int(three3d_fps), width=W, height=H)
+        if three3d_cache_dir
+        else None
+    )
     film = Film(Path(folder), tl, W, H, load_beats(Path(folder)), lang, world, svg_diagrams,
                 Path(director_plan_path) if director_plan_path else None, director_dispatch,
-                render_sky_overlay_in_cairo=False)
+                render_sky_overlay_in_cairo=False, three3d_actor=actor)
     preset = os.environ.get("ROBOT_X264_PRESET", "fast")
-    ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}",
-                           "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", preset, "-tune", "animation",
-                           "-crf", "18", "-pix_fmt", "yuv420p", out], stdin=subprocess.PIPE)
+    ff = subprocess.Popen([
+        "ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}",
+        "-r", str(fps), "-i", "-", "-vf", BT709_VF,
+        "-c:v", "libx264", "-profile:v", "high", "-preset", preset, "-tune", "animation",
+        "-crf", "18", "-pix_fmt", "yuv420p", *BT709_FFMPEG_FLAGS, "-movflags", "+faststart", out,
+    ], stdin=subprocess.PIPE)
     surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
     for f in range(first, last):
         film.draw(cairo.Context(surf), f / fps)
@@ -1981,6 +2131,155 @@ def _edge_bright_rows(surface: cairo.ImageSurface, y0: int, y1: int, edge_px: in
     return left_rows, right_rows
 
 
+def check_film_continuity(film, *, sample_fps: float = 10.0) -> dict:
+    """Scan timeline, robot visibility/position, camera stability, and sky-overlay duration.
+
+    Inspired by papercraft's ``checkContinuity()``: catches invisible-robot regressions,
+    non-finite coordinates, single-step teleports, and truncated Manim sky overlays in <0.5s
+    before committing to a multi-minute 30fps render.
+    """
+    errors: list[dict] = []
+    warnings: list[dict] = []
+    if not hasattr(film, "W") or not hasattr(film, "H") or not hasattr(film, "tl"):
+        return {"ok": True, "errors": errors, "warnings": warnings, "samples": 0}
+    W, H = float(film.W), float(film.H)
+    shots = list(film.shots or [])
+    duration = float(film.tl.get("duration") or (shots[-1]["end"] if shots else 0.0))
+
+    # 1. Shot timeline monotonicity
+    prev_end = -1e-6
+    for shot in shots:
+        sid = int(shot.get("id", 0))
+        st, en = float(shot.get("start", 0.0)), float(shot.get("end", 0.0))
+        if en <= st:
+            errors.append({
+                "code": "TIMELINE_NON_MONOTONIC",
+                "frame": f"shot_{sid}",
+                "message": f"镜头 {sid} 时长非法（start={st:.3f}s >= end={en:.3f}s）",
+            })
+        elif st < prev_end - 0.05:
+            warnings.append({
+                "code": "TIMELINE_OVERLAP",
+                "frame": f"shot_{sid}",
+                "message": f"镜头 {sid} 起点 {st:.3f}s 早于上一镜终点 {prev_end:.3f}s",
+            })
+        prev_end = max(prev_end, en)
+
+    # 2. Per-shot robot visibility guard (catch unexpected artifact_focus disappearance)
+    for idx, shot in enumerate(shots):
+        sid = int(shot.get("id", idx + 1))
+        if film._is_artifact_focus(sid):
+            # Only warn if legacy artifact_focus is intentionally active without sky_overlay
+            if film.sky_overlay and not film.svg_diagrams:
+                errors.append({
+                    "code": "ROBOT_DISAPPEAR",
+                    "frame": f"shot_{sid}",
+                    "message": f"镜头 {sid} 在天空舞台模式下被 artifact_focus 隐藏了机器人",
+                })
+
+    # 3. Frame-stepped robot_x, camera, and tilt continuity
+    dt = 1.0 / max(1.0, float(sample_fps))
+    n_steps = max(1, int(math.ceil(max(0.0, duration) / dt)))
+    steady_camera = bool(getattr(film.ep, "STEADY_CAMERA", True))
+    prev_rx: float | None = None
+    prev_cam: tuple[float, float, float] | None = None
+    prev_tilt: float | None = None
+    rx_jump_flagged = False
+    cam_jump_flagged = False
+    offscreen_flagged = False
+
+    for step_idx in range(n_steps + 1):
+        t = min(duration, step_idx * dt)
+        rx = float(film.robot_x(t))
+        cam = film.camera(t)
+        tilt_v = float(film.tilt(t))
+        if not (math.isfinite(rx) and all(math.isfinite(float(c)) for c in cam) and math.isfinite(tilt_v)):
+            errors.append({
+                "code": "CONTINUITY_NAN",
+                "frame": f"t={t:.2f}s",
+                "message": f"t={t:.2f}s 出现非有限坐标（rx={rx}, cam={cam}, tilt={tilt_v}）",
+            })
+            break
+        # Check robot stays inside frame bounds (except brief opening walk-in t < 0.8s)
+        if not offscreen_flagged and t >= 0.8 and (rx < -0.05 * W or rx > 1.05 * W):
+            offscreen_flagged = True
+            errors.append({
+                "code": "ROBOT_OFFSCREEN",
+                "frame": f"t={t:.2f}s",
+                "message": f"t={t:.2f}s 机器人水平位置出画（rx={rx:.1f}px，画宽 {W:.0f}px）",
+            })
+        if prev_rx is not None and not rx_jump_flagged:
+            if abs(rx - prev_rx) > 0.14 * W:
+                rx_jump_flagged = True
+                errors.append({
+                    "code": "ROBOT_TELEPORT",
+                    "frame": f"t={t:.2f}s",
+                    "message": f"t={t:.2f}s 机器人位置突变（Δx={rx - prev_rx:+.1f}px / {dt:.2f}s）",
+                })
+        if steady_camera and prev_cam is not None and not cam_jump_flagged:
+            dz = abs(float(cam[0]) - prev_cam[0])
+            dtilt = abs(tilt_v - (prev_tilt or 0.0))
+            if dz > 0.30 or dtilt > 0.14 * H:
+                cam_jump_flagged = True
+                errors.append({
+                    "code": "CAM_TELEPORT",
+                    "frame": f"t={t:.2f}s",
+                    "message": f"t={t:.2f}s 稳态镜头突变（Δzoom={dz:.3f}, Δtilt={dtilt:.1f}px）",
+                })
+        prev_rx = rx
+        prev_cam = (float(cam[0]), float(cam[1]), float(cam[2]))
+        prev_tilt = tilt_v
+
+    # 4. Sky overlay video duration coverage
+    if film.sky_overlay and film.sky_overlay.get("video"):
+        ov_dur = probe_media_duration(Path(film.sky_overlay["video"]))
+        if ov_dur is not None and duration > 0.0:
+            ov_offset = float(film.sky_overlay.get("start_offset", 0.0))
+            usable = max(0.0, ov_dur - ov_offset)
+            shortfall = duration - usable
+            if shortfall > 1.5:
+                warnings.append({
+                    "code": "SKY_DURATION_SHORT",
+                    "frame": "sky_overlay",
+                    "message": (
+                        f"Manim 天空舞台视频时长 {usable:.2f}s 短于成片 {duration:.2f}s "
+                        f"（相差 {shortfall:.2f}s，结尾可能提前定格或截断）"
+                    ),
+                })
+
+    return {
+        "ok": len(errors) == 0,
+        "errors": errors,
+        "warnings": warnings,
+        "samples_checked": n_steps + 1,
+    }
+
+
+def draw_safe_area_overlay(cr: cairo.Context, W: int, H: int) -> None:
+    """Draw non-destructive 9:16 social-platform UI safe-area guides onto QA preview frames."""
+    if H <= W:
+        return
+    sx, sy = W / 1080.0, H / 1920.0
+    x0, y0, x1, y1 = 120.0 * sx, 288.0 * sy, 888.0 * sx, 1248.0 * sy
+    cr.save()
+    # Dimmed platform chrome occlusion bands (top header, right button column, lower-third caption)
+    cr.set_source_rgba(1.0, 0.35, 0.43, 0.14)
+    cr.rectangle(0, 0, W, y0)
+    cr.rectangle(0, y1, W, H - y1)
+    cr.rectangle(x1, y0, W - x1, y1 - y0)
+    cr.rectangle(0, y0, x0, y1 - y0)
+    cr.fill()
+    # Dashed cyan safe-box outline
+    cr.set_source_rgba(0.20, 0.91, 0.72, 0.85)
+    cr.set_line_width(max(2.0, 2.5 * sx))
+    cr.set_dash([12.0 * sx, 8.0 * sx])
+    cr.rectangle(x0, y0, x1 - x0, y1 - y0)
+    cr.stroke()
+    cr.set_dash([])
+    text(cr, "UNIVERSAL SAFE ZONE (x:120..888, y:288..1248)", max(16, int(18 * sx)), W * 0.5, y0 - 16 * sy, (0.20, 0.91, 0.72, 0.95))
+    cr.restore()
+
+
 def run_visual_preflight_gates(
     film,
     samples: list[tuple[str, str, float]],
@@ -2054,15 +2353,50 @@ def run_visual_preflight_gates(
     for warn_msg in sky_layout_warnings(film, [(label, ts) for _, label, ts in samples]):
         warnings.append({"code": "SKY_LAYOUT", "frame": "sky_overlay", "message": warn_msg})
 
+    # Gate 5: Continuity probe (robot visibility, offscreen/teleport, sky duration coverage)
+    continuity = check_film_continuity(film)
+    errors.extend(continuity["errors"])
+    warnings.extend(continuity["warnings"])
+
+    # Gate 6: Visual look-metrics telemetry on body frames (non-blocking warnings for tone/contrast/empty stage)
+    look_metrics: dict[str, dict] = {}
+    try:
+        from vagent.qa.look_metrics import evaluate_gates as eval_look, measure_cairo_surface
+
+        for slug, label, ts in samples:
+            if slug.endswith("_cover") or slug.endswith("_cover_fade") or slug.endswith("_ending"):
+                continue
+            surf = _get_surface(slug, ts)
+            m = measure_cairo_surface(surf)
+            ev = eval_look(m, profile="robot_night")
+            look_metrics[slug] = m
+            for w_item in ev["warnings"]:
+                warnings.append({
+                    "code": "LOOK_METRIC",
+                    "frame": slug,
+                    "message": f"[{w_item['metric']}={w_item['value']}] {w_item['hint']}（{label}）",
+                })
+    except Exception:
+        pass
+
     return {
         "lang": lang,
         "ok": len(errors) == 0,
         "errors": errors,
         "warnings": warnings,
+        "continuity": continuity,
+        "look_metrics": look_metrics,
     }
 
 
-def render_qa_frames(film, folder: Path, lang: str, *, max_samples: int = 8) -> dict:
+def render_qa_frames(
+    film,
+    folder: Path,
+    lang: str,
+    *,
+    max_samples: int = 8,
+    safe_overlay: bool = False,
+) -> dict:
     """Render full-res QA key frames + contact sheet + preflight report in ~15 seconds."""
     samples = qa_preflight_samples(film, max_samples=max_samples)
     out_dir = folder / "robot2/review" / f"qa_frames_{lang}"
@@ -2074,7 +2408,15 @@ def render_qa_frames(film, folder: Path, lang: str, *, max_samples: int = 8) -> 
         surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, film.W, film.H)
         film.draw(cairo.Context(surf), ts)
         png_path = out_dir / f"{slug}.png"
-        surf.write_to_png(str(png_path))
+        if safe_overlay:
+            vis = cairo.ImageSurface(cairo.FORMAT_ARGB32, film.W, film.H)
+            vc = cairo.Context(vis)
+            vc.set_source_surface(surf, 0, 0)
+            vc.paint()
+            draw_safe_area_overlay(vc, film.W, film.H)
+            vis.write_to_png(str(png_path))
+        else:
+            surf.write_to_png(str(png_path))
         surfaces[slug] = surf
         frame_records.append({"slug": slug, "label": label, "time": round(ts, 3), "path": str(png_path)})
 
@@ -2090,6 +2432,8 @@ def render_qa_frames(film, folder: Path, lang: str, *, max_samples: int = 8) -> 
         gc.scale(0.25, 0.25)
         gc.set_source_surface(surfaces[slug], 0, 0)
         gc.paint()
+        if safe_overlay:
+            draw_safe_area_overlay(gc, film.W, film.H)
         gc.restore()
         text(gc, label, 22, (idx % cols) * tw + tw * 0.5, (idx // cols) * th + 22, GOLD)
     grid_path = folder / "robot2/review" / f"qa_grid_{lang}.png"
@@ -2324,6 +2668,8 @@ def main(argv=None):
                     help="Manim preview fps used with --qa-frames (default: 2; separate cache from 30fps)")
     ap.add_argument("--no-strict-qa", action="store_true",
                     help="with --qa-frames, report gate errors without exiting non-zero")
+    ap.add_argument("--safe-overlay", action="store_true",
+                    help="with --qa-frames, draw universal 9:16 platform UI safe-area guides on preview PNGs")
     ap.add_argument("--at", type=float, default=0.7)
     ap.add_argument("--world", choices=["robot", "color", "story", "dusk"], default="color",
                     help="color: the user's favourite night in colour (navy sky, big soft lit clouds, green hills; "
@@ -2341,6 +2687,9 @@ def main(argv=None):
                     help="optional source-timeline start in seconds for a local short render")
     ap.add_argument("--director-strategy-dispatch", action=argparse.BooleanOptionalAction, default=True,
                     help="dispatch the local Visual Director strategy to renderers (default: enabled)")
+    ap.add_argument("--actor", choices=["auto", "2d", "three3d"], default="auto",
+                    help="robot actor renderer: auto (respects beats.ACTOR, default 2d), 2d (Cairo puppet), "
+                         "or three3d (Three.js 3D talking robot with audio-driven visor & gestures)")
     args = ap.parse_args(argv)
     folder = args.folder.resolve()
     if (args.lang in ("zh", "all") and not args.sheet and not args.preview and not args.qa_frames
@@ -2400,6 +2749,14 @@ def _render(folder, args):
         tag = "" if lang == "zh" else f"_{lang}"
         name, W, H = FORMATS[lang]
         tl = normalize_timeline(merged_timeline(folder, lang))
+        tts_eng = tl.get("tts_engine") if isinstance(tl.get("tts_engine"), dict) else {}
+        if lang == "zh" and (tts_eng.get("mode") == "fast" or tts_eng.get("provider") == "kokoro"):
+            print(
+                f"🟡 [DRAFT VOICE] timeline.json uses fast Chinese TTS "
+                f"({tts_eng.get('provider')}:{tts_eng.get('voice')}); "
+                f"re-run `story.render --stills --tts final` for CosyVoice 2",
+                flush=True,
+            )
         source_voice = folder / "build" / f"voice{tag}.wav"
         clip_start = 0.0
         if args.clip_start or args.clip_end is not None:
@@ -2430,8 +2787,23 @@ def _render(folder, args):
                     )
             except (OSError, json.JSONDecodeError):
                 pass
+        actor_opt = str(getattr(args, "actor", "auto") or "auto").lower()
+        actor_mode = str(getattr(beats, "ACTOR", "2d") or "2d").lower() if actor_opt == "auto" else actor_opt
         if args.qa_frames:
-            qa_report = render_qa_frames(film, folder, lang)
+            if actor_mode == "three3d":
+                ground_ratio = float(getattr(film, "ground", H * 0.71)) / max(1.0, float(getattr(film, "H", H)))
+                cover_st, cover_dur = film._sky_overlay_cover_window()
+                qa_samples = qa_preflight_samples(film, max_samples=8)
+                film.three3d_actor = prepare_three3d_actor(
+                    folder, tl, beats, lang, W, H, source_voice,
+                    fps=FPS,
+                    ground_y_ratio=ground_ratio,
+                    has_sky_overlay=bool(getattr(film, "sky_overlay", None)),
+                    cover_end=cover_st + cover_dur,
+                    clip_start=clip_start,
+                    qa_times=[ts for _, _, ts in qa_samples],
+                )
+            qa_report = render_qa_frames(film, folder, lang, safe_overlay=args.safe_overlay)
             print(f"wrote QA grid ({lang}): {qa_report['grid']}", flush=True)
             for item in qa_report["frames"]:
                 print(f"  QA frame [{item['label']}]: {item['path']}", flush=True)
@@ -2443,6 +2815,31 @@ def _render(folder, args):
             if not qa_report["ok"]:
                 qa_had_errors = True
             continue
+        three3d_cache_dir = None
+        three3d_fps = 15 if args.preview else FPS
+        if actor_mode == "three3d":
+            ground_ratio = float(getattr(film, "ground", H * 0.71)) / max(1.0, float(getattr(film, "H", H)))
+            cover_st, cover_dur = film._sky_overlay_cover_window()
+            render_w = W // 2 if args.preview else W
+            render_h = H // 2 if args.preview else H
+            print(f"preparing Three.js 3D talking actor ({lang}, {render_w}x{render_h}@{three3d_fps}fps)...", flush=True)
+            actor_obj = prepare_three3d_actor(
+                folder, tl, beats, lang, render_w, render_h, source_voice,
+                fps=three3d_fps,
+                ground_y_ratio=ground_ratio,
+                has_sky_overlay=bool(getattr(film, "sky_overlay", None)),
+                cover_end=cover_st + cover_dur,
+                clip_start=clip_start,
+            )
+            film.three3d_actor = actor_obj
+            three3d_cache_dir = str(actor_obj.cache_dir)
+        continuity = check_film_continuity(film)
+        for warn in continuity["warnings"]:
+            print(f"🟡 [{warn['code']}] {warn['message']}", flush=True)
+        if not continuity["ok"]:
+            for err in continuity["errors"]:
+                print(f"🔴 [{err['code']}] {err['message']}", file=sys.stderr, flush=True)
+            raise SystemExit(2)
         trace_path = folder / "robot2/review" / f"renderer_trace_{lang}.json"
         trace_path.parent.mkdir(parents=True, exist_ok=True)
         trace_path.write_text(json.dumps({"director_plan": str(director_plan_path) if director_plan_path else None,
@@ -2479,7 +2876,7 @@ def _render(folder, args):
             cuts = [frames * k // workers for k in range(workers + 1)]
             jobs = [(str(folder), tl, W, H, lang, fps, cuts[k], cuts[k + 1], f"{tmp}/part{k}.mp4", args.world,
                      args.svg_diagrams, str(director_plan_path) if director_plan_path else None,
-                     args.director_strategy_dispatch)
+                     args.director_strategy_dispatch, three3d_cache_dir, three3d_fps)
                     for k in range(workers)]
             with get_context("spawn").Pool(workers) as pool:
                 parts = pool.map(_render_part, jobs)
@@ -2508,7 +2905,7 @@ def _render(folder, args):
                     out_st = max(0.0, render_duration - 0.65)
                     ov_filters.append(f"format=rgba,fade=t=out:st={out_st:.3f}:d=0.650:alpha=1")
                 ov_chain = f"[1:v]{','.join(ov_filters)}[ov]" if ov_filters else "[1:v]null[ov]"
-                filter_complex = f"{ov_chain};[0:v][ov]overlay={ox}:{oy}:shortest=1:format=auto[v]"
+                filter_complex = f"{ov_chain};[0:v][ov]overlay={ox}:{oy}:shortest=1:format=auto,{BT709_VF}[v]"
                 ov_seek = max(0.0, clip_start + float(ov.get("start_offset", 0.0)))
                 ov_cmd = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing)]
                 if ov_seek > 0.0:
@@ -2519,8 +2916,8 @@ def _render(folder, args):
                     "-i", str(final),
                     "-filter_complex", filter_complex,
                     "-map", "[v]", "-map", "2:a",
-                    "-c:v", "libx264", "-preset", preset, "-tune", "animation",
-                    "-crf", "18", "-pix_fmt", "yuv420p",
+                    "-c:v", "libx264", "-profile:v", "high", "-preset", preset, "-tune", "animation",
+                    "-crf", "18", "-pix_fmt", "yuv420p", *BT709_FFMPEG_FLAGS,
                     "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out),
                 ])
                 subprocess.run(ov_cmd, check=True)
@@ -2529,9 +2926,21 @@ def _render(folder, args):
                                 "-i", str(final), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a",
                                 "192k", "-shortest", "-movflags", "+faststart", str(out)], check=True)
         embed_artwork(out, cover_png)
+        mp4_meta = verify_mp4_output(
+            out,
+            expected_frames=frames,
+            expected_size=(W, H),
+            require_audio=True,
+            require_bt709=True,
+        )
+        print(
+            f"verified {out.name}: {mp4_meta['frames']} frames, {mp4_meta['width']}x{mp4_meta['height']}, "
+            f"{mp4_meta['color_space']}, audio={'ok' if mp4_meta['has_audio'] else 'missing'}",
+            flush=True,
+        )
         update_manifest(folder, phase="render-complete", source_text=source_text, origin=str(folder),
                         renderer={"pipeline": "robot_story", "lang": args.lang, "world": args.world,
-                                  "svg_diagrams": args.svg_diagrams, "fps": fps},
+                                  "svg_diagrams": args.svg_diagrams, "fps": fps, "mp4_verify": mp4_meta},
                         artifacts=common_artifacts, outputs=[out])
         print("wrote", out, flush=True)
     if args.qa_frames and qa_had_errors and not args.no_strict_qa:

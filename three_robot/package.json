@@ -1,0 +1,12 @@
+{
+  "name": "vagent-three-robot-prototype",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "python3 -m http.server 4173",
+    "check": "node --check prototype.js"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  }
+}

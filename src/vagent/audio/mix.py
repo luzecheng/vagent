@@ -1,6 +1,7 @@
 """Final audio: voice normalised to about -16 LUFS, optional ducked music well below it, fades, limiter."""
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -56,6 +57,111 @@ def _sfx_dir() -> Path:
 
 
 SFX_VOICE_DUCK_DB = 3.0  # gently attenuate Micro-SFX by 3 dB when overlapping active spoken syllables
+SFX_MIN_GAP_S = 0.42     # sparse tactile cadence: merge overlapping bursts inside 0.42s windows
+_SFX_PRIORITY = {
+    "impact-bass-1": 5,
+    "chime": 4,
+    "whoosh-short": 3,
+    "pop": 2,
+    "click": 1,
+}
+
+
+def dedupe_sfx_events(
+    sfx_events: list[tuple[float, str, float]],
+    *,
+    min_gap_s: float = SFX_MIN_GAP_S,
+) -> list[tuple[float, str, float]]:
+    """Collapse tightly clustered SFX events, keeping the highest-priority / loudest cue per window."""
+    cleaned: list[tuple[float, str, float]] = []
+    for ev in sfx_events:
+        if len(ev) < 2:
+            continue
+        t_sec = float(ev[0])
+        name = str(ev[1]).strip()
+        gain = float(ev[2]) if len(ev) >= 3 else 0.20
+        if t_sec >= 0.0 and gain > 0.0 and name:
+            cleaned.append((t_sec, name, gain))
+    cleaned.sort(key=lambda item: item[0])
+    if min_gap_s <= 0.0 or len(cleaned) <= 1:
+        return cleaned
+
+    kept: list[tuple[float, str, float]] = []
+    for ev in cleaned:
+        if not kept or (ev[0] - kept[-1][0]) >= min_gap_s:
+            kept.append(ev)
+        else:
+            prev = kept[-1]
+            p_new = (_SFX_PRIORITY.get(ev[1], 1), ev[2])
+            p_old = (_SFX_PRIORITY.get(prev[1], 1), prev[2])
+            if p_new > p_old:
+                kept[-1] = ev
+    return kept
+
+
+def compute_sfx_semitones(
+    sfx_events: list[tuple[float, str, float]],
+    *,
+    seed: int = 19,
+) -> list[float]:
+    """Deterministic per-cue micro pitch offsets (in semitones) with adjacent same-cue anti-repeat."""
+    last_by_name: dict[str, float] = {}
+    offsets: list[float] = []
+    for idx, (t_sec, name, _gain) in enumerate(sfx_events):
+        is_tonal = name in {"chime", "impact-bass-1"}
+        max_st = 0.75 if is_tonal else 1.85
+        min_sep = 0.55 if is_tonal else 1.10
+        digest = hashlib.sha256(f"{seed}:{idx}:{name}:{t_sec:.2f}".encode("utf-8")).digest()
+        u = int.from_bytes(digest[:4], "big") / float(0xFFFFFFFF)  # [0, 1]
+        st = (u * 2.0 - 1.0) * max_st
+        prev = last_by_name.get(name)
+        if prev is not None and abs(st - prev) < min_sep:
+            cand_up = prev + min_sep
+            cand_dn = prev - min_sep
+            if cand_up <= max_st and (cand_dn < -max_st or abs(cand_up - st) <= abs(cand_dn - st)):
+                st = cand_up
+            elif cand_dn >= -max_st:
+                st = cand_dn
+            else:
+                st = -prev
+        st = round(max(-max_st, min(max_st, st)), 3)
+        last_by_name[name] = st
+        offsets.append(st)
+    return offsets
+
+
+def _pitch_shift_stereo(arr: np.ndarray, semitones: float) -> np.ndarray:
+    """Fast deterministic resample pitch shift for short tactile SFX clips."""
+    if abs(semitones) < 1e-3 or len(arr) < 8:
+        return arr
+    ratio = float(2.0 ** (semitones / 12.0))
+    new_len = max(8, int(round(len(arr) / ratio)))
+    src_x = np.linspace(0.0, len(arr) - 1, new_len, dtype=np.float64)
+    idx0 = np.floor(src_x).astype(np.int64)
+    idx1 = np.minimum(idx0 + 1, len(arr) - 1)
+    frac = (src_x - idx0).astype(np.float32)[:, None]
+    return (arr[idx0] * (1.0 - frac) + arr[idx1] * frac).astype(np.float32)
+
+
+def _soft_lowpass_stereo(arr: np.ndarray, cutoff_hz: float, sr: int = SR) -> np.ndarray:
+    """Gentle 1-pole low-pass + 3ms micro-fades so tactile SFX sit warmly beneath speech sibilance."""
+    if len(arr) < 4:
+        return arr
+    out = arr.astype(np.float32, copy=True)
+    if cutoff_hz > 0.0 and cutoff_hz < sr * 0.45:
+        rc = 1.0 / (2.0 * np.pi * float(cutoff_hz))
+        dt = 1.0 / float(sr)
+        alpha = np.float32(dt / (rc + dt))
+        y = out[0].copy()
+        for k in range(1, len(out)):
+            y = y + alpha * (out[k] - y)
+            out[k] = y
+    fade = min(len(out) // 4, max(1, int(0.003 * sr)))
+    if fade > 1:
+        ramp_in = np.linspace(0.0, 1.0, fade, dtype=np.float32)[:, None]
+        out[:fade] *= ramp_in
+        out[-fade:] *= ramp_in[::-1]
+    return out
 
 
 def _render_sfx_bed(
@@ -64,22 +170,31 @@ def _render_sfx_bed(
     work: Path,
     voice: np.ndarray | None = None,
     duck_db: float = SFX_VOICE_DUCK_DB,
-) -> np.ndarray:
-    """Render deterministic stereo tactile Micro-SFX cues onto a 48kHz buffer with optional voice-aware ducking."""
+    *,
+    seed: int = 19,
+    min_gap_s: float = SFX_MIN_GAP_S,
+    enhance_sfx: bool = True,
+) -> tuple[np.ndarray, int]:
+    """Render deterministic stereo tactile Micro-SFX cues onto a 48kHz buffer.
+
+    Applies sparse collector deduplication, deterministic per-cue pitch variety with
+    adjacent anti-repeat, warm low-pass softening, and optional voice-aware ducking.
+    """
     bed = np.zeros((n_samples, 2), dtype=np.float32)
     sfx_root = _sfx_dir()
     cache_dir = work / "sfx_pcm"
     cache_dir.mkdir(parents=True, exist_ok=True)
     decoded: dict[str, np.ndarray] = {}
 
-    for ev in sfx_events:
-        if len(ev) < 2:
-            continue
-        t_sec = float(ev[0])
-        name = str(ev[1]).strip()
-        gain = float(ev[2]) if len(ev) >= 3 else 0.20
-        if t_sec < 0.0 or gain <= 0.0:
-            continue
+    events = dedupe_sfx_events(sfx_events, min_gap_s=min_gap_s) if enhance_sfx else [
+        (float(ev[0]), str(ev[1]).strip(), float(ev[2]) if len(ev) >= 3 else 0.20)
+        for ev in sfx_events
+        if len(ev) >= 2 and float(ev[0]) >= 0.0 and (float(ev[2]) if len(ev) >= 3 else 0.20) > 0.0
+    ]
+    semitones = compute_sfx_semitones(events, seed=seed) if enhance_sfx else [0.0] * len(events)
+
+    rendered = 0
+    for (t_sec, name, gain), st in zip(events, semitones):
         if name not in decoded:
             src = Path(name)
             if not src.is_file():
@@ -105,15 +220,20 @@ def _render_sfx_bed(
                 arr = arr * np.float32(0.89 / peak)
             decoded[name] = arr
         clip = decoded[name]
+        if enhance_sfx:
+            clip = _pitch_shift_stereo(clip, st)
+            lp_hz = 8000.0 if name == "chime" else (3200.0 if name == "impact-bass-1" else 5200.0)
+            clip = _soft_lowpass_stereo(clip, lp_hz, sr=SR)
         start_idx = int(round(t_sec * SR))
         if start_idx >= n_samples:
             continue
         end_idx = min(n_samples, start_idx + len(clip))
         bed[start_idx:end_idx] += clip[: end_idx - start_idx] * np.float32(gain)
+        rendered += 1
     if voice is not None and float(duck_db) > 0.0 and n_samples > 0:
         env = duck_gain(voice, n_samples, depth_db=float(duck_db)).astype(np.float32)
         bed = bed * env[:, None]
-    return bed
+    return bed, rendered
 
 
 def mix(
@@ -141,9 +261,8 @@ def mix(
         premix = premix + bed
     sfx_count = 0
     if sfx_events:
-        sfx_bed = _render_sfx_bed(sfx_events, n, work, voice=voice)
+        sfx_bed, sfx_count = _render_sfx_bed(sfx_events, n, work, voice=voice, seed=seed)
         premix = premix + sfx_bed
-        sfx_count = len(sfx_events)
     pre_path = work / "premix.wav"
     sf.write(pre_path, premix.astype(np.float32), SR)
     correction = VOICE_LUFS - _integrated(pre_path)
