@@ -89,7 +89,14 @@ class KokoroProvider:
         for phrase in self.pronunciations:
             jieba.add_word(phrase, freq=2_000_000)
         load_phrases_dict({p: [[tone_mark(s)] for s in syl] for p, syl in self.pronunciations.items()})
-        return zh.ZHG2P(version="1.1")
+
+        def _en_phonemize(text: str) -> str:
+            try:
+                return self.engine.tokenizer.phonemize(text, lang="en-us")
+            except Exception:
+                return ""
+
+        return zh.ZHG2P(version="1.1", en_callable=_en_phonemize)
 
     def voices(self) -> list[str]:
         return sorted(self.engine.get_voices())

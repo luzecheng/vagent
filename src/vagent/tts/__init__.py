@@ -16,5 +16,6 @@ def get_provider(spec: dict, models_dir: str) -> Provider:
         from .cosyvoice import CosyVoiceProvider
 
         return CosyVoiceProvider(spec.get("model", "cosyvoice2"), timeout_s=spec.get("timeout_s"),
-                                 log_path=spec.get("log_path"), seed=spec.get("seed"))
+                                 log_path=spec.get("log_path"), seed=spec.get("seed"),
+                                 keepalive_s=spec.get("keepalive_s"))
     raise ValueError(f"unknown TTS provider: {name}")

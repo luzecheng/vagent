@@ -15,6 +15,8 @@ video:
   cover_intro_s: 0.5       # the video opens on its cover this long (first frame = platform thumbnail); 0 = off
 tts:
   zh: {provider: kokoro, model: v1.1-zh, voice: zm_010, speed: 1.0}
+  # fast local Chinese draft channel (~20s per 2-min script, exact phoneme timings; used by --tts fast / VAGENT_TTS_MODE=fast)
+  zh_fast: {provider: kokoro, model: v1.1-zh, voice: zm_010, speed: 1.05}
   # heavier, optional (./install.sh --with-cosyvoice; CPU only, ~10 min per 2-min narration):
   # {provider: cosyvoice, model: cosyvoice-300m-sft, voice: "sft:中文男", speed: 1.0}
   # put machine-specific choices like this in config/local.yaml (git-ignored)

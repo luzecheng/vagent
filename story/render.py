@@ -520,6 +520,8 @@ def main(argv=None):
     ap.add_argument("--lang", choices=["zh", "en", "all"], default="all",
                     help="all (default): Chinese, plus English when every shot has narration_en")
     ap.add_argument("--draft", action="store_true", help="contact sheets from estimated timing, no TTS (seconds)")
+    ap.add_argument("--tts", choices=["config", "fast", "final", "kokoro", "cosyvoice"], default="config",
+                    help="Chinese TTS channel: config (default), fast/kokoro (~20s local draft), or final/cosyvoice")
     ap.add_argument("--preview", action="store_true")
     ap.add_argument("--stills", action="store_true")
     args = ap.parse_args(argv)
@@ -556,6 +558,9 @@ def render_language(folder: Path, sb: dict, lang: str, args, *, reuse=None) -> N
 
 def _render_language(folder, sb, lang, args, *, reuse=None):
     config = configmod.load()
+    tts_mode = getattr(args, "tts", "config")
+    if tts_mode and tts_mode != "config":
+        configmod.apply_tts_mode(config, mode=tts_mode)
     build = folder / "build"
     build.mkdir(exist_ok=True)
     tag = "" if lang == "zh" else f"_{lang}"

@@ -4,12 +4,15 @@ config/local.yaml is git-ignored: per-machine choices (e.g. the CosyVoice voice)
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 PROJECT = Path(__file__).resolve().parents[2]
+DEFAULT_ZH_FAST = {"provider": "kokoro", "model": "v1.1-zh", "voice": "zm_010", "speed": 1.05}
+DEFAULT_ZH_COSYVOICE = {"provider": "cosyvoice", "model": "cosyvoice2", "voice": "cv2:me", "speed": 1.05, "seed": 42}
 
 
 def _merge(base: dict, extra: dict) -> dict:
@@ -33,7 +36,38 @@ def _brand_overrides(brand: dict) -> dict:
     return mapped
 
 
-def load(overrides: dict | None = None, brand_path: Path | None = None, local_path: Path | None = None) -> dict:
+def apply_tts_mode(config: dict, mode: str | None = None) -> dict:
+    """Resolve Chinese TTS channel: 'config' (default), 'fast'/'draft'/'kokoro', or 'final'/'cosyvoice'."""
+    tts = config.setdefault("tts", {})
+    raw_mode = (mode or "").strip().lower()
+    if not raw_mode or raw_mode == "config":
+        raw_mode = (os.environ.get("VAGENT_TTS_MODE") or os.environ.get("VAGENT_ZH_TTS") or "config").strip().lower()
+    if raw_mode not in {"config", "fast", "draft", "kokoro", "final", "cosyvoice"}:
+        raise ValueError(f"unknown TTS mode: {raw_mode!r} (expected config|fast|final|kokoro|cosyvoice)")
+
+    if "zh_final" not in tts and isinstance(tts.get("zh"), dict):
+        tts["zh_final"] = copy.deepcopy(tts["zh"])
+
+    if raw_mode in {"fast", "draft", "kokoro"}:
+        fast_spec = copy.deepcopy(tts.get("zh_fast") or DEFAULT_ZH_FAST)
+        if raw_mode == "kokoro" and fast_spec.get("provider") != "kokoro":
+            fast_spec = copy.deepcopy(DEFAULT_ZH_FAST)
+        tts["zh"] = fast_spec
+        tts["zh_mode"] = "fast"
+    elif raw_mode in {"final", "cosyvoice"}:
+        final_spec = copy.deepcopy(tts.get("zh_final") or tts.get("zh") or DEFAULT_ZH_COSYVOICE)
+        if raw_mode == "cosyvoice" and final_spec.get("provider") != "cosyvoice":
+            final_spec = copy.deepcopy(DEFAULT_ZH_COSYVOICE)
+        tts["zh"] = final_spec
+        tts["zh_mode"] = "final"
+    else:
+        provider = (tts.get("zh") or {}).get("provider", "")
+        tts["zh_mode"] = "fast" if provider == "kokoro" else "final"
+    return config
+
+
+def load(overrides: dict | None = None, brand_path: Path | None = None, local_path: Path | None = None,
+         *, tts_mode: str | None = None) -> dict:
     config = yaml.safe_load((PROJECT / "config/default.yaml").read_text(encoding="utf-8"))
     brand_file = brand_path or PROJECT / "brand.yaml"
     if brand_file.exists():
@@ -42,6 +76,8 @@ def load(overrides: dict | None = None, brand_path: Path | None = None, local_pa
     if local_file.exists():
         config = _merge(config, yaml.safe_load(local_file.read_text(encoding="utf-8")) or {})
     config = _merge(config, overrides or {})
+    explicit_mode = tts_mode or (overrides or {}).get("tts_mode")
+    apply_tts_mode(config, mode=explicit_mode)
     for key, value in config["paths"].items():
         path = Path(value)
         config["paths"][key] = str(path if path.is_absolute() else PROJECT / path)

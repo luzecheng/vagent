@@ -10,7 +10,9 @@ Duration policy (config.duration):
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import re
@@ -229,6 +231,28 @@ def _retry_pronunciation(text: str, previous: dict, current: dict) -> str:
     return text
 
 
+def _prompt_is_newer_than(voice: str, cached_wav: Path, instruct: str) -> bool:
+    """Invalidate a cached zero-shot / instruct2 take if its reference prompt file was updated afterwards."""
+    kind, _, name = str(voice).partition(":")
+    if kind not in {"cv2", "cv2x"} or not name or not cached_wav.exists():
+        return False
+    try:
+        cached_mtime = cached_wav.stat().st_mtime
+    except OSError:
+        return False
+    prompt_dir = PROJECT / "engines/prompts"
+    candidates = [prompt_dir / f"{name}.wav"]
+    if kind == "cv2" and not instruct:
+        candidates.append(prompt_dir / f"{name}.txt")
+    for p in candidates:
+        try:
+            if p.exists() and p.stat().st_mtime > cached_mtime + 1.0:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cache: cachemod.Cache,
                   instruct: str = "", asr_retry_max: int | None = None,
                   asr_retry_threshold: float | None = None, *, refresh: bool = False) -> Speech:
@@ -238,17 +262,35 @@ def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cach
     align_text = prepare_text(text, lang) if prepare_text is not None else text
     if len(text_units(align_text, lang)) != len(text_units(text, lang)):
         align_text = text
-    meta = None if refresh else cache.get_json(digest)
-    wav = cache.path(digest, ".wav")
-    if meta and wav.exists():
+
+    hit_digest = digest
+    meta = None if refresh else cache.get_json(hit_digest)
+    wav = cache.path(hit_digest, ".wav")
+    if (not meta or not wav.exists()) and not refresh:
+        stripped = text.strip()
+        if stripped and stripped != text:
+            alt_digest = _cache_digest(provider, stripped, lang, voice, speed, eff_instruct)
+            alt_meta = cache.get_json(alt_digest)
+            alt_wav = cache.path(alt_digest, ".wav")
+            if alt_meta and alt_wav.exists():
+                hit_digest, meta, wav = alt_digest, alt_meta, alt_wav
+
+    if meta and wav.exists() and not _prompt_is_newer_than(voice, wav, eff_instruct):
         audio, _ = sf.read(wav, dtype="float32")
-        speech = Speech(audio, [Unit(**u) for u in meta["units"]], meta["exact"], meta["engine"], meta["notes"])
+        speech = Speech(
+            audio,
+            [Unit(**u) for u in meta["units"]],
+            meta["exact"],
+            meta["engine"],
+            meta["notes"],
+            from_cache=True,
+        )
         if speech.exact or meta.get("align_rev") == _align_rev():
             return speech
         # Refresh the timestamps of an older take from its cached waveform.
         speech.notes = [n for n in speech.notes if not n.startswith("Whisper-aligned")]
         _align(speech, align_text, lang)
-        _store(cache, digest, speech)
+        _store(cache, hit_digest, speech, text=text, voice=voice, speed=speed, instruct=eff_instruct)
         return speech
 
     attempts, synthesis_s, quality_s, alignment_s = 0, 0.0, 0.0, 0.0
@@ -346,7 +388,7 @@ def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cach
     )
     if not refresh:
         sf.write(wav, speech.audio, SR, subtype="PCM_16")
-        _store(cache, digest, speech)
+        _store(cache, digest, speech, text=text, voice=voice, speed=speed, instruct=eff_instruct)
     return speech
 
 
@@ -364,12 +406,56 @@ def _align(speech: Speech, text: str, lang: str) -> None:
     speech.notes.append(f"Whisper-aligned ({matched:.0%} of units matched)")
 
 
-def _store(cache: cachemod.Cache, digest: str, speech: Speech) -> None:
+def _store(cache: cachemod.Cache, digest: str, speech: Speech, *,
+           text: str | None = None, voice: str | None = None,
+           speed: float | None = None, instruct: str | None = None) -> None:
     meta = {"units": [u.__dict__ for u in speech.units], "exact": speech.exact,
             "engine": speech.engine, "notes": speech.notes}
     if not speech.exact:
         meta["align_rev"] = _align_rev()
+    if text is not None:
+        meta["text"] = text
+    if voice is not None:
+        meta["voice"] = voice
+    if speed is not None:
+        meta["speed"] = round(float(speed), 3)
+    if instruct:
+        meta["instruct"] = instruct
+    meta["cached_at"] = datetime.now().isoformat(timespec="seconds")
     cache.put_json(digest, meta)
+
+
+def cache_stats(cache_root: str | Path) -> dict:
+    """Summarize the global per-sentence TTS audio cache across languages and engines."""
+    root = Path(cache_root) / "tts"
+    summary: dict[str, dict] = {}
+    total_files = 0
+    total_bytes = 0
+    if root.exists():
+        for lang_dir in sorted(p for p in root.iterdir() if p.is_dir()):
+            wavs = list(lang_dir.glob("*.wav"))
+            jsons = list(lang_dir.glob("*.json"))
+            nbytes = sum(p.stat().st_size for p in wavs if p.exists()) + sum(p.stat().st_size for p in jsons if p.exists())
+            engines: dict[str, int] = {}
+            for jp in jsons:
+                try:
+                    eng = str(json.loads(jp.read_text(encoding="utf-8")).get("engine") or "unknown")
+                except (OSError, json.JSONDecodeError):
+                    eng = "unknown"
+                engines[eng] = engines.get(eng, 0) + 1
+            summary[lang_dir.name] = {
+                "sentences": len(wavs),
+                "size_mb": round(nbytes / (1024 * 1024), 2),
+                "engines": dict(sorted(engines.items(), key=lambda kv: (-kv[1], kv[0]))),
+            }
+            total_files += len(wavs)
+            total_bytes += nbytes
+    return {
+        "cache_dir": str(root),
+        "total_sentences": total_files,
+        "total_size_mb": round(total_bytes / (1024 * 1024), 2),
+        "by_lang": summary,
+    }
 
 
 def _assemble(script: Script, lang: str, spec: dict, config: dict, speed: float, log) -> tuple[np.ndarray, dict]:
@@ -382,10 +468,14 @@ def _assemble(script: Script, lang: str, spec: dict, config: dict, speed: float,
     cursor = lead
     sentences = []
     default_instruct = spec.get("instruct", "")
+    hits = 0
+    started = perf_counter()
     for sentence in script.sentences:
         instruct = getattr(sentence, "instruct", "") or default_instruct
         speech = _synth_cached(provider, spoken_text(sentence.text, lang), lang, spec["voice"], speed, cache,
                                instruct=instruct)
+        if speech.from_cache:
+            hits += 1
         units = [{"text": u.text, "start": round(cursor + u.start, 3), "end": round(cursor + u.end, 3)}
                  for u in speech.units]
         sentences.append({
@@ -401,9 +491,16 @@ def _assemble(script: Script, lang: str, spec: dict, config: dict, speed: float,
         pieces.append(np.zeros(int(gap * SR), np.float32))
         cursor += int(gap * SR) / SR
     audio = np.concatenate(pieces)
-    log.event("tts", f"{lang}: {len(sentences)} sentences, {len(audio) / SR:.1f}s at speed {speed}")
+    elapsed = perf_counter() - started
+    log.event(
+        "tts",
+        f"{lang}: {len(sentences)} sentences, {len(audio) / SR:.1f}s at speed {speed} "
+        f"(cache {hits}/{len(sentences)} hit in {elapsed:.2f}s)",
+    )
     return audio, {"lang": lang, "voice": spec["voice"], "provider": spec["provider"], "speed": speed,
-                   "duration": round(len(audio) / SR, 3), "sentences": sentences}
+                   "duration": round(len(audio) / SR, 3), "sentences": sentences,
+                   "tts_cache": {"hits": hits, "misses": len(sentences) - hits, "total": len(sentences),
+                                 "elapsed_s": round(elapsed, 2)}}
 
 
 def narrate(script: Script, lang: str, config: dict, log) -> Narration:

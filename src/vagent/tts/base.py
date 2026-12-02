@@ -36,6 +36,7 @@ class Speech:
     engine: str = ""
     notes: list[str] = field(default_factory=list)
     heard: str | None = None   # ASR from this exact waveform during the current synthesis run
+    from_cache: bool = False   # True when served directly from the global per-sentence TTS cache
 
     @property
     def duration(self) -> float:

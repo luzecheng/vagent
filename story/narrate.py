@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from time import perf_counter
 
 import numpy as np
 import soundfile as sf
@@ -161,14 +162,27 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
     sentence_takes = []
     char_time = {}                          # character index in `full` -> time its sound starts
     spans = sentence_spans(full, lang)
+    cache_hits = 0
+    reused_takes = 0
+    tts_started = perf_counter()
     for n, (a, b) in enumerate(spans):
         text = full[a:b].strip()
         speech = None if reuse is None else reuse.get(n + 1)
+        source_tag = "reuse"
         if draft:
             speech = _draft_speech(text, lang)
+            source_tag = "draft"
         elif speech is None:
+            t_sent = perf_counter()
             speech = _synth_cached(provider, spoken_text(text, lang), lang, spec["voice"], speed, cache,
                                    instruct=instruct, refresh=reuse is not None)
+            if speech.from_cache:
+                cache_hits += 1
+                source_tag = "cache"
+            else:
+                source_tag = f"synth {perf_counter() - t_sent:.1f}s"
+        else:
+            reused_takes += 1
         if not draft:
             spoken_sentences.append((text, speech.audio))
             sentence_takes.append({
@@ -199,7 +213,7 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
         sample_cursor += len(speech.audio)
         cursor += speech.duration
         if not draft:
-            log(f"tts  {n + 1}/{len(spans)}  {speech.duration:4.1f}s  {text}")
+            log(f"tts  {n + 1}/{len(spans)}  {speech.duration:4.1f}s  [{source_tag}]  {text}")
         if n + 1 < len(spans):
             i_now, i_next = shot_of(b - 1), shot_of(b)
             new_act = i_next != i_now and shots[i_next].get("act") != shots[i_now].get("act")
@@ -236,11 +250,33 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
     subs = [sub for t in timeline for sub in t["subs"]]
     for this, after in zip(subs, subs[1:]):   # one line on screen at a time, also across shots
         this["end"] = round(min(this["end"], after["start"] - 0.05), 3)
+    tts_elapsed = perf_counter() - tts_started
+    if not draft:
+        misses = len(spans) - cache_hits - reused_takes
+        log(
+            f"tts cache {lang}: {cache_hits}/{len(spans)} hit, {misses} synth"
+            + (f", {reused_takes} reused" if reused_takes else "")
+            + f" ({tts_elapsed:.2f}s)  [{spec.get('provider', 'unknown')}:{spec.get('voice', '')}]"
+        )
     if alignment_out is not None:
         alignment_out.extend(alignment)
+    tts_meta = {
+        "provider": spec.get("provider") or ("draft" if draft else ""),
+        "model": spec.get("model"),
+        "voice": spec.get("voice"),
+        "speed": speed,
+        "mode": "draft" if draft else (config["tts"].get("zh_mode", "config") if lang == "zh" else "config"),
+    }
+    tts_cache_meta = {
+        "hits": cache_hits,
+        "reused": reused_takes,
+        "misses": max(0, len(spans) - cache_hits - reused_takes),
+        "total": len(spans),
+        "elapsed_s": round(tts_elapsed, 2),
+    }
     return audio, {"duration": round(duration, 3), "shots": timeline, "draft": draft, "lang": lang,
                    "scenery": bool(storyboard.get("scenery")), "sentences": sentence_takes,
-                   "_spoken": spoken_sentences}
+                   "tts_engine": tts_meta, "tts_cache": tts_cache_meta, "_spoken": spoken_sentences}
 
 
 def listen(spoken: list, lang: str = "zh", threshold: float = 0.12, *, alignment: list | None = None, cache=None) -> list[dict]:

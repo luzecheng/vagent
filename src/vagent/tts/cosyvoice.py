@@ -31,7 +31,8 @@ class CosyVoiceProvider:
     name = "cosyvoice"
 
     def __init__(self, model: str = "cosyvoice2", timeout_s: float | None = None,
-                 log_path: str | Path | None = None, seed: int | None = None):
+                 log_path: str | Path | None = None, seed: int | None = None,
+                 keepalive_s: float | None = None):
         self.model = model
         self._proc: subprocess.Popen | None = None
         self.timeout_s = float(timeout_s if timeout_s is not None else os.environ.get("VAGENT_COSYVOICE_TIMEOUT_S", "120"))
@@ -40,6 +41,11 @@ class CosyVoiceProvider:
         self._stderr_handle = None
         raw_seed = seed if seed is not None else os.environ.get("VAGENT_COSYVOICE_SEED", "42")
         self.seed = int(raw_seed) if str(raw_seed).strip() else 42
+        self.keepalive_s = (
+            float(keepalive_s)
+            if keepalive_s is not None
+            else float(os.environ.get("VAGENT_COSYVOICE_KEEPALIVE_S", "3600"))
+        )
 
     def cache_identity(self) -> dict:
         return {"provider": self.name, "model": self.model, "seed": self.seed, "rev": 2}
@@ -106,7 +112,7 @@ class CosyVoiceProvider:
             phase = self._phase_from_log()
             raise TimeoutError(
                 f"CosyVoice timed out during {phase} after {self.timeout_s:.1f}s "
-                f"model={self.model!r}, voice={voice!r}; worker output was silent; "
+                f"model={self.model!r}, voice={payload.get('voice')!r}; worker output was silent; "
                 f"stderr_log={self.log_path}\n{self._log_tail()}"
             )
         raw = proc.stdout.readline()
@@ -120,6 +126,28 @@ class CosyVoiceProvider:
             ) from exc
         return reply
 
+    def _dispatch(self, payload: dict) -> dict:
+        idle = float(os.environ.get("VAGENT_COSYVOICE_KEEPALIVE_S", str(self.keepalive_s)))
+        if idle > 0 and os.name == "posix":
+            from .warm_worker import exchange
+            return exchange(PYTHON, WORKER, self.log_path, self.model, payload, self.timeout_s, idle)
+        return self._direct_reply(payload)
+
+    def worker_status(self) -> dict:
+        from .warm_worker import status
+        return status(PYTHON, WORKER, self.model)
+
+    def warmup(self, voice: str = "cv2:me") -> dict:
+        """Start/reuse the resident warm worker and pre-load model + prompt acoustic features."""
+        reply = self._dispatch({"action": "warmup", "voice": voice})
+        if not reply.get("ok"):
+            raise RuntimeError(f"CosyVoice warmup failed: {reply.get('error')}; stderr_log={self.log_path}")
+        return reply
+
+    def stop_worker(self) -> bool:
+        from .warm_worker import stop
+        return stop(PYTHON, WORKER, self.model)
+
     def synth(self, text: str, lang: str, voice: str, speed: float,
               instruct: str | None = None, seed: int | None = None) -> Speech:
         effective_seed = self.seed if seed is None else int(seed)
@@ -129,12 +157,7 @@ class CosyVoiceProvider:
                        "seed": effective_seed, "out": str(out)}
             if instruct:
                 payload["instruct"] = instruct
-            idle = float(os.environ.get("VAGENT_COSYVOICE_KEEPALIVE_S", "1800"))
-            if idle > 0 and os.name == "posix":
-                from .warm_worker import exchange
-                reply = exchange(PYTHON, WORKER, self.log_path, self.model, payload, self.timeout_s, idle)
-            else:
-                reply = self._direct_reply(payload)
+            reply = self._dispatch(payload)
             if not reply.get("ok"):
                 phase = reply.get("phase", "unknown")
                 raise RuntimeError(
