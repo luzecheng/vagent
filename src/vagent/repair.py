@@ -49,6 +49,58 @@ def _is_valid_python(source: str) -> tuple[bool, str]:
         return False, f"SyntaxError line {exc.lineno}: {exc.msg}"
 
 
+def _insert_import(source: str, stmt: str) -> str:
+    """Insert an import/top-level statement after any shebang, module docstring, and `from __future__` imports."""
+    stmt = stmt.rstrip("\n")
+    lines = source.splitlines(keepends=True)
+    insert_at = 0
+
+    try:
+        tree = ast.parse(source)
+        body = tree.body
+        idx = 0
+        # Skip leading module docstring
+        if (
+            idx < len(body)
+            and isinstance(body[idx], ast.Expr)
+            and isinstance(body[idx].value, ast.Constant)
+            and isinstance(body[idx].value.value, str)
+        ):
+            insert_at = max(insert_at, int(body[idx].end_lineno or body[idx].lineno))
+            idx += 1
+        # Skip all `from __future__ import ...` statements
+        while (
+            idx < len(body)
+            and isinstance(body[idx], ast.ImportFrom)
+            and body[idx].module == "__future__"
+        ):
+            insert_at = max(insert_at, int(body[idx].end_lineno or body[idx].lineno))
+            idx += 1
+    except SyntaxError:
+        # Fallback line scan if the original script already has a syntax issue
+        for i, line in enumerate(lines):
+            s = line.strip()
+            if i == 0 and s.startswith("#!"):
+                insert_at = i + 1
+            elif i <= 1 and re.match(r"^#.*coding[:=]\s*[-\w.]+", s):
+                insert_at = i + 1
+            elif s.startswith("from __future__ import"):
+                insert_at = i + 1
+
+    # Also respect shebang / encoding cookie when there is no docstring or __future__
+    if insert_at == 0:
+        for i in range(min(2, len(lines))):
+            s = lines[i].strip()
+            if (i == 0 and s.startswith("#!")) or re.match(r"^#.*coding[:=]\s*[-\w.]+", s):
+                insert_at = i + 1
+
+    before = "".join(lines[:insert_at])
+    after = "".join(lines[insert_at:])
+    if before and not before.endswith("\n"):
+        before += "\n"
+    return f"{before}{stmt}\n{after}"
+
+
 def deterministic_manim_repair(ctx: FailureContext) -> RepairOutcome:
     """Apply safe, deterministic surgical fixes to a failing Manim script offline."""
     path = ctx.script_path
@@ -62,19 +114,25 @@ def deterministic_manim_repair(ctx: FailureContext) -> RepairOutcome:
 
     # 1. Missing `from manim import *` when a Manim symbol triggers NameError
     if "NameError" in err_blob and "from manim import" not in patched:
-        patched = "from manim import *\n" + patched
+        patched = _insert_import(patched, "from manim import *")
         notes.append("injected missing `from manim import *`")
 
     # 2. Missing `numpy` alias (`np`) when NameError mentions 'np'
     if re.search(r"NameError.*'np'", err_blob) and "import numpy as np" not in patched:
-        patched = "import numpy as np\n" + patched
+        patched = _insert_import(patched, "import numpy as np")
         notes.append("injected missing `import numpy as np`")
 
     # 3. Missing `robotfilm.manim_kit` import when kit symbols are referenced
     if re.search(r"NameError.*'(?:SkyStageScene|header_pill|footer_pill|build_[a-z_]+)'", err_blob):
         if "from robotfilm.manim_kit import" not in patched:
-            patched = "from robotfilm.manim_kit import *\n" + patched
+            patched = _insert_import(patched, "from robotfilm.manim_kit import *")
             notes.append("injected missing `from robotfilm.manim_kit import *`")
+
+    # 3b. Missing color aliases `C_BLUE` / `C_CYAN` not defined in manim_kit
+    for color_name, color_hex in (("C_BLUE", "#58C8FF"), ("C_CYAN", "#58C8FF")):
+        if re.search(rf"NameError.*'{color_name}'", err_blob) and not re.search(rf"^\s*{color_name}\s*=", patched, re.M):
+            patched = _insert_import(patched, f'{color_name} = "{color_hex}"')
+            notes.append(f"defined missing color alias `{color_name}`")
 
     # 4. Layout overflow fix: clamp oversized font_size constants (>34) in Text()/txt()
     if ctx.error_kind == "layout_overflow":
@@ -92,8 +150,15 @@ def deterministic_manim_repair(ctx: FailureContext) -> RepairOutcome:
         if fixed_shift != patched:
             patched = fixed_shift
             if "import numpy as np" not in patched:
-                patched = "import numpy as np\n" + patched
+                patched = _insert_import(patched, "import numpy as np")
             notes.append("converted Python list `shift=[...]` to `np.array([...])`")
+
+    # 6. `SkyStageScene.go(..., rate_func=...)` TypeError (rate_func belongs on individual .animate(...) calls)
+    if "unexpected keyword argument 'rate_func'" in err_blob and re.search(r"\.go\([^\n]*rate_func\s*=", patched):
+        fixed_go = re.sub(r"(\.go\([^\n]*?),\s*rate_func\s*=\s*[^,)\n]+", r"\1", patched)
+        if fixed_go != patched:
+            patched = fixed_go
+            notes.append("removed unsupported `rate_func=` kwarg from `SkyStageScene.go()`")
 
     if patched == original:
         return RepairOutcome(applied=False, method="deterministic", summary="no deterministic fix matched error")

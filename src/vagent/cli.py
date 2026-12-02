@@ -45,6 +45,8 @@ def overrides(args) -> dict:
         out.setdefault("video", {})["landscape_16x9"] = True
     if getattr(args, "adapt_zh", False):
         out.setdefault("script", {})["allow_zh_adaptation"] = True
+    if getattr(args, "tts", None) and getattr(args, "command", None) == "run":
+        out["tts_mode"] = args.tts
     return out
 
 
@@ -61,6 +63,8 @@ def main(argv=None) -> int:
     run.add_argument("--adapt-zh", action="store_true",
                      help="use the saved Chinese adaptation for narration; default keeps source wording")
     run.add_argument("--landscape", action="store_true", help="also render en_x_16x9.mp4")
+    run.add_argument("--tts", choices=["config", "fast", "final", "kokoro", "cosyvoice"], default="config",
+                     help="Chinese TTS channel: config (default), fast/kokoro (~20s local draft), or final/cosyvoice")
     run.add_argument("--stage", choices=["audio", "plan", "all"], default="all", help="stop after this stage")
     chk = sub.add_parser("check", help="rerun the automatic checks on an output folder and rewrite its report.md")
     chk.add_argument("folder")
@@ -108,6 +112,16 @@ def main(argv=None) -> int:
     repair_target.add_argument("--at", type=float, help="time in seconds on the original video")
     repair_audio.add_argument("--wav", type=Path, help="a local recording of the selected sentence")
     repair_audio.add_argument("--out", type=Path, help="new revision folder")
+    ep_scaf = ep_sub.add_parser("scaffold", help="scaffold a schema-valid storyboard.json + robot2/beats.py from raw script")
+    ep_scaf.add_argument("script", nargs="?", help="raw script .txt/.md path (or - for stdin)")
+    ep_scaf.add_argument("--text", help="raw script text inline")
+    ep_scaf.add_argument("--out", type=Path, help="target episode directory (default output/YYYY-MM-DD_<title>)")
+    ep_scaf.add_argument("--title", help="override episode title")
+    ep_scaf.add_argument("--actor", choices=["three3d", "2d"], default="three3d")
+    ep_scaf.add_argument("--max-chars", type=int, default=58, help="target max characters per shot")
+    ep_scaf.add_argument("--no-beats", action="store_true", help="skip generating robot2/beats.py")
+    ep_scaf.add_argument("--overwrite", action="store_true", help="overwrite existing storyboard.json")
+    ep_scaf.add_argument("--json", dest="as_json", action="store_true", help="machine-readable JSON summary")
 
     vis = sub.add_parser("visual", help="plan a general visual treatment and render a 20-30s sample")
     vis.add_argument("script")
@@ -131,6 +145,15 @@ def main(argv=None) -> int:
     wat.add_argument("--interval", type=float, default=5.0, help="seconds between scans")
     aud = sub.add_parser("audition", help="blind Chinese voice samples")
     aud.add_argument("--out", default="output/audition")
+    tts_cmd = sub.add_parser("tts", help="inspect or manage resident CosyVoice worker and global TTS audio cache")
+    tts_sub = tts_cmd.add_subparsers(dest="tts_command", required=True)
+    tts_status = tts_sub.add_parser("status", help="show resident worker status and zh/zh_fast TTS channel config")
+    tts_status.add_argument("--json", dest="as_json", action="store_true")
+    tts_warm = tts_sub.add_parser("warmup", help="pre-load CosyVoice model and prompt acoustic features into warm worker")
+    tts_warm.add_argument("--voice", help="override voice prompt to pre-extract (default: configured zh voice)")
+    tts_sub.add_parser("stop", help="stop the resident CosyVoice warm worker to free RAM")
+    tts_cache = tts_sub.add_parser("cache", help="show global per-sentence TTS audio cache statistics")
+    tts_cache.add_argument("--json", dest="as_json", action="store_true")
     sub.add_parser("doctor", help="check dependencies")
     dem = sub.add_parser("demo", help="render the component gallery reel and safe-area images")
     dem.add_argument("--out", default="output/phase2_demo/gallery")
@@ -138,7 +161,61 @@ def main(argv=None) -> int:
     yt = sub.add_parser("youtube", help="upload a story episode's English video to your YouTube channel")
     yt.add_argument("folder")
     yt.add_argument("--privacy", choices=["private", "unlisted", "public"], default="private")
+    qa_cmd = sub.add_parser("qa", help="visual look-metrics gates and blind A/B comparison sheets")
+    qa_sub = qa_cmd.add_subparsers(dest="qa_command", required=True)
+    qa_meas = qa_sub.add_parser("measure", help="measure visual look metrics on PNG/JPG images or MP4 frames")
+    qa_meas.add_argument("inputs", nargs="+", help="image or MP4 paths")
+    qa_meas.add_argument("--profile", choices=["robot_night", "grace_editorial", "generic"], default="robot_night")
+    qa_meas.add_argument("--target", type=Path, help="optional reference image for delta check")
+    qa_meas.add_argument("--at", default="", help="comma-separated seconds when measuring MP4 inputs")
+    qa_meas.add_argument("--compact", action="store_true")
+    qa_meas.add_argument("--json", dest="as_json", action="store_true")
+    qa_meas.add_argument("--strict", action="store_true")
+    qa_ab = qa_sub.add_parser("ab", help="build a blind A/B side-by-side comparison sheet with separate key")
+    qa_ab.add_argument("candidates", nargs="+", type=Path, help="candidate image(s)")
+    qa_ab.add_argument("--ref", type=Path, help="optional reference image")
+    qa_ab.add_argument("--out", required=True, type=Path, help="output sheet PNG/JPG")
+    qa_ab.add_argument("--key", type=Path, help="answer key JSON path")
+    qa_ab.add_argument("--seed", type=int)
+    qa_ab.add_argument("--height", type=int)
+    qa_ab.add_argument("--cols", type=int)
+    qa_ab.add_argument("--crop", action="append", default=[])
+    qa_ab.add_argument("--nearest", action="store_true")
+    qa_ab.add_argument("--reveal", action="store_true")
     args = parser.parse_args(argv)
+    if args.command == "qa":
+        if args.qa_command == "measure":
+            from .qa.look_metrics import main as look_main
+
+            fwd = [*args.inputs, "--profile", args.profile]
+            if args.target:
+                fwd += ["--target", str(args.target)]
+            if args.at:
+                fwd += ["--at", args.at]
+            if args.compact:
+                fwd.append("--compact")
+            if args.as_json:
+                fwd.append("--json")
+            if args.strict:
+                fwd.append("--strict")
+            return look_main(fwd)
+        if args.qa_command == "ab":
+            from .qa.ab_sheet import build_ab_sheet
+
+            res = build_ab_sheet(
+                args.candidates,
+                args.out,
+                ref=args.ref,
+                key_path=args.key,
+                seed=args.seed,
+                height=args.height,
+                cols=args.cols,
+                crops=args.crop,
+                nearest=args.nearest,
+                reveal=args.reveal,
+            )
+            print(f"wrote sheet: {res['sheet']} (key: {res['key']})")
+            return 0
     if args.command == "review":
         from .antigravity_review import ReviewBridgeError, episode_package, review as run_agent_review
 
@@ -157,6 +234,50 @@ def main(argv=None) -> int:
             print(text, end="")
         return 0 if result["status"] in {"ok", "needs_review"} else 1
     if args.command == "episode":
+        if args.episode_command == "scaffold":
+            from .episode.scaffold import default_output_dir, extract_title_and_paragraphs, scaffold_episode
+
+            if args.text:
+                raw_script = args.text
+                stem_title = "episode"
+            elif args.script and args.script != "-":
+                sp = Path(args.script).expanduser()
+                raw_script = sp.read_text(encoding="utf-8")
+                stem_title = sp.stem
+            elif not sys.stdin.isatty():
+                raw_script = sys.stdin.read()
+                stem_title = "episode"
+            else:
+                print("请提供文稿文件路径、--text 或 stdin", file=sys.stderr)
+                return 2
+            cfg = configmod.load()
+            parsed_title, _ = extract_title_and_paragraphs(raw_script)
+            target_dir = args.out or default_output_dir(Path(cfg["paths"]["output"]), args.title or parsed_title or stem_title)
+            try:
+                res = scaffold_episode(
+                    raw_script,
+                    target_dir,
+                    title=args.title,
+                    actor=args.actor,
+                    with_beats=not args.no_beats,
+                    max_chars_per_shot=args.max_chars,
+                    overwrite=args.overwrite,
+                )
+            except (OSError, ValueError, FileExistsError) as exc:
+                print(f"scaffold 失败：{exc}", file=sys.stderr)
+                return 1
+            if args.as_json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                est = res["estimate"]
+                print(f"已生成分镜脚手架：{res['folder']}")
+                print(f"标题：{res['title']}  |  镜头数：{res['shots']}  |  汉字：{est['han_chars']}  |  {est['advice']}")
+                status_icon = "✅" if res["check_ok"] else "🔴"
+                print(f"预检 (pre-tts --strict)：{status_icon} {res['check_errors']} errors, {res['check_warnings']} warnings")
+                for cmd_hint in res["next_commands"]:
+                    print(f"  -> {cmd_hint}")
+            return 0 if res["check_ok"] else 1
+
         if args.episode_command == "repair-audio":
             from .episode.audio_repair import repair
 
@@ -361,6 +482,59 @@ def main(argv=None) -> int:
         out = audition.run(Path(args.out), config, RunLog())
         print(f"samples written to {out}")
         return 0
+    if args.command == "tts":
+        from .audio.narration import cache_stats
+        from .tts.cosyvoice import CosyVoiceProvider
+
+        zh_final = config["tts"].get("zh_final") or config["tts"]["zh"]
+        zh_fast = config["tts"].get("zh_fast") or configmod.DEFAULT_ZH_FAST
+        cv_model = zh_final.get("model", "cosyvoice2") if zh_final.get("provider") == "cosyvoice" else "cosyvoice2"
+        cv = CosyVoiceProvider(
+            model=cv_model,
+            timeout_s=zh_final.get("timeout_s"),
+            log_path=zh_final.get("log_path"),
+            seed=zh_final.get("seed"),
+            keepalive_s=zh_final.get("keepalive_s"),
+        )
+        if args.tts_command == "status":
+            info = {
+                "worker": cv.worker_status(),
+                "zh": config["tts"]["zh"],
+                "zh_fast": zh_fast,
+                "zh_mode": config["tts"].get("zh_mode", "config"),
+            }
+            if args.as_json:
+                print(json.dumps(info, ensure_ascii=False, indent=2))
+            else:
+                w = info["worker"]
+                state = f"RUNNING (pid={w.get('pid')}, reqs={w.get('requests_served', 0)}, idle={w.get('idle_s')}s)" if w.get("running") else "STOPPED"
+                print(f"CosyVoice worker: {state}  device={w.get('device')}  model={w.get('model')}")
+                print(f"zh (final): {zh_final.get('provider')}:{zh_final.get('voice')} speed={zh_final.get('speed')} keepalive={zh_final.get('keepalive_s', cv.keepalive_s)}s")
+                print(f"zh_fast   : {zh_fast.get('provider')}:{zh_fast.get('voice')} speed={zh_fast.get('speed')}  (--tts fast)")
+            return 0
+        if args.tts_command == "warmup":
+            voice = args.voice or zh_final.get("voice") or "cv2:me"
+            reply = cv.warmup(voice=voice)
+            print(
+                f"CosyVoice warmed up: pid={reply.get('pid')} device={reply.get('device')} "
+                f"threads={reply.get('threads')} models={reply.get('loaded_models')} "
+                f"prompts={reply.get('cached_prompts')} elapsed={reply.get('elapsed_s')}s"
+            )
+            return 0
+        if args.tts_command == "stop":
+            stopped = cv.stop_worker()
+            print("CosyVoice worker stopped." if stopped else "CosyVoice worker was not running.")
+            return 0
+        if args.tts_command == "cache":
+            stats = cache_stats(config["paths"]["cache"])
+            if args.as_json:
+                print(json.dumps(stats, ensure_ascii=False, indent=2))
+            else:
+                print(f"TTS cache: {stats['cache_dir']}  ({stats['total_sentences']} sentences, {stats['total_size_mb']} MB)")
+                for lang, row in stats["by_lang"].items():
+                    eng_str = ", ".join(f"{k}={v}" for k, v in list(row["engines"].items())[:4])
+                    print(f"  {lang}: {row['sentences']} sentences ({row['size_mb']} MB)  [{eng_str}]")
+            return 0
     from .pipeline import run_script
     from .script import frontmatter
 

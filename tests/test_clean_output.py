@@ -23,3 +23,51 @@ def test_keeps_only_publishable_deliverables(tmp_path, monkeypatch):
     assert left == ["publish_notes.md", "robot2_en_portrait.mp4", "robot2_portrait.mp4",
                     "script_en.txt", "script_zh.txt"]
     assert any(p.name.endswith(".jpg") for p in trashed)
+
+
+def test_keep_audio_preserves_reusable_voice_and_timelines(tmp_path, monkeypatch):
+    d = tmp_path / "2026-12-02_keep"
+    for rel in (
+        "publish_notes.md",
+        "script_zh.txt",
+        "script_en.txt",
+        "timeline.json",
+        "timeline_en.json",
+        "storyboard.json",
+        "build/voice.wav",
+        "build/voice_en.wav",
+        "build/voice_review_zh.json",
+        "build/zh/mix_temp.wav",
+        "robot2/robot2_portrait.mp4",
+        "robot2/three3d_cache_zh/abc/frames/frame_00000.png",
+    ):
+        (d / rel).parent.mkdir(parents=True, exist_ok=True)
+        (d / rel).write_text("x")
+
+    trashed = []
+
+    def fake_run(cmd, check):
+        for p in map(Path, cmd[1:]):
+            trashed.append(p)
+            if p.is_dir():
+                import shutil
+                shutil.rmtree(p)
+            elif p.exists():
+                p.unlink()
+
+    monkeypatch.setattr(clean_output.subprocess, "run", fake_run)
+    clean_output.clean(d, go=True, keep_audio=True)
+    left = sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())
+    assert left == [
+        "build/voice.wav",
+        "build/voice_en.wav",
+        "build/voice_review_zh.json",
+        "publish_notes.md",
+        "robot2_portrait.mp4",
+        "script_en.txt",
+        "script_zh.txt",
+        "timeline.json",
+        "timeline_en.json",
+    ]
+    assert any(p.name == "three3d_cache_zh" for p in trashed)
+    assert any(p.name == "mix_temp.wav" for p in trashed)

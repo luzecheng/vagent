@@ -12,7 +12,7 @@ There are four styles. **Prop-Free Robot + Bespoke Below-the-Moon Manim Sky Stag
 
 | Style | When | Output |
 |---|---|---|
-| **Robot** (default, final, hard-locked) | always, unless the user asks otherwise | the white-line robot walks one clean continuous road through the colour night (`WORLD = "color"`, `WORLD_DECORATION = "default"` — navy sky, moon, soft lit clouds, pine hills), **with NO 9-grid ground props** (`PROPS = []`), expressive timed poses/actions, steady camera (`STEADY_CAMERA = True`), a **mandatory bespoke below-the-moon transparent Manim sky stage** (`robot2/manim_sky_zh.py` and `robot2/manim_sky_en.py`, `1000×600` at `x=40, y=385`, frosted midnight glass panel, coral/mint/gold semantic palette, bold legible typography) synced to `timeline*.json` for every rendered language, opening golden cover title (`COVER_TITLE = True`, crossfading cleanly into the sky stage after `LEAD_IN`), and clean single-language native subtitles (`BILINGUAL_SUBTITLES = False`, `SUBTITLE_PANEL = True`). See **2R** |
+| **Robot** (default, final, hard-locked) | always, unless the user asks otherwise | **Three.js 3D Talking Robot (`ACTOR = "three3d"`, default)** walks calmly into frame looking at the audience with natural swinging arms, then delivers expressive two-hand gestures with audio-driven OLED visor eyes/mouth and pure side-profile mid-episode strolling locked 1:1 to the midnight world (`WORLD = "color"`, `WORLD_DECORATION = "default"` — navy sky, moon, soft lit clouds, pine hills), **with NO 9-grid ground props** (`PROPS = []`), smooth TED-talk `medium` push-ins on gold-quote climax beats (`THREE3D_CLOSEUPS = True`), pluggable Blender `.glb` shell support (`THREE3D_GLB_MODEL`), steady camera (`STEADY_CAMERA = True`), a **mandatory bespoke below-the-moon transparent Manim sky stage** (`robot2/manim_sky_zh.py` and `robot2/manim_sky_en.py`, `1000×600` at `x=40, y=385`, frosted midnight glass panel, coral/mint/gold semantic palette, bold legible typography) synced to `timeline*.json` for every rendered language, opening golden cover title (`COVER_TITLE = True`, crossfading cleanly into the sky stage after `LEAD_IN`), and clean single-language native subtitles (`BILINGUAL_SUBTITLES = False`, `SUBTITLE_PANEL = True`). Legacy 2D Cairo puppet remains available via `ACTOR = "2d"` / `--actor 2d`. See **2R** |
 | **`～GRACE`** (opt-in editorial engine) | only when the user explicitly asks for `～GRACE` / `~GRACE` / `GRACE` | full-screen `1080×1920` editorial/magazine explainer rendered via `hyperframes_stage` (`HyperFrames + HFKit`, `grace_portrait.mp4` / `grace_en_portrait.mp4`), sharing Vagent's exact CosyVoice 2 / Kokoro voiceover, `timeline*.json`, `publish_notes.md`, and `clean_output.py` tidying. See **2G** |
 | **Story** (legacy, frozen) | only when the user explicitly asks for 线条人 / 一笔 / 原来的故事版 | line-art story animation; see the short note in **2S**. Do not offer it. |
 | **Classic** (legacy, frozen) | only when the user explicitly asks for 原来的风格 / 信息图 / 经典版 | `zh_shipinhao.mp4`, `en_x_9x16.mp4`, covers, report; see **2C**. Do not offer it. |
@@ -139,13 +139,22 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
        - **AI acceleration vs human craft / effort meters** → `build_distance_compress_meters(...)`: `FadeIn(static)`, `self.add(dynamic)`, animate `compress → 1.0`, `meter1 → 92`, `meter2 → 100`.
        - **Pause / rest / enthusiasm recharge interlude** → `build_recharge_breather(...)`: `FadeIn(static)`, `self.add(dynamic)`, animate `breath → 1.5` concurrently with `charge → 100`.
      - **Tactile Micro-SFX ONLY with voice-aware ducking (NO auto background music)**: `robot_story.py` automatically extracts peak-normalized tactile Micro-SFX (`impact-bass-1` on `shock` spikes, `whoosh-short` on `slide_out_act` / `dive_out_act` / `fade_out_act`, `pop`, `click`, `chime`) directly from `robot2/manim_sky_<lang>.py` or `timeline*.json` (`MICRO_SFX = True` by default, `-16 LUFS` normalized, with automatic `-3 dB` voice-aware ducking whenever cues overlap speech). **Never enable background music (`audio.music: false` in `config/default.yaml` & `config/local.yaml`, never set `AMBIENT_MUSIC = True`)** — the user picks their own BGM on the publishing platform. Always include `MICRO_SFX = True` in `robot2/beats.py`, and optionally add explicit `SFX_EVENTS = {"zh": [(time_s, "impact-bass-1", 0.30), ...], "en": [...]}` for bespoke accents.
-3. **Locked Voice & Audio Contract.**
-   - Always synthesize through `story.render <folder> --stills` using the machine's `config/local.yaml` (Chinese: `CosyVoice 2`, `cv2:me`, `speed: 1.05`, fixed `seed: 42`, `instruct: "请用沉稳且富有感染力的语调表达"` with automatic Whisper ASR self-healing retry on nearby seeds if a sentence stutters/garbles; English: Kokoro `am_michael`, `speed: 1.0`).
+3. **Locked Voice, Global Sentence Cache & Fast Draft Channel.**
+   - Always synthesize through `story.render <folder> --stills` using the machine's `config/local.yaml` (Chinese final: `CosyVoice 2`, `cv2:me`, `speed: 1.05`, fixed `seed: 42`, `keepalive_s: 3600` resident warm worker with cached prompt acoustic features, `instruct: "请用沉稳且富有感染力的语调表达"` with automatic Whisper ASR self-healing retry on nearby seeds; English: Kokoro `am_michael`, `speed: 1.0`).
+   - **Global per-sentence audio cache (`<vagent>/.cache/tts/`)**: Every synthesized sentence is cached globally by `(provider, model, voice, speed, instruct, text)`. Re-rendering animations or editing 1 line hits the cache in **~0.1s** for all unchanged lines (never invalidated by `clean_output.py`, auto-invalidated only if `engines/prompts/me.wav` itself is replaced). Manage with `.venv/bin/vagent tts status | warmup | stop | cache`.
+   - **Fast local Chinese draft channel (`--tts fast`)**: When iterating on visuals, pacing, or Manim animations before final audio, pass `--tts fast` (uses local Kokoro `v1.1-zh` `zm_010` with mixed zh+en phonemization, ~20s for a 2-minute script, isolated cache namespace). Always re-run `story.render <folder> --stills --tts final` before producing the final publishable Chinese MP4.
    - **Never** override voice, seed, instruct, or speaking rate in episode code or ad-hoc scripts, and **never** bypass `vagent.audio.mix` (48 kHz stereo, `-16 LUFS`).
    - **Title boundary rule**: If the script has a title line that is spoken in shot 1, ensure shot 1's `narration` ends with `\n` (or its original sentence-ending punctuation) so `story/narrate.py` splits the title into its own TTS sentence and never glues the title onto the first body sentence.
-4. **Locked World, Camera, Cover, and Subtitle Flags.**
-   - Always keep these defaults in `robot2/beats.py`:
+4. **Locked Three.js 3D Actor, World, Camera, Cover, and Subtitle Flags.**
+   - Always keep these defaults in `robot2/beats.py` (Three.js 3D talking robot is the default actor; pass `--actor 2d` or set `ACTOR = "2d"` only if explicitly asked for the legacy 2D puppet):
      ```python
+     ACTOR = "three3d"          # default Three.js 3D talking robot (parallel 3-worker ROI renderer)
+     THREE3D_STYLE = "stage"    # "stage" (default) | "medium" | "closeup"
+     THREE3D_WALK_IN = True     # walks calmly in from left looking warmly at the audience (natural swinging arms)
+     THREE3D_PACE = True        # side-profile mid-episode strolling (head angled ~15° toward audience) + 1:1 Steadicam parallax
+     THREE3D_CLOSEUPS = True    # smooth TED-talk waist-up `medium` push-in on 1-2 stationary gold-quote climax shots
+     # Optional: plug in a high-precision Blender-sculpted .glb robot shell (see three_robot/engine/GLB_RIG_SPEC.md):
+     # THREE3D_GLB_MODEL = "robot2/assets/custom_robot.glb"
      WORLD = "color"
      WORLD_DECORATION = "default"
      MOOD_LIGHTING = True   # smooth 1.4s emotional sky tint (calm/tension/warm/clarity; explicit per-shot BEATS[id]["mood"])
@@ -157,20 +166,25 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
      SKY_WORDS = False
      QUOTES = False
      ```
-   - Built-in automatic visual polish (no extra per-episode flags needed): expressive glowing robot visor eyes (natural blink + pose/mood expressions) + sky rim light + wet-road mirror reflection, breathing Ken Burns parallax camera (`BREATHING_CAMERA = True`) + subtle mood vignette (`CINEMA_VIGNETTE = True`), smooth mountain ridges + mood-tinted valley mist + 3-tier pines, radial-gradient moon & streetlamp halos with volumetric night light cones, stage-clear portrait roadside lamps (`y > 985`), `jieba` Chinese word-boundary anti-split frosted-glass subtitles with 7px micro-lift, editorial hero cover (eyebrow kicker/hairline + luminous gold divider + safe-margin auto-wrap; optional `cover_kicker` / `cover_kicker_en` in `storyboard.json`), and 0.65s closing fade-out.
+   - Per-shot 3D overrides inside `BEATS[shot_id]`: optional `three3d_move` (`"auto"` | `"stand"` | `"right"` | `"left"`), `three3d_framing` (`"stage"` | `"medium"` | `"closeup"`), and `three3d_style` (`"hook_direct"` | `"empathy_shrug"` | `"enumerate_123"` | `"present_sky"` | `"chest_sincere"` | `"confident_closer"`).
+   - Built-in automatic visual polish (no extra per-episode flags needed): 3D PMREM midnight studio reflections + audio-driven OLED visor eyes & 7-band voice waveform + breathing Ken Burns parallax camera (`BREATHING_CAMERA = True`) + subtle mood vignette (`CINEMA_VIGNETTE = True`), smooth mountain ridges + mood-tinted valley mist + 3-tier pines, radial-gradient moon & streetlamp halos with volumetric night light cones, stage-clear portrait roadside lamps (`y > 985`), `jieba` Chinese word-boundary anti-split frosted-glass subtitles with 7px micro-lift, editorial hero cover (eyebrow kicker/hairline + luminous gold divider + safe-margin auto-wrap; optional `cover_kicker` / `cover_kicker_en` in `storyboard.json`), and 0.65s closing fade-out.
    - Never disable `COVER_TITLE` (`robot_story.py` keeps the golden opening cover title unobstructed on `cover*_portrait.png` and embedded MP4 artwork, then floats cleanly out into the Manim sky stage after `LEAD_IN`).
    - No floating words in the picture while it plays except subtitles and the structured Manim sky stage.
 
 ### Step-by-step production flow
 
-1. **Storyboard and voice (`storyboard.json` + TTS).**
-   - Write `output/YYYY-MM-DD_<short-name>/storyboard.json`: `narration` word for word (matching `script_zh.txt`), conversational spoken-English `narration_en` (following the **Spoken-English Transcreation Standard** above — natural contractions, short breathy spoken lines, zero literal translationese — and saved verbatim to `script_en.txt`), `highlight` / `highlight_en`, 1–3 `quote` / `quote_en`, cover fields (`cover_title`, `cover_subtitle`, `cover_title_en`, `cover_subtitle_en`), every shot `"scene": "walk"`, and explicit `diagram_zh` / `diagram_en` metadata for review/traceability.
+1. **Scaffold, Storyboard, and Voice (`vagent episode scaffold` + `storyboard.json` + TTS).**
+   - Kick off fast with the schema-safe scaffold (strips `# headings` & `**bold**`, validates `DIAGRAM_KINDS`, estimates spoken duration upfront, and creates `script_zh.txt`, `storyboard.json`, and 3D `robot2/beats.py` with 0 `pre-tts` errors):
+     ```bash
+     <vagent>/.venv/bin/vagent episode scaffold <script_file> --out <vagent>/output/YYYY-MM-DD_<short-name>
+     ```
+   - Refine `storyboard.json` with conversational spoken-English `narration_en` (following the **Spoken-English Transcreation Standard** above — natural contractions, short breathy spoken lines, zero literal translationese — and saved verbatim to `script_en.txt`), `highlight` / `highlight_en`, 1–3 `quote` / `quote_en`, cover fields (`cover_title`, `cover_subtitle`, `cover_title_en`, `cover_subtitle_en`), and refined `diagram_zh` / `diagram_en` metadata.
    - **Shot rhythm and sentence length**: Keep each shot short and punchy (ideally 10–20 Chinese characters / 6–16 English words, ~2.5s–4.5s). Split long multi-clause sentences (>25 Chinese chars or >20 English words, >5s) at natural pauses into separate shots so robot motion and subtitles pace crisply while the Manim sky stage stays continuous across related shots.
    - Run `<vagent>/.venv/bin/vagent episode check <folder> --phase pre-tts` and fix every 🔴 before TTS.
    - When the local Antigravity CLI (`agy`) is available, run read-only semantic review before TTS:
      `.venv/bin/vagent review <folder> --lang zh --out robot2/review/antigravity_review_zh.json`
      (and `--lang en` for English when present). Stop before rendering on high-severity findings.
-   - Run `<vagent>/.venv/bin/python -m story.render <folder> --stills` in the background to synthesize `build/voice*.wav`, `timeline*.json`, and `qa*.md` / `alignment*.json`.
+   - Run `<vagent>/.venv/bin/python -m story.render <folder> --stills` (add `--tts fast` for a 20s local draft preview, `--tts final` for CosyVoice 2 production audio) to synthesize `build/voice*.wav`, `timeline*.json`, and `qa*.md` / `alignment*.json`.
 2. **Hybrid Act-Level Strategy Routing & Bespoke Manim Sky Stage (`robot2/manim_sky_zh.py` and `robot2/manim_sky_en.py`).**
    - Run `.venv/bin/vagent route <folder> --lang zh --check-tools` (add `--llm` to enable local CLI LLM metaphor routing with automatic offline rule fallback) to classify both the episode and each individual act/paragraph, inspect live `ToolRegistry` health, select matching `robotfilm.manim_kit` motifs, and persist `robot2/review/orchestration_plan_<lang>.json`:
      - **Compounding / growth / probability / data (`curve_and_data`)** → curve & data animations (`build_dual_curve_data` with shaded gap & early-zone band, `build_rolling_snowball`, `build_layer_sprout`, `build_cursor_correction`, `build_growth_curve`, `build_ratio_ruin_bar`, `build_compare_gauges`).
@@ -240,11 +254,14 @@ The final episode folder keeps only the language-routed script texts, the phone-
 `script_en.txt` + English video). `publish_notes.md` contains key quote(s), theme, overview, and topics/hashtags.
 After a successful `$make-video` render and QA, run the cleanup automatically; all other files go to the system Trash.
 
-- if a rerender is needed, restore the episode from Trash or rerun the script; do not leave production artifacts in the final folder;
-- at the start of a new /make-video, tidy every earlier episode folder that still holds extra files.
+- **Global TTS cache safety**: Vagent's per-sentence global audio cache lives in `<vagent>/.cache/tts/` (outside `output/`) and is **never** deleted by `clean_output.py` — re-running `story.render` on an existing script hits the global cache in ~0.1s;
+- **Optional `--keep-audio`**: pass `--keep-audio` when you expect further visual/animation tweaks on an episode and want to keep `build/voice*.wav`, `build/voice_review_zh.json`, and `timeline*.json` in place while trashing large 3D/Manim PNG frame caches;
+- if a full rerender is needed from a clean deliverable-only folder, restore from Trash or re-run `story.render` (hits `.cache/tts/` in ~0.1s);
+- at the start of a new `/make-video`, tidy every earlier episode folder that still holds extra files.
 
 ```bash
-python3 "<this skill's base directory>/clean_output.py" <vagent>/output --go       # keep only publishable deliverables; move all other files to Trash
+python3 "<this skill's base directory>/clean_output.py" <vagent>/output --go              # keep only publishable deliverables; move all other files to Trash
+python3 "<this skill's base directory>/clean_output.py" <folder> --go --keep-audio        # also preserve build/voice*.wav + timeline*.json for fast visual re-renders
 ```
 
 Report paths accordingly: after tidying, the videos sit at `<folder>/robot2_portrait.mp4` etc., not in `robot2/`.
