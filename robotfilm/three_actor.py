@@ -28,7 +28,14 @@ RENDER_SCRIPT = ENGINE_DIR / "render_actor.mjs"
 def engine_fingerprint() -> str:
     """Hash Three.js engine source files so visual upgrades invalidate stale frame caches."""
     h = hashlib.sha256()
-    for name in ("vagent_robot_v2.js", "glb_loader.js", "choreographer.js", "index.html", "render_actor.mjs"):
+    for name in (
+        "vagent_robot_v2.js",
+        "glb_loader.js",
+        "choreographer.js",
+        "stage_world.js",
+        "index.html",
+        "render_actor.mjs",
+    ):
         p = ENGINE_DIR / name
         if p.is_file():
             h.update(name.encode("utf-8"))
@@ -222,6 +229,7 @@ def prepare_three3d_actor(
     cover_end: float = 1.55,
     clip_start: float = 0.0,
     qa_times: list[float] | None = None,
+    fast_hook: bool = False,
 ) -> Three3DActor:
     """Build speech_plan.json and render transparent 3D robot PNGs via Three.js + Chrome CDP."""
     if not RENDER_SCRIPT.is_file():
@@ -239,6 +247,7 @@ def prepare_three3d_actor(
         cover_end=cover_end,
         clip_start=clip_start,
         episode_folder=Path(folder),
+        fast_hook=fast_hook,
     )
     roi = compute_stage_roi(plan, width, height)
     key = compute_cache_key(plan, width, height, fps, roi=roi)
@@ -292,3 +301,74 @@ def prepare_three3d_actor(
         plan_path=plan_path,
         roi=roi,
     )
+
+
+def prepare_three3d_stage_mp4(
+    folder: Path,
+    timeline: dict[str, Any],
+    beats_mod: Any,
+    lang: str,
+    width: int,
+    height: int,
+    voice_wav: Path | None,
+    *,
+    fps: int = 30,
+    ground_y_ratio: float = 0.71,
+    has_sky_overlay: bool = True,
+    cover_end: float = 1.55,
+    clip_start: float = 0.0,
+    jpeg_quality: int = 92,
+    fast_hook: bool = False,
+) -> Path:
+    """Render the full unified Three.js 3D Midnight Stage + 3D robot directly into an H.264 MP4."""
+    if not RENDER_SCRIPT.is_file():
+        raise FileNotFoundError(f"Missing Three.js actor renderer: {RENDER_SCRIPT}")
+
+    plan = build_speech_plan(
+        voice_wav,
+        timeline,
+        beats_mod,
+        fps=fps,
+        width=width,
+        height=height,
+        ground_y_ratio=ground_y_ratio,
+        has_sky_overlay=has_sky_overlay,
+        cover_end=cover_end,
+        clip_start=clip_start,
+        episode_folder=Path(folder),
+        fast_hook=fast_hook,
+    )
+    key = compute_cache_key(
+        plan,
+        width,
+        height,
+        fps,
+        roi={"x": 0, "y": 0, "w": int(width), "h": int(height)},
+    )
+    cache_root = Path(folder) / "robot2" / f"three3d_stage_cache_{lang}" / f"{key}_q{int(jpeg_quality)}"
+    cache_root.mkdir(parents=True, exist_ok=True)
+    plan_path = cache_root / "speech_plan.json"
+    write_speech_plan(plan, plan_path)
+
+    stage_mp4 = cache_root / "stage_3d.mp4"
+    if stage_mp4.is_file() and stage_mp4.stat().st_size > 10_000:
+        print(f"Three3D stage3d cache hit: {stage_mp4}", flush=True)
+        return stage_mp4
+
+    n_frames = int(plan["n_frames"])
+    cmd = [
+        "node",
+        str(RENDER_SCRIPT),
+        "--plan", str(plan_path),
+        "--stage-mp4", str(stage_mp4),
+        "--width", str(width),
+        "--height", str(height),
+        "--fps", str(fps),
+        "--jpeg-quality", str(int(jpeg_quality)),
+        "--start-frame", "0",
+        "--end-frame", str(n_frames),
+    ]
+    subprocess.run(cmd, check=True)
+    if not stage_mp4.is_file() or stage_mp4.stat().st_size < 10_000:
+        raise RuntimeError(f"Three3D stage MP4 was not created: {stage_mp4}")
+    return stage_mp4

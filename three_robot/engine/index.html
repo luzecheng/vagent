@@ -30,11 +30,13 @@
     import { createNightEnvironmentMap, createVagentRobotV2 } from './vagent_robot_v2.js';
     import { loadCustomRobotGlb } from './glb_loader.js';
     import { applyEpisodeChoreography } from './choreographer.js';
+    import { createMidnightStage3D } from './stage_world.js';
 
     const params = new URLSearchParams(location.search);
     const W = Number(params.get('w') || 1080);
     const H = Number(params.get('h') || 1920);
-    const transparent = params.get('transparent') !== '0';
+    const stageWorldMode = params.get('stage') === '1';
+    const transparent = stageWorldMode ? false : params.get('transparent') !== '0';
     const planUrl = params.get('plan') || './speech_plan.json';
 
     if (!transparent) {
@@ -60,7 +62,7 @@
     const scene = new THREE.Scene();
     scene.environment = createNightEnvironmentMap(renderer);
 
-    const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 60);
+    const camera = new THREE.PerspectiveCamera(34, W / H, 0.1, 90);
 
     // Cinema 3-point lighting matching Vagent's midnight world
     const hemi = new THREE.HemisphereLight(0xb2dcff, 0x0e1a2e, 1.15);
@@ -91,10 +93,15 @@
       robotObj = createVagentRobotV2();
     }
     scene.add(robotObj.root);
+    const stageWorld = stageWorldMode ? createMidnightStage3D(scene, plan) : null;
+    if (stageWorld) {
+      scene.add(stageWorld.group);
+    }
+
     const lights = { keyLight, moonRim, warmFill };
 
     function renderAt(t) {
-      applyEpisodeChoreography({
+      const state = applyEpisodeChoreography({
         t: Number(t),
         plan,
         robotObj,
@@ -102,6 +109,17 @@
         lights,
         transparent,
       });
+      if (stageWorld && state) {
+        stageWorld.update({
+          t: Number(t),
+          cx: state.st.cx,
+          rx: state.st.rx,
+          mouth: state.sp.mouth,
+          prevMood: state.prevMood,
+          curMood: state.curMood,
+          moodMix: state.moodMix,
+        });
+      }
       renderer.render(scene, camera);
     }
 

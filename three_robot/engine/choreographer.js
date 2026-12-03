@@ -289,10 +289,201 @@ function findShotWindow(shots, t) {
 }
 
 /**
- * Apply unified Stage-Camera + Biomechanical Human Walk + Storytelling Choreography:
- * - Robot walks in calmly from the left (~0.73 m/s, 3 exact steps) while camera waits at x=0.
- * - While on stage, Steadicam `cx` tracks `rx` smoothly, driving `world.py` parallax 1:1!
- * - Robot alternates naturally between calm 2-3 step stroll-and-talk AND planted contrapposto standing.
+ * Evaluate active subtitle/keyframe semantic gesture & gaze anchors (`plan.semantic_cues`):
+ *   - `compare_ab`: left hand cups low (option A) -> right hand lifts higher (option B) with gaze shift
+ *   - `think_temple`: right index finger taps temple + curious head tilt + asymmetric Pixar brows
+ *   - `sky_guide`: looks up at Manim sky animation -> turns back to audience -> warm 2-beat confirmation nod
+ *   - `count_steps`: crisp alternating open-hand enumeration
+ *   - `heart_sincere`: left hand over glowing heart core + warm open right hand
+ */
+function evalSemanticCue(plan, t, sp, peak) {
+  const cues = plan.semantic_cues || [];
+  let active = null;
+  let weight = 0.0;
+  for (const c of cues) {
+    if (t >= c.t_start - 0.12 && t <= c.t_end + 0.16) {
+      const att = smoothstep(c.t_start - 0.08, c.t_start + 0.28, t);
+      const rel = 1.0 - smoothstep(c.t_end - 0.30, c.t_end + 0.14, t);
+      const w = att * rel * (c.strength || 0.9);
+      if (w > weight) {
+        weight = w;
+        active = c;
+      }
+    }
+  }
+  if (!active || weight <= 0.01) return null;
+
+  const dur = Math.max(0.4, active.t_end - active.t_start);
+  const u = clamp01((t - active.t_start) / dur);
+  const out = {
+    weight,
+    kind: active.kind,
+    pose: {},
+    rIndexPoint: 0.0,
+    lIndexPoint: 0.0,
+    browRaiseL: 0.0,
+    browRaiseR: 0.0,
+    moodOverride: null,
+  };
+
+  if (active.kind === 'compare_ab') {
+    // Phase 1: Left hand cups forward (option A); Phase 2: Right hand rises noticeably higher (option B)
+    const phaseA = smoothstep(0.0, 0.30, u);
+    const phaseB = smoothstep(0.38, 0.68, u);
+    const backToCam = smoothstep(0.76, 0.94, u);
+    const liftPulse = Math.sin(t * 4.2) * 0.04 * sp.speaking;
+
+    out.pose = {
+      bodyYaw: lerp(0.14, -0.14, phaseB) * (1.0 - backToCam * 0.6),
+      spineX: 0.03,
+      spineZ: lerp(-0.03, 0.035, phaseB),
+      headX: 0.04 * backToCam * Math.sin(u * Math.PI * 3.0),
+      headY: lerp(-0.14 * phaseA, 0.15 * phaseB, phaseB) * (1.0 - backToCam),
+      headZ: lerp(-0.05, 0.06, phaseB) * (1.0 - backToCam * 0.5),
+      gazeX: lerp(0.30 * phaseA, -0.32 * phaseB, phaseB) * (1.0 - backToCam),
+      gazeY: 0.10 * phaseB,
+      warmth: 0.32,
+      // Left hand holds palm-up option A at chest/waist level
+      lShX: -0.78 * phaseA - 0.12 - liftPulse * 0.5,
+      lShY: -0.22,
+      lShZ: 0.28 * phaseA + 0.08,
+      lElbX: -1.08 * phaseA - 0.22,
+      lElbY: -0.34,
+      lWristX: 0.24,
+      lFing: -0.06,
+      // Right hand elevates higher for option B contrast
+      rShX: lerp(-0.42, -1.32, phaseB) - liftPulse,
+      rShY: 0.24,
+      rShZ: lerp(-0.14, -0.34, phaseB),
+      rElbX: lerp(-0.88, -0.78, phaseB) + 0.10 * peak,
+      rElbY: 0.32,
+      rWristX: 0.22,
+      rFing: -0.04,
+    };
+    out.browRaiseR = 0.38 * phaseB;
+    out.browRaiseL = 0.22 * phaseA;
+  } else if (active.kind === 'think_temple') {
+    // Classic curious "ask yourself": right index finger gracefully taps near right temple + asymmetric brows!
+    const tap = Math.sin(t * 7.2) * 0.045;
+    out.pose = {
+      bodyYaw: -0.10,
+      spineX: 0.035,
+      spineZ: 0.045,
+      headX: -0.04,
+      headY: -0.07,
+      headZ: 0.15 + 0.02 * Math.sin(t * 2.2),
+      gazeX: -0.18 * (1.0 - smoothstep(0.60, 0.88, u)),
+      gazeY: 0.22 * (1.0 - smoothstep(0.60, 0.88, u)),
+      warmth: 0.20,
+      // Right hand lifts cleanly up beside the right temple with index finger extended!
+      rShX: -1.74 + tap,
+      rShY: -0.24,
+      rShZ: -0.16,
+      rElbX: -1.78 - tap * 0.8,
+      rElbY: -0.18,
+      rWristX: -0.16,
+      rFing: -1.15, // curl middle/ring/pinky softly while indexFinger stays straight!
+      // Left arm relaxed resting across waist
+      lShX: -0.34,
+      lShY: 0.18,
+      lShZ: 0.14,
+      lElbX: -0.95,
+      lElbY: 0.16,
+      lWristX: -0.12,
+      lFing: -0.28,
+    };
+    out.rIndexPoint = 1.0;
+    out.browRaiseR = 0.78;
+    out.browRaiseL = -0.22;
+    out.moodOverride = 'think';
+  } else if (active.kind === 'sky_guide') {
+    // 3-Phase Cinematic Eye-Guidance:
+    //   Phase 1 (0.00..0.55): Look up at Manim sky animation + gesture gently upward
+    //   Phase 2 (0.55..0.72): Smoothly return eye contact to audience
+    //   Phase 3 (0.66..1.00): Warm 2-beat confirmation nod with eye-smile!
+    const lookUp = smoothstep(0.0, 0.20, u) * (1.0 - smoothstep(0.44, 0.64, u));
+    const nodWin = smoothstep(0.60, 0.70, u) * (1.0 - smoothstep(0.90, 1.0, u));
+    const nodWave = Math.max(0, Math.sin(((u - 0.60) / 0.36) * Math.PI * 2.0));
+    const nodPitch = nodWin * nodWave * 0.21;
+    const useRight = (active.side || -1) <= 0;
+
+    out.pose = {
+      bodyYaw: (useRight ? -0.12 : 0.12) * lookUp,
+      spineX: -0.03 * lookUp + 0.025 * nodWin,
+      spineZ: (useRight ? -0.03 : 0.03) * lookUp,
+      headX: -0.34 * lookUp + nodPitch,
+      headY: (useRight ? 0.10 : -0.10) * lookUp,
+      headZ: (useRight ? -0.05 : 0.05) * lookUp,
+      gazeX: (useRight ? -0.12 : 0.12) * lookUp,
+      gazeY: 0.68 * lookUp,
+      warmth: lerp(0.35, 0.85, nodWin),
+    };
+    if (useRight) {
+      out.pose.rShX = lerp(-0.56, -1.66, lookUp);
+      out.pose.rShY = -0.14 * lookUp;
+      out.pose.rShZ = lerp(-0.18, -0.38, lookUp);
+      out.pose.rElbX = lerp(-0.98, -0.56, lookUp);
+      out.pose.rElbY = -0.14 * lookUp;
+      out.pose.rWristX = -0.26 * lookUp;
+      out.pose.rFing = lerp(-0.18, -0.82, lookUp);
+      out.rIndexPoint = lookUp * 0.90;
+    } else {
+      out.pose.lShX = lerp(-0.56, -1.66, lookUp);
+      out.pose.lShY = 0.14 * lookUp;
+      out.pose.lShZ = lerp(0.18, 0.38, lookUp);
+      out.pose.lElbX = lerp(-0.98, -0.56, lookUp);
+      out.pose.lElbY = 0.14 * lookUp;
+      out.pose.lWristX = -0.26 * lookUp;
+      out.pose.lFing = lerp(-0.18, -0.82, lookUp);
+      out.lIndexPoint = lookUp * 0.90;
+    }
+    out.browRaiseL = 0.48 * lookUp + 0.25 * nodWin;
+    out.browRaiseR = 0.48 * lookUp + 0.25 * nodWin;
+    if (nodWin > 0.38) out.moodOverride = 'happy';
+  } else if (active.kind === 'count_steps') {
+    const beat = 0.5 + 0.5 * Math.sin(t * 2.8);
+    out.pose = {
+      bodyYaw: lerp(-0.09, 0.09, beat),
+      rShX: -0.62 - 0.38 * beat - 0.12 * peak,
+      rShZ: -0.18 - 0.12 * beat,
+      rElbX: -1.10 + 0.18 * peak,
+      rFing: -0.75,
+      lShX: -0.62 - 0.38 * (1 - beat) - 0.12 * peak,
+      lShZ: 0.18 + 0.12 * (1 - beat),
+      lElbX: -1.10 + 0.18 * peak,
+      lFing: -0.10,
+      warmth: 0.30,
+    };
+    out.rIndexPoint = beat * 0.85;
+  } else if (active.kind === 'heart_sincere') {
+    out.pose = {
+      bodyYaw: 0.08,
+      spineX: 0.045,
+      headZ: 0.06 * Math.sin(t * 1.2),
+      warmth: 0.90,
+      lShX: -0.96,
+      lShY: 0.38,
+      lShZ: 0.04,
+      lElbX: -1.48,
+      lElbY: 0.28,
+      lFing: -0.10,
+      rShX: -0.58 - 0.15 * peak,
+      rShY: 0.22,
+      rShZ: -0.24,
+      rElbX: -0.96 + 0.14 * peak,
+      rFing: -0.06,
+    };
+    out.moodOverride = 'happy';
+  }
+  return out;
+}
+
+/**
+ * Apply unified Always-Forward Road Walk + Zero-Twist Choreography + Semantic Precision Gestures:
+ * - Walks naturally forward along the road looking straight ahead (ZERO awkward neck-twist!).
+ * - On arriving at each speaking stop mark, pivots the whole body smoothly to face the audience.
+ * - Layers subtitle/keyframe semantic gestures (`compare_ab`, `think_temple`, `sky_guide`, etc.)
+ *   with expressive Pixar eyebrows, articulated index finger, and springy crown antenna bounce!
  */
 export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) {
   const sp = sampleSpeech(plan, t);
@@ -306,151 +497,167 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
   const pose = blendPoses(pPrev, pCur, mix);
 
   const breath = Math.sin(t * 2.05);
-  const contrapposto = Math.sin(t * 0.62); // gentle relaxed standing weight-shift between hips
+  const contrapposto = Math.sin(t * 0.62);
 
   const walk = st.walk;
-  const prof = st.prof; // 1.0 = clean side-profile walking; 0.0 = turned to face camera standing & talking
-  const inEnt = st.ent;
+  const prof = st.prof; // 1.0 = clean forward road walk; 0.0 = turned to face audience standing & talking
   const gait = evalHumanGait(st.phase);
 
-  // Robot screen-relative world offset: exact `rx - cx` locks feet 1:1 with `world.py`'s `travel = cx * px_per_meter`!
-  const relX = st.rx - st.cx;
-  const standShiftX = contrapposto * 0.022 * (1.0 - prof);
+  // Layer semantic precision gestures & gaze smoothly whenever standing & facing audience
+  const sem = evalSemanticCue(plan, t, sp, peak);
+  const semW = sem ? sem.weight * (1.0 - smoothstep(0.02, 0.35, prof)) : 0.0;
+  if (sem && semW > 0.005) {
+    for (const [k, val] of Object.entries(sem.pose)) {
+      if (typeof pose[k] === 'number' && typeof val === 'number') {
+        pose[k] = lerp(pose[k], val, semW);
+      }
+    }
+  }
 
-  // Clean natural human orientation:
-  // - Opening entrance (`inEnt > 0`): walks calmly in from left with natural swinging arms while
-  //   turning head warmly to look at the audience (no arm wave).
-  // - After opening entrance (`inEnt == 0`), ALL mid-episode walks (`prof > 0`) stay 100% pure
-  //   side-profile (~81°) facing strictly along the walking direction (zero awkward neck twist!).
-  // - When stopped (`prof -> 0`): smoothly pivots whole body to face the camera and talk!
-  const entLook = clamp01(inEnt * prof);
-  const pureSideProf = clamp01(prof * (1.0 - entLook));
-  const profileYaw = st.dir * 1.42; // ~81° crisp natural side profile (right=+1.42, left=-1.42)
-  const entranceYaw = st.dir * 1.18; // ~68° natural walk-in so face/eyes look comfortably toward viewer
-  const activeWalkYaw = lerp(profileYaw, entranceYaw, entLook);
-  const standYaw = pose.bodyYaw + contrapposto * 0.035;
-  const rootYaw = lerp(standYaw, activeWalkYaw, prof);
+  // Robot screen-relative world offset: exact `rx - cx` locks boots 1:1 with the 3D road!
+  const relX = st.rx - st.cx;
+  const standShiftX = contrapposto * 0.020 * (1.0 - prof);
+
+  // Clean zero-twist Pixar orientation:
+  // - Whenever walking (`prof > 0`, including opening walk-in): body & head face naturally forward
+  //   along the road (~80° clean profile, ZERO awkward owl-neck twist!).
+  // - Upon stopping (`prof -> 0`): smoothly pivots whole body to face the camera and talk!
+  const walkYaw = st.dir * 1.40;
+  const standYaw = pose.bodyYaw + contrapposto * 0.032;
+  const rootYaw = lerp(standYaw, walkYaw, prof);
 
   // 1. Root & Hips
   robotObj.root.position.set(relX + standShiftX, 0, 0);
   robotObj.root.rotation.y = rootYaw;
 
-  rig.hips.position.y = 0.85 + breath * 0.005 * (1.0 - walk) + gait.hipY * walk;
+  const baseHipY = rig.hipsBaseY ?? 0.85;
+  rig.hips.position.y = baseHipY + breath * 0.006 * (1.0 - walk) + gait.hipY * 1.15 * walk;
   rig.hips.rotation.y = gait.hipYaw * walk;
-  rig.hips.rotation.z = contrapposto * 0.026 * (1.0 - prof) + gait.hipRoll * walk;
+  rig.hips.rotation.z = contrapposto * 0.024 * (1.0 - prof) + gait.hipRoll * walk;
 
-  // Spine & chest: pure forward alignment on mid-walks; subtle welcoming open toward viewer during walk-in
-  const entTorsoTurn = -st.dir * 0.18 * entLook;
+  // Spine & chest: natural slight forward lean while strolling, expressive stance when talking
   rig.spine.rotation.set(
-    lerp(pose.spineX + breath * 0.015, 0.045 + breath * 0.01, prof),
-    lerp(-standYaw * 0.25, -gait.hipYaw * 0.72 * walk + entTorsoTurn * 0.65, prof),
-    lerp(pose.spineZ - contrapposto * 0.022, 0.0, prof)
+    lerp(pose.spineX + breath * 0.014, 0.06 + breath * 0.01, prof),
+    lerp(-standYaw * 0.24, -gait.hipYaw * 0.68 * walk, prof),
+    lerp(pose.spineZ - contrapposto * 0.020, 0.0, prof)
   );
   rig.chest.rotation.set(
-    lerp(breath * 0.016 + sp.onset * 0.018, 0.012, prof),
-    lerp(0.03 * (pose.bodyYaw < 0 ? 1 : -1), -gait.hipYaw * 0.28 * walk + entTorsoTurn * 0.35, prof),
+    lerp(breath * 0.015 + sp.onset * 0.016, 0.016, prof),
+    lerp(0.025 * (pose.bodyYaw < 0 ? 1 : -1), -gait.hipYaw * 0.28 * walk, prof),
     0
   );
 
   // 2. Neck & Head:
-  // - Mid-episode walks (`pureSideProf`): body walks in clean side profile (~81°) while head turns a
-  //   gentle, effortless ~16° toward the audience (`-st.dir * 0.28`) so the glowing visor stays connected
-  // - Opening entrance (`entLook`): turns head warmly to look directly at the audience!
-  // - Stopped (`prof == 0`): locks eyes on viewer with natural speaking nods
-  const syllableNod = (sp.onset * 0.075 + peak * 0.07) * (1.0 - 0.75 * prof);
+  // - Walking (`prof == 1`): looks naturally straight ahead along the path (0° neck twist!)
+  //   with a joyful subtle walking head bob!
+  // - Standing (`prof == 0`): locks eyes on audience + semantic sky check-ins & confirmation nods!
+  const syllableNod = (sp.onset * 0.072 + peak * 0.068) * (1.0 - 0.80 * prof);
   const standHeadYaw = -(standYaw + rig.spine.rotation.y + rig.chest.rotation.y) * 0.85;
-  const entHeadYaw = -(rootYaw + rig.hips.rotation.y + rig.spine.rotation.y + rig.chest.rotation.y) * 0.90;
-  const midWalkHeadYaw = -st.dir * 0.28; // ~16° natural glance toward audience while strolling
-  const walkHeadYaw = lerp(midWalkHeadYaw, entHeadYaw, entLook);
-  const headYawTarget = lerp(standHeadYaw + pose.headY, walkHeadYaw, prof);
+  const headYawTarget = lerp(standHeadYaw + pose.headY, 0.0, prof);
+  const walkHeadBob = Math.sin(st.phase * Math.PI * 2.0 - 0.5) * 0.032 * walk;
 
   rig.neck.rotation.set(
-    lerp(pose.headX * 0.42 + syllableNod * 0.42, lerp(0.02, -0.01, entLook), prof),
+    lerp(pose.headX * 0.42 + syllableNod * 0.42, 0.02 + walkHeadBob * 0.4, prof),
     headYawTarget * 0.48,
     0
   );
   rig.head.rotation.set(
-    lerp(pose.headX * 0.58 + syllableNod * 0.68 + breath * 0.012, lerp(0.02, -0.02, entLook) + breath * 0.01, prof),
-    headYawTarget * 0.52 + Math.sin(t * 1.05) * 0.028 * sp.speaking * (1.0 - prof),
-    lerp(pose.headZ, -0.04 * st.dir * entLook, prof)
+    lerp(pose.headX * 0.58 + syllableNod * 0.68 + breath * 0.012, 0.02 + walkHeadBob * 0.6, prof),
+    headYawTarget * 0.52 + Math.sin(t * 1.05) * 0.025 * sp.speaking * (1.0 - prof),
+    lerp(pose.headZ, 0.0, prof)
   );
 
-  // 3. Arms: clean natural counter-swinging human walk arms on ALL walks (including walk-in);
-  //    full expressive two-hand storytelling gestures when stopped & facing camera!
+  // Secondary Pixar spring follow-through on the crown antenna!
+  if (rig.antennaGroup) {
+    const bounce = -gait.hipY * 7.5 * walk + sp.onset * 0.16 + Math.sin(t * 3.1) * 0.04;
+    rig.antennaGroup.rotation.x = clamp01(0.5 + bounce) * 0.36 - 0.18;
+    rig.antennaGroup.rotation.z = -rig.head.rotation.z * 0.65 + Math.sin(t * 2.3) * 0.05;
+  }
+
+  // 3. Arms + Articulated Index Finger
   const armWalkBlend = prof;
-  const walkRShX = gait.armSwing * walk;
-  const walkLShX = -gait.armSwing * walk;
-  const walkRElbX = -0.14 - 0.18 * Math.max(0, -gait.armSwing) * walk;
-  const walkLElbX = -0.14 - 0.18 * Math.max(0, gait.armSwing) * walk;
+  const walkRShX = gait.armSwing * 1.08 * walk;
+  const walkLShX = -gait.armSwing * 1.08 * walk;
+  const walkRElbX = -0.16 - 0.22 * Math.max(0, -gait.armSwing) * walk;
+  const walkLElbX = -0.16 - 0.22 * Math.max(0, gait.armSwing) * walk;
+
+  const rIdxPoint = sem ? sem.rIndexPoint * semW : 0.0;
+  const lIdxPoint = sem ? sem.lIndexPoint * semW : 0.0;
 
   rig.armR.shoulder.rotation.set(
     lerp(pose.rShX, walkRShX, armWalkBlend),
     lerp(pose.rShY, 0.02, armWalkBlend),
-    lerp(pose.rShZ, -0.06, armWalkBlend)
+    lerp(pose.rShZ, -0.07, armWalkBlend)
   );
   rig.armR.elbow.rotation.set(lerp(pose.rElbX, walkRElbX, armWalkBlend), lerp(pose.rElbY, 0.02, armWalkBlend), 0);
-  rig.armR.wrist.rotation.set(lerp(pose.rWristX, -0.04, armWalkBlend), lerp(0.28, 0.02, armWalkBlend), -0.08);
+  rig.armR.wrist.rotation.set(lerp(pose.rWristX, -0.04, armWalkBlend), lerp(0.26, 0.02, armWalkBlend), -0.08);
   rig.armR.fingers.rotation.x = lerp(pose.rFing, -0.32, armWalkBlend);
+  if (rig.armR.indexFinger) {
+    rig.armR.indexFinger.rotation.x = lerp(rig.armR.fingers.rotation.x, 0.05, rIdxPoint);
+  }
 
   rig.armL.shoulder.rotation.set(
     lerp(pose.lShX, walkLShX, armWalkBlend),
     lerp(pose.lShY, -0.02, armWalkBlend),
-    lerp(pose.lShZ, 0.06, armWalkBlend)
+    lerp(pose.lShZ, 0.07, armWalkBlend)
   );
   rig.armL.elbow.rotation.set(lerp(pose.lElbX, walkLElbX, armWalkBlend), lerp(pose.lElbY, -0.02, armWalkBlend), 0);
-  rig.armL.wrist.rotation.set(lerp(pose.lWristX, -0.04, armWalkBlend), lerp(-0.28, -0.02, armWalkBlend), 0.08);
+  rig.armL.wrist.rotation.set(lerp(pose.lWristX, -0.04, armWalkBlend), lerp(-0.26, -0.02, armWalkBlend), 0.08);
   rig.armL.fingers.rotation.x = lerp(pose.lFing, -0.32, armWalkBlend);
+  if (rig.armL.indexFinger) {
+    rig.armL.indexFinger.rotation.x = lerp(rig.armL.fingers.rotation.x, 0.05, lIdxPoint);
+  }
 
-  // 4. Legs: Real 8-keyframe biomechanical walk OR relaxed contrapposto standing stance!
-  const standLeftSoft = Math.max(0, contrapposto) * 0.08;
-  const standRightSoft = Math.max(0, -contrapposto) * 0.08;
+  // 4. Legs: Real 8-keyframe biomechanical walk OR relaxed contrapposto standing stance
+  const standLeftSoft = Math.max(0, contrapposto) * 0.07;
+  const standRightSoft = Math.max(0, -contrapposto) * 0.07;
 
   rig.legL.hip.rotation.set(
-    lerp(-0.03 - standLeftSoft * 0.5, gait.lHip, walk),
-    lerp(0.08, 0.01, walk),
-    lerp(0.045, 0.01, walk)
+    lerp(-0.025 - standLeftSoft * 0.5, gait.lHip, walk),
+    lerp(0.07, 0.01, walk),
+    lerp(0.04, 0.01, walk)
   );
-  rig.legL.knee.rotation.x = lerp(0.05 + standLeftSoft, gait.lKnee, walk);
+  rig.legL.knee.rotation.x = lerp(0.04 + standLeftSoft, gait.lKnee, walk);
   rig.legL.ankle.rotation.x = lerp(-standLeftSoft * 0.4, gait.lAnkle, walk);
 
   rig.legR.hip.rotation.set(
     lerp(-0.02 - standRightSoft * 0.5, gait.rHip, walk),
-    lerp(-0.08, -0.01, walk),
-    lerp(-0.045, -0.01, walk)
+    lerp(-0.07, -0.01, walk),
+    lerp(-0.04, -0.01, walk)
   );
-  rig.legR.knee.rotation.x = lerp(0.04 + standRightSoft, gait.rKnee, walk);
+  rig.legR.knee.rotation.x = lerp(0.035 + standRightSoft, gait.rKnee, walk);
   rig.legR.ankle.rotation.x = lerp(-standRightSoft * 0.4, gait.rAnkle, walk);
 
-  // 5. OLED Visor Face:
-  // - Opening walk-in: warm friendly eyes looking directly at the audience
-  // - Mid-episode pure side-profile walk: neutral engaged eyes looking straight ahead along the path
-  // - Standing & talking: full expressive moods + gaze + 7-band mouth waveform
+  // 5. Pixar-Grade OLED Visor Face (eyebrows, double catchlights, semantic mood & gaze)
   const blink = computeBlink(plan, t);
-  const mood = entLook > 0.35 ? 'happy' : pureSideProf > 0.45 ? 'engaged' : mix < 0.45 ? prev.mood : cur.mood;
+  const baseMood = prof > 0.45 ? 'engaged' : mix < 0.45 ? prev.mood : cur.mood;
+  const mood = sem && semW > 0.35 && sem.moodOverride ? sem.moodOverride : baseMood;
   visorFace.update({
     t,
     mouth: sp.mouth,
     speaking: sp.speaking,
     bands: sp.bands,
     blink,
-    gazeX: (pose.gazeX + Math.sin(t * 0.80) * 0.045) * (1.0 - pureSideProf) - st.dir * 0.14 * pureSideProf,
+    gazeX: (pose.gazeX + Math.sin(t * 0.80) * 0.04) * (1.0 - prof),
     gazeY: pose.gazeY * (1.0 - prof),
     mood,
-    warmth: Math.max(pose.warmth * (1.0 - pureSideProf), 0.55 * entLook),
+    warmth: Math.max(pose.warmth * (1.0 - prof), 0.16 * prof),
+    browRaiseL: sem ? sem.browRaiseL * semW : 0.0,
+    browRaiseR: sem ? sem.browRaiseR * semW : 0.0,
   });
 
   // Chest Arc Core optical bloom
-  const corePulse = 2.1 + 0.45 * breath + sp.mouth * 1.55 + peak * 0.85;
+  const corePulse = 1.85 + 0.40 * breath + sp.mouth * 1.40 + peak * 0.75;
   if (fx.coreOrb?.material) fx.coreOrb.material.emissiveIntensity = corePulse;
-  const haloScale = 0.25 + 0.06 * sp.mouth + 0.03 * breath;
+  const haloScale = 0.24 + 0.055 * sp.mouth + 0.025 * breath;
   if (fx.coreHalo) {
     fx.coreHalo.scale.set(haloScale, haloScale, 1);
-    if (fx.coreHalo.material) fx.coreHalo.material.opacity = 0.64 + 0.28 * sp.mouth;
+    if (fx.coreHalo.material) fx.coreHalo.material.opacity = 0.58 + 0.26 * sp.mouth;
   }
-  if (fx.coreLight) fx.coreLight.intensity = 0.95 + sp.mouth * 0.85 + peak * 0.45;
+  if (fx.coreLight) fx.coreLight.intensity = 0.82 + sp.mouth * 0.72 + peak * 0.38;
 
   if (lights && lights.warmFill) {
-    lights.warmFill.intensity = lerp(0.25, 1.55, Math.max(pose.warmth, 0.40 * entLook));
+    lights.warmFill.intensity = lerp(0.28, 1.35, pose.warmth * (1.0 - prof));
   }
 
   // 6. Camera Framing (TED-talk / Standup 3-level smooth dolly: stage | medium | closeup)
@@ -496,4 +703,13 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
   if (fx.contactShadow) fx.contactShadow.visible = zoom < 0.35;
   camera.position.set(0, camY, camZ + microDolly);
   camera.lookAt(0, targetY, 0);
+
+  return {
+    st,
+    sp,
+    prevMood: prev.mood || 'calm',
+    curMood: cur.mood || 'calm',
+    moodMix: mix,
+    zoom,
+  };
 }

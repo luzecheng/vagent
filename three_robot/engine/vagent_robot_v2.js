@@ -1,16 +1,16 @@
 import * as THREE from '../node_modules/three/build/three.module.js';
 
 /**
- * Build a midnight cinema studio PMREM environment map so the robot's obsidian
- * titanium armor reflects soft moonlight, cool studio strips, and subtle cyan bounce
- * (closing ~80% of the material gap with Blender EEVEE while staying WebGL-fast).
+ * Midnight Cinema Studio PMREM environment map tailored for pearlescent ceramic-white
+ * and midnight-titanium materials: casts crisp moonlight top wrap, cool blue rim,
+ * and subtle warm key bounce so the IP protagonist pops vividly off the night stage.
  */
 export function createNightEnvironmentMap(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   pmrem.compileEquirectangularShader();
 
   const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x060c18);
+  envScene.background = new THREE.Color(0x0c1428);
 
   const addPanel = (color, intensity, w, h, pos, lookAt = [0, 0, 0]) => {
     const mat = new THREE.MeshBasicMaterial({
@@ -23,26 +23,22 @@ export function createNightEnvironmentMap(renderer) {
     envScene.add(mesh);
   };
 
-  // Overhead soft moonlight strip (creates sleek top-of-helmet specular wrap)
-  addPanel(0xd8efff, 3.2, 6.0, 2.2, [0.5, 5.2, 1.2]);
-  // Key studio softbox left-front
-  addPanel(0xeef7ff, 2.4, 3.6, 4.4, [-4.8, 2.6, 3.8]);
-  // Ice-blue rim strip right-back
-  addPanel(0x64d0ff, 3.8, 3.2, 5.0, [4.2, 3.0, -3.5]);
-  // Cyan-teal subtle horizon bounce band
-  addPanel(0x2884b8, 1.5, 10.0, 1.6, [0, -1.6, 4.5]);
-  // Subtle warm fill accent on lower left
-  addPanel(0xffd092, 0.9, 3.0, 2.4, [-3.8, 0.8, 2.5]);
+  // Overhead soft moonlight wrap
+  addPanel(0xe6f2ff, 2.6, 6.5, 2.6, [0.4, 5.4, 1.4]);
+  // Front-left warm-neutral cinema key softbox
+  addPanel(0xfff5e8, 2.2, 4.2, 4.8, [-4.6, 2.8, 4.2]);
+  // Right-back cool moonlight rim strip
+  addPanel(0x7cd6ff, 3.0, 3.6, 5.2, [4.5, 3.2, -3.4]);
+  // Gentle horizon bounce so lower ceramic curves stay sculptural
+  addPanel(0x3a6494, 1.2, 10.0, 1.8, [0, -1.8, 4.5]);
+  // Warm streetlamp bounce accent
+  addPanel(0xffd28c, 1.4, 3.2, 2.8, [3.6, 1.2, 2.4]);
 
   const rt = pmrem.fromScene(envScene, 0.04);
   pmrem.dispose();
   return rt.texture;
 }
 
-/**
- * Create a smooth alpha-safe radial glow texture for Pixar-style optical halation
- * that works cleanly even on fully transparent RGBA canvases.
- */
 function createGlowSpriteTexture(innerRgba, midRgba, outerRgba) {
   const c = document.createElement('canvas');
   c.width = 128;
@@ -60,98 +56,31 @@ function createGlowSpriteTexture(innerRgba, midRgba, outerRgba) {
   return tex;
 }
 
-function createContourTextures({ lines = 50, twist = 0.08, accent = '#d4eeff' } = {}) {
-  const w = 512;
-  const h = 512;
-
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#060a14';
-  ctx.fillRect(0, 0, w, h);
-
-  const bgGrad = ctx.createLinearGradient(0, 0, w, h);
-  bgGrad.addColorStop(0, 'rgba(34, 58, 96, 0.28)');
-  bgGrad.addColorStop(0.5, 'rgba(10, 18, 32, 0.08)');
-  bgGrad.addColorStop(1, 'rgba(46, 82, 130, 0.25)');
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, w, h);
-
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < lines; i++) {
-    const y0 = (i / lines) * h;
-    ctx.beginPath();
-    for (let x = 0; x <= w; x += 16) {
-      const u = x / w;
-      const wave =
-        Math.sin(u * Math.PI * 2 + i * 0.26) * (4.2 + twist * 8.0) +
-        Math.cos(u * Math.PI * 4 - i * 0.14) * 1.8;
-      const y = (y0 + wave + h) % h;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    const alpha = 0.24 + 0.15 * Math.sin(i * 0.7);
-    ctx.strokeStyle = `rgba(220, 238, 255, ${alpha.toFixed(3)})`;
-    ctx.stroke();
-  }
-
-  const map = new THREE.CanvasTexture(c);
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 4;
-
-  const em = document.createElement('canvas');
-  em.width = w;
-  em.height = h;
-  const ectx = em.getContext('2d');
-  ectx.fillStyle = '#000000';
-  ectx.fillRect(0, 0, w, h);
-  ectx.strokeStyle = accent;
-  ectx.lineWidth = 1.25;
-  for (let i = 0; i < lines; i++) {
-    const y0 = (i / lines) * h;
-    ectx.beginPath();
-    for (let x = 0; x <= w; x += 16) {
-      const u = x / w;
-      const wave =
-        Math.sin(u * Math.PI * 2 + i * 0.26) * (4.2 + twist * 8.0) +
-        Math.cos(u * Math.PI * 4 - i * 0.14) * 1.8;
-      const y = (y0 + wave + h) % h;
-      if (x === 0) ectx.moveTo(x, y);
-      else ectx.lineTo(x, y);
-    }
-    ectx.globalAlpha = 0.36;
-    ectx.stroke();
-  }
-  const emissiveMap = new THREE.CanvasTexture(em);
-  emissiveMap.wrapS = THREE.RepeatWrapping;
-  emissiveMap.wrapT = THREE.RepeatWrapping;
-  emissiveMap.colorSpace = THREE.SRGBColorSpace;
-
-  return { map, emissiveMap };
-}
-
-function createVagentArmorMaterial({ lines = 48, twist = 0.10, rimColor = 0xb8e6ff, rimIntensity = 0.92 } = {}) {
-  const { map, emissiveMap } = createContourTextures({ lines, twist });
+/**
+ * Satin pearlescent ceramic-white industrial design material with subtle cool Fresnel rim
+ * so silhouettes read effortlessly against midnight skies while catching warm streetlamp light.
+ */
+function createCeramicShellMaterial({
+  baseHex = 0xeef3fa,
+  roughness = 0.24,
+  metalness = 0.08,
+  clearcoat = 0.82,
+  rimColor = 0xb8e4ff,
+  rimIntensity = 0.24,
+} = {}) {
   const mat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(0x132034),
-    map,
-    emissive: new THREE.Color(0x9bd6ff),
-    emissiveMap,
-    emissiveIntensity: 0.44,
-    metalness: 0.74,
-    roughness: 0.23,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 1.55,
+    color: new THREE.Color(baseHex),
+    roughness,
+    metalness,
+    clearcoat,
+    clearcoatRoughness: 0.14,
+    envMapIntensity: 1.22,
   });
 
   mat.userData.rimUniforms = {
     uRimColor: { value: new THREE.Color(rimColor) },
     uRimIntensity: { value: rimIntensity },
-    uRimPower: { value: 2.45 },
+    uRimPower: { value: 2.8 },
   };
 
   mat.onBeforeCompile = (shader) => {
@@ -177,14 +106,16 @@ function createVagentArmorMaterial({ lines = 48, twist = 0.10, rimColor = 0xb8e6
 }
 
 /**
- * High-DPI OLED Visor Face Renderer v2:
- * Supports 4 moods ('engaged', 'empathy', 'think', 'happy'), smooth gaze tracking,
- * blinking, catchlight sparkle, and 7-band audio-reactive glowing voice waveform.
+ * Pixar-grade High-DPI Curved OLED Visor Face Renderer (v3):
+ * - Big expressive glossy eyes with double specular catchlights
+ * - Dynamic arched eyebrows (curious asymmetric raise, warm lift, empathetic tilt)
+ * - Soft glowing rosy-amber cheek blushes on warm/happy beats
+ * - Crisp 7-band audio-reactive glowing voice-wave / friendly smile mouth
  */
 export class VisorFaceV2 {
   constructor() {
     this.w = 1024;
-    this.h = 384;
+    this.h = 448;
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.w;
     this.canvas.height = this.h;
@@ -205,131 +136,183 @@ export class VisorFaceV2 {
     gazeY = 0,
     mood = 'engaged',
     warmth = 0,
+    browTilt = 0,
+    browRaiseL = 0,
+    browRaiseR = 0,
   }) {
     const { ctx, w, h } = this;
     ctx.clearRect(0, 0, w, h);
 
-    const bg = ctx.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, '#030711');
-    bg.addColorStop(0.5, '#071226');
-    bg.addColorStop(1, '#03060f');
+    // Deep sapphire-obsidian glossy OLED backing
+    const bg = ctx.createRadialGradient(w * 0.5, h * 0.42, 40, w * 0.5, h * 0.5, w * 0.62);
+    bg.addColorStop(0, '#0a1730');
+    bg.addColorStop(0.65, '#050c1d');
+    bg.addColorStop(1, '#02050d');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle OLED micro-scanlines
-    ctx.fillStyle = 'rgba(120, 212, 255, 0.032)';
+    // Very fine OLED micro-texture
+    ctx.fillStyle = 'rgba(130, 215, 255, 0.022)';
     for (let y = 0; y < h; y += 8) ctx.fillRect(0, y, w, 2);
 
-    // Crisp metallic top & bottom visor bezels
-    const edgeGlow = ctx.createLinearGradient(0, 0, 0, h);
-    edgeGlow.addColorStop(0, 'rgba(195, 238, 255, 0.94)');
-    edgeGlow.addColorStop(0.025, 'rgba(110, 215, 255, 0.48)');
-    edgeGlow.addColorStop(0.09, 'rgba(95, 210, 255, 0.0)');
-    edgeGlow.addColorStop(0.91, 'rgba(95, 210, 255, 0.0)');
-    edgeGlow.addColorStop(0.975, 'rgba(110, 215, 255, 0.48)');
-    edgeGlow.addColorStop(1, 'rgba(195, 238, 255, 0.94)');
-    ctx.fillStyle = edgeGlow;
-    ctx.fillRect(0, 0, w, h);
-
-    const gx = gazeX * 58;
-    const gy = -gazeY * 28;
-    const eyeY = h * 0.42 + gy;
-    const eyeSpan = 136;
+    const gx = gazeX * 64;
+    const gy = -gazeY * 34;
+    const eyeY = h * 0.44 + gy;
+    const eyeSpan = 148;
     const open = Math.max(0.06, 1.0 - blink * 0.94);
 
-    const r = Math.round(94 + warmth * 68);
-    const g = Math.round(224 + warmth * 20);
-    const b = Math.round(255 - warmth * 24);
+    // Vivid sky-cyan shifting gently toward warm cream-aqua on warm/sincere moments
+    const r = Math.round(92 + warmth * 82);
+    const g = Math.round(230 + warmth * 16);
+    const b = Math.round(255 - warmth * 26);
     const mainColor = `rgb(${r}, ${g}, ${b})`;
-    const glowColor = `rgba(${r}, ${g}, ${b}, 0.90)`;
+    const glowColor = `rgba(${r}, ${g}, ${b}, 0.92)`;
+
+    // Soft warm-peach cheek blush glows on warm/happy beats
+    const blushA = Math.max(warmth * 0.34, mood === 'happy' ? 0.28 : 0.08);
+    if (blushA > 0.03) {
+      for (const side of [-1, 1]) {
+        const bx = w * 0.5 + side * (eyeSpan + 72) + gx * 0.55;
+        const by = eyeY + 86;
+        const bgGrad = ctx.createRadialGradient(bx, by, 4, bx, by, 68);
+        bgGrad.addColorStop(0, `rgba(255, 168, 138, ${blushA.toFixed(3)})`);
+        bgGrad.addColorStop(0.55, `rgba(255, 145, 128, ${(blushA * 0.38).toFixed(3)})`);
+        bgGrad.addColorStop(1, 'rgba(255, 130, 120, 0)');
+        ctx.fillStyle = bgGrad;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, 68, 36, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const drawBrow = (cx, side) => {
+      const raise = side < 0 ? browRaiseL : browRaiseR;
+      const defaultRaise = mood === 'happy' ? 14 : mood === 'think' ? (side > 0 ? 18 : -6) : mood === 'empathy' ? 8 : 4;
+      const tilt =
+        browTilt !== 0
+          ? browTilt * side
+          : mood === 'empathy'
+            ? -0.24 * side
+            : mood === 'think'
+              ? (side > 0 ? -0.14 : 0.16)
+              : -0.05 * side;
+      ctx.save();
+      ctx.translate(cx, eyeY - 76 - defaultRaise - raise * 26);
+      ctx.rotate(tilt);
+      ctx.lineCap = 'round';
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.85)`;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(-42, 4);
+      ctx.quadraticCurveTo(0, -10, 42, 4);
+      ctx.stroke();
+      ctx.restore();
+    };
 
     const drawEye = (cx, side) => {
       ctx.save();
       ctx.translate(cx, eyeY);
       ctx.shadowColor = glowColor;
-      ctx.shadowBlur = 32;
+      ctx.shadowBlur = 34;
 
       if (mood === 'happy' && blink < 0.35) {
-        const arcH = 40 * open;
+        // Joyful Pixar crescent smile-eyes
+        const arcH = 44 * open;
         ctx.lineCap = 'round';
         ctx.strokeStyle = mainColor;
-        ctx.lineWidth = 23;
+        ctx.lineWidth = 26;
         ctx.beginPath();
-        ctx.moveTo(-55, 14);
-        ctx.quadraticCurveTo(0, -arcH - 18, 55, 14);
+        ctx.moveTo(-60, 16);
+        ctx.quadraticCurveTo(0, -arcH - 22, 60, 16);
         ctx.stroke();
 
         ctx.shadowBlur = 10;
-        ctx.strokeStyle = '#f2fcff';
-        ctx.lineWidth = 9.5;
+        ctx.strokeStyle = '#f5fdff';
+        ctx.lineWidth = 10.5;
         ctx.beginPath();
-        ctx.moveTo(-47, 10);
-        ctx.quadraticCurveTo(0, -arcH - 11, 47, 10);
+        ctx.moveTo(-51, 11);
+        ctx.quadraticCurveTo(0, -arcH - 14, 51, 11);
         ctx.stroke();
       } else {
-        const rx = mood === 'think' ? 48 : 52;
-        const ryBase = mood === 'empathy' ? 30 : mood === 'think' ? 28 : 40;
-        const ry = ryBase * open * (1 + mouth * 0.06);
+        const rx = mood === 'think' ? 52 : 58;
+        const ryBase = mood === 'empathy' ? 40 : mood === 'think' ? 36 : 52;
+        const ry = ryBase * open * (1 + mouth * 0.05);
 
+        // Luminous outer iris glow
         ctx.fillStyle = mainColor;
         ctx.beginPath();
-        ctx.ellipse(0, 0, rx, Math.max(4, ry), 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, rx, Math.max(5, ry), 0, 0, Math.PI * 2);
         ctx.fill();
 
+        // Bright core inner glow
         ctx.shadowBlur = 8;
-        ctx.fillStyle = '#ecfcff';
+        ctx.fillStyle = '#ebfcff';
         ctx.beginPath();
-        ctx.ellipse(gx * 0.06, gy * 0.08 - ry * 0.08, rx * 0.68, Math.max(2, ry * 0.58), 0, 0, Math.PI * 2);
+        ctx.ellipse(gx * 0.07, gy * 0.08 - ry * 0.04, rx * 0.72, Math.max(3, ry * 0.64), 0, 0, Math.PI * 2);
         ctx.fill();
 
+        // Double Pixar specular catchlights for soulful eye contact
         if (open > 0.35) {
           ctx.shadowBlur = 0;
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
           ctx.beginPath();
-          ctx.arc(-15 + gx * 0.05, -ry * 0.32, 9.5, 0, Math.PI * 2);
+          ctx.arc(-18 + gx * 0.05, -ry * 0.34, 12.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.beginPath();
+          ctx.arc(16 + gx * 0.05, ry * 0.24, 5.5, 0, Math.PI * 2);
           ctx.fill();
         }
 
+        // Expressive eyelid shaping
         if (mood === 'empathy' && open > 0.25) {
           ctx.shadowBlur = 0;
-          ctx.fillStyle = '#061020';
+          ctx.fillStyle = '#061022';
           ctx.beginPath();
-          ctx.moveTo(-64, -46);
-          ctx.lineTo(64, -46);
-          ctx.lineTo(64, side < 0 ? -16 : -2);
-          ctx.lineTo(-64, side < 0 ? -2 : -16);
+          ctx.moveTo(-68, -60);
+          ctx.lineTo(68, -60);
+          ctx.lineTo(68, side < 0 ? -24 : -6);
+          ctx.lineTo(-68, side < 0 ? -6 : -24);
           ctx.closePath();
           ctx.fill();
-        } else if (mood === 'think' && side > 0 && open > 0.25) {
-          // Subtle curious asymmetric raised brow on right eye
+        } else if (mood === 'think' && side < 0 && open > 0.25) {
+          // Subtle squinting left eye paired with raised right brow = curious "hmmm?" expression!
           ctx.shadowBlur = 0;
-          ctx.fillStyle = '#061020';
-          ctx.fillRect(-60, -48, 120, 20);
+          ctx.fillStyle = '#061022';
+          ctx.fillRect(-66, -60, 132, 26);
         }
       }
       ctx.restore();
     };
 
-    drawEye(w * 0.5 - eyeSpan + gx, -1);
-    drawEye(w * 0.5 + eyeSpan + gx, 1);
+    const lx = w * 0.5 - eyeSpan + gx;
+    const rxPos = w * 0.5 + eyeSpan + gx;
+    drawEye(lx, -1);
+    drawEye(rxPos, 1);
+    drawBrow(lx, -1);
+    drawBrow(rxPos, 1);
 
-    // --- Audio-reactive luminous voice-wave mouth ---
-    const mouthY = h * 0.74 + gy * 0.35;
-    const mouthHalfW = 152 + mouth * 34;
-    const sampleCount = 38;
-    const ampScale = 4.0 + mouth * 36.0;
+    // --- Expressive Glowing Mouth (friendly smile at rest -> 7-band audio wave while speaking) ---
+    const mouthY = h * 0.75 + gy * 0.30;
+    const mouthHalfW = 112 + mouth * 46;
+    const sampleCount = 36;
+    const ampScale = 3.0 + mouth * 34.0;
 
     ctx.save();
-    ctx.translate(w * 0.5 + gx * 0.44, mouthY);
+    ctx.translate(w * 0.5 + gx * 0.40, mouthY);
     ctx.shadowColor = glowColor;
-    ctx.shadowBlur = 20 + mouth * 18;
+    ctx.shadowBlur = 18 + mouth * 16;
 
     const topPts = [];
     const botPts = [];
+    const smileFactor = mood === 'happy' ? 18 : mood === 'think' ? 2 : 10;
     for (let i = 0; i <= sampleCount; i++) {
       const u = i / sampleCount;
       const x = (u - 0.5) * 2 * mouthHalfW;
-      const env = Math.sin(u * Math.PI) ** 1.35;
+      const env = Math.sin(u * Math.PI) ** 1.3;
       const distC = Math.abs(u - 0.5) * 2;
       const bIdx = Math.min(bands.length - 1, Math.floor(distC * bands.length));
       const bVal = bands[bIdx] || 0;
@@ -337,10 +320,10 @@ export class VisorFaceV2 {
         0.55 * bVal +
         0.30 * mouth +
         0.15 * Math.abs(Math.sin(t * 24.0 + u * Math.PI * 5.0)) * speaking;
-      const smileLift = mood === 'happy' ? -Math.pow(distC, 2) * 14 : 0;
-      const dy = env * (1.9 + ripple * ampScale);
-      topPts.push([x, -dy + smileLift]);
-      botPts.push([x, dy + smileLift]);
+      const smileCurve = -Math.pow(distC, 2) * smileFactor;
+      const dy = env * (1.8 + ripple * ampScale);
+      topPts.push([x, -dy + smileCurve]);
+      botPts.push([x, dy + smileCurve]);
     }
 
     if (mouth > 0.05) {
@@ -349,13 +332,13 @@ export class VisorFaceV2 {
       for (let i = 1; i <= sampleCount; i++) ctx.lineTo(topPts[i][0], topPts[i][1]);
       for (let i = sampleCount; i >= 0; i--) ctx.lineTo(botPts[i][0], botPts[i][1]);
       ctx.closePath();
-      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.26 + 0.30 * mouth).toFixed(3)})`;
+      ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${(0.28 + 0.30 * mouth).toFixed(3)})`;
       ctx.fill();
     }
 
     ctx.lineCap = 'round';
     ctx.strokeStyle = mainColor;
-    ctx.lineWidth = 6.8;
+    ctx.lineWidth = 7.2;
     for (const pts of [topPts, botPts]) {
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1]);
@@ -364,8 +347,8 @@ export class VisorFaceV2 {
     }
 
     ctx.shadowBlur = 6;
-    ctx.strokeStyle = '#f2fdff';
-    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = '#f5feff';
+    ctx.lineWidth = 2.8;
     for (const pts of [topPts, botPts]) {
       ctx.beginPath();
       ctx.moveTo(pts[0][0], pts[0][1] * 0.55);
@@ -378,328 +361,442 @@ export class VisorFaceV2 {
   }
 }
 
-function makeSculptedLimb(topR, midR, botR, length, mat) {
+function makeSculptedLimb(topR, midR, botR, length, mat, { flare = 1.0 } = {}) {
   const pts = [
-    new THREE.Vector2(topR * 0.72, 0),
-    new THREE.Vector2(topR, -length * 0.14),
-    new THREE.Vector2(midR, -length * 0.44),
-    new THREE.Vector2(botR * 1.04, -length * 0.84),
-    new THREE.Vector2(botR * 0.76, -length),
+    new THREE.Vector2(topR * 0.65, 0),
+    new THREE.Vector2(topR * 0.96, -length * 0.12),
+    new THREE.Vector2(midR, -length * 0.45),
+    new THREE.Vector2(botR * flare, -length * 0.85),
+    new THREE.Vector2(botR * 0.82, -length),
   ];
-  return new THREE.Mesh(new THREE.LatheGeometry(pts, 32), mat);
+  return new THREE.Mesh(new THREE.LatheGeometry(pts, 36), mat);
 }
 
 /**
- * Create the cinema-upgraded 3D Vagent Storytelling Robot (v2).
- * Features PMREM metallic reflections, alpha-safe optical bloom sprites on joints & chest core,
- * refined proportions, articulated palms/fingers, and subtle ground contact shadow.
+ * Commercial-Grade IP Animation Protagonist (v3):
+ * - ~3.1-head heroic Pixar / Astro-Bot silhouette (total height ~1.68m, zero stick-man geometry!)
+ * - Satin pearlescent ceramic-white curved shell + matte midnight-titanium recessed joints/bellows
+ *   (ZERO ugly white ball joints!)
+ * - Sculpted wrap-around glossy obsidian OLED visor with eyebrows, catchlights & blush
+ * - Cute compact rounded backpack, sleek tapered forearm gauntlets, articulated index finger
+ *   for semantic pointing/thinking gestures, and sturdy rounded mecha sneaker boots.
  */
 export function createVagentRobotV2() {
   const root = new THREE.Group();
-  root.name = 'vagent_robot_v2';
+  root.name = 'vagent_robot_ip_v3';
 
-  const armorMat = createVagentArmorMaterial({ lines: 48, twist: 0.10, rimColor: 0xc2ebff, rimIntensity: 0.94 });
-  const helmetMat = createVagentArmorMaterial({ lines: 58, twist: 0.04, rimColor: 0xdcf4ff, rimIntensity: 1.06 });
-  const latticeMat = new THREE.MeshStandardMaterial({
-    color: 0x0b1322,
-    metalness: 0.82,
-    roughness: 0.34,
-    emissive: 0x244870,
-    emissiveIntensity: 0.25,
-    envMapIntensity: 1.4,
+  const ceramicMat = createCeramicShellMaterial({
+    baseHex: 0xf0f4fb,
+    roughness: 0.23,
+    metalness: 0.07,
+    clearcoat: 0.84,
+    rimColor: 0xbce6ff,
+    rimIntensity: 0.24,
   });
-  const jointMat = new THREE.MeshStandardMaterial({
-    color: 0xa0ecff,
-    emissive: new THREE.Color(0x52d4ff),
-    emissiveIntensity: 2.6,
-    roughness: 0.14,
-    metalness: 0.1,
+  const helmetMat = createCeramicShellMaterial({
+    baseHex: 0xf4f7fc,
+    roughness: 0.20,
+    metalness: 0.06,
+    clearcoat: 0.90,
+    rimColor: 0xccecff,
+    rimIntensity: 0.28,
+  });
+  const darkJointMat = new THREE.MeshStandardMaterial({
+    color: 0x1d263b,
+    metalness: 0.45,
+    roughness: 0.48,
+    envMapIntensity: 0.95,
+  });
+  const titaniumTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x9aaec9,
+    metalness: 0.78,
+    roughness: 0.28,
+    envMapIntensity: 1.35,
+  });
+  const soleMat = new THREE.MeshStandardMaterial({
+    color: 0x141b2c,
+    metalness: 0.18,
+    roughness: 0.74,
+  });
+  const accentGlowMat = new THREE.MeshStandardMaterial({
+    color: 0x9ef0ff,
+    emissive: new THREE.Color(0x4ed4ff),
+    emissiveIntensity: 2.1,
+    roughness: 0.16,
+    metalness: 0.12,
   });
 
-  const cyanGlowTex = createGlowSpriteTexture(
-    'rgba(220, 250, 255, 0.95)',
-    'rgba(86, 214, 255, 0.42)',
-    'rgba(48, 172, 240, 0.08)'
-  );
   const coreGlowTex = createGlowSpriteTexture(
-    'rgba(235, 252, 255, 1.0)',
-    'rgba(82, 218, 255, 0.56)',
-    'rgba(45, 185, 245, 0.12)'
+    'rgba(235, 252, 255, 0.95)',
+    'rgba(82, 218, 255, 0.48)',
+    'rgba(45, 185, 245, 0.10)'
   );
-
   const makeGlowSprite = (tex, scale, opacity = 0.65) => {
-    const sm = new THREE.SpriteMaterial({
-      map: tex,
-      transparent: true,
-      opacity,
-      depthWrite: false,
-    });
-    const sp = new THREE.Sprite(sm);
+    const sp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+      })
+    );
     sp.scale.set(scale, scale, 1);
     return sp;
   };
 
-  const makeJoint = (r) => {
-    const g = new THREE.Group();
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 18), jointMat);
-    const halo = makeGlowSprite(cyanGlowTex, r * 3.8, 0.52);
-    g.add(orb, halo);
-    return g;
-  };
-
-  // Soft ground contact shadow disc (visible in stage mode to ground feet onto world.py horizon)
+  // Soft ground contact shadow disc grounding boots flush onto the road
   const shadowTex = createGlowSpriteTexture(
-    'rgba(2, 5, 12, 0.72)',
-    'rgba(2, 5, 12, 0.38)',
-    'rgba(2, 5, 12, 0.08)'
+    'rgba(2, 5, 12, 0.74)',
+    'rgba(2, 5, 12, 0.36)',
+    'rgba(2, 5, 12, 0.06)'
   );
   const contactShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.76, 0.34),
+    new THREE.PlaneGeometry(0.84, 0.38),
     new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.85, depthWrite: false })
   );
   contactShadow.rotation.x = -Math.PI * 0.5;
   contactShadow.position.set(0, 0.004, 0.02);
   root.add(contactShadow);
 
-  // --- Hips / Pelvis (y = 0.85) ---
+  // --- Hips / Pelvis (y = 0.68 -> sturdy heroic legs + iconic large expressive head = ~1.68m total) ---
+  const hipsBaseY = 0.68;
   const hips = new THREE.Group();
-  hips.position.set(0, 0.85, 0);
+  hips.position.set(0, hipsBaseY, 0);
   root.add(hips);
 
   const pelvisMesh = new THREE.Mesh(
     new THREE.LatheGeometry(
       [
-        new THREE.Vector2(0.056, -0.09),
-        new THREE.Vector2(0.116, -0.02),
-        new THREE.Vector2(0.136, 0.055),
-        new THREE.Vector2(0.104, 0.11),
-        new THREE.Vector2(0.084, 0.13),
+        new THREE.Vector2(0.06, -0.095),
+        new THREE.Vector2(0.145, -0.025),
+        new THREE.Vector2(0.168, 0.055),
+        new THREE.Vector2(0.142, 0.115),
+        new THREE.Vector2(0.112, 0.135),
       ],
-      36
+      40
     ),
-    armorMat
+    ceramicMat
   );
-  pelvisMesh.scale.set(1.12, 1.0, 0.82);
+  pelvisMesh.scale.set(1.12, 1.0, 0.86);
   hips.add(pelvisMesh);
 
-  // --- Spine & Chest ---
+  // Subtle dark-navy sculpted belt band
+  const beltRing = new THREE.Mesh(new THREE.TorusGeometry(0.144, 0.014, 14, 40), darkJointMat);
+  beltRing.rotation.x = Math.PI * 0.5;
+  beltRing.position.y = 0.095;
+  beltRing.scale.set(1.06, 0.84, 1.0);
+  hips.add(beltRing);
+
+  // --- Spine & Sculpted Ceramic Chest ---
   const spine = new THREE.Group();
-  spine.position.set(0, 0.12, 0);
+  spine.position.set(0, 0.115, 0);
   hips.add(spine);
 
-  const waistMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.080, 0.090, 0.14, 28), latticeMat);
-  waistMesh.position.y = 0.06;
-  waistMesh.scale.set(1.05, 1, 0.82);
-  spine.add(waistMesh);
-
-  const abMesh = new THREE.Mesh(new THREE.SphereGeometry(0.104, 28, 20), armorMat);
-  abMesh.position.set(0, 0.13, 0.01);
-  abMesh.scale.set(1.02, 0.60, 0.84);
-  spine.add(abMesh);
+  // Ribbed dark titanium flexible waist bellows (cleanly hides waist articulation!)
+  for (let b = 0; b < 3; b++) {
+    const bellow = new THREE.Mesh(new THREE.TorusGeometry(0.112 - b * 0.004, 0.017, 12, 32), darkJointMat);
+    bellow.rotation.x = Math.PI * 0.5;
+    bellow.position.y = 0.022 + b * 0.028;
+    bellow.scale.set(1.04, 0.84, 1.0);
+    spine.add(bellow);
+  }
 
   const chest = new THREE.Group();
-  chest.position.set(0, 0.18, 0);
+  chest.position.set(0, 0.105, 0);
   spine.add(chest);
 
+  // Smooth pear-sculpted pearlescent ceramic chest armor
   const torsoMesh = new THREE.Mesh(
     new THREE.LatheGeometry(
       [
-        new THREE.Vector2(0.092, 0.0),
-        new THREE.Vector2(0.148, 0.072),
-        new THREE.Vector2(0.172, 0.172),
-        new THREE.Vector2(0.150, 0.242),
-        new THREE.Vector2(0.086, 0.280),
+        new THREE.Vector2(0.105, 0.0),
+        new THREE.Vector2(0.172, 0.065),
+        new THREE.Vector2(0.205, 0.165),
+        new THREE.Vector2(0.190, 0.255),
+        new THREE.Vector2(0.138, 0.305),
+        new THREE.Vector2(0.096, 0.320),
+      ],
+      44
+    ),
+    ceramicMat
+  );
+  torsoMesh.scale.set(1.10, 1.0, 0.84);
+  chest.add(torsoMesh);
+
+  // Dark ergonomic collar shroud (eliminates any skinny stick-neck appearance!)
+  const collarShroud = new THREE.Mesh(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.118, 0.275),
+        new THREE.Vector2(0.134, 0.312),
+        new THREE.Vector2(0.115, 0.342),
+        new THREE.Vector2(0.088, 0.342),
       ],
       36
     ),
-    armorMat
+    darkJointMat
   );
-  torsoMesh.scale.set(1.16, 1.0, 0.78);
-  chest.add(torsoMesh);
+  collarShroud.scale.set(1.06, 1.0, 0.94);
+  chest.add(collarShroud);
 
-  // Iconic Glowing Chest Arc Core + Optical Bloom Sprite
+  // Cute sleek rounded power backpack on back (gives rich iconic side-profile walking silhouette!)
+  const backpack = new THREE.Group();
+  backpack.position.set(0, 0.175, -0.165);
+  const packShell = new THREE.Mesh(new THREE.CapsuleGeometry(0.095, 0.115, 16, 28), ceramicMat);
+  packShell.scale.set(1.16, 1.0, 0.62);
+  const packTrim = new THREE.Mesh(new THREE.TorusGeometry(0.082, 0.008, 12, 32), titaniumTrimMat);
+  packTrim.position.z = -0.056;
+  packTrim.scale.set(1.12, 1.25, 1.0);
+  const packLight = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.058, 8, 12), accentGlowMat);
+  packLight.position.set(0, 0.01, -0.062);
+  backpack.add(packShell, packTrim, packLight);
+  chest.add(backpack);
+
+  // Iconic Recessed Glowing Chest Heart Core
   const chestCore = new THREE.Group();
-  chestCore.position.set(0, 0.155, 0.126);
+  chestCore.position.set(0, 0.175, 0.164);
   chest.add(chestCore);
 
-  const coreBezel = new THREE.Mesh(
-    new THREE.TorusGeometry(0.043, 0.0065, 16, 36),
-    new THREE.MeshStandardMaterial({
-      color: 0xaadfff,
-      metalness: 0.92,
-      roughness: 0.16,
-      emissive: 0x3ca8e2,
-      emissiveIntensity: 0.65,
-      envMapIntensity: 1.6,
-    })
-  );
-  const coreOrb = new THREE.Mesh(new THREE.SphereGeometry(0.036, 28, 22), jointMat.clone());
-  coreOrb.scale.set(1, 1, 0.45);
-  const coreHalo = makeGlowSprite(coreGlowTex, 0.26, 0.78);
-  coreHalo.position.z = 0.015;
-  chestCore.add(coreBezel, coreOrb, coreHalo);
+  const coreHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.062, 0.018, 32), darkJointMat);
+  coreHousing.rotation.x = Math.PI * 0.5;
+  const coreBezel = new THREE.Mesh(new THREE.TorusGeometry(0.049, 0.007, 16, 36), titaniumTrimMat);
+  coreBezel.position.z = 0.008;
+  const coreOrb = new THREE.Mesh(new THREE.SphereGeometry(0.040, 28, 22), accentGlowMat.clone());
+  coreOrb.scale.set(1, 1, 0.42);
+  coreOrb.position.z = 0.008;
+  const coreHalo = makeGlowSprite(coreGlowTex, 0.25, 0.68);
+  coreHalo.position.z = 0.022;
+  chestCore.add(coreHousing, coreBezel, coreOrb, coreHalo);
 
-  const coreLight = new THREE.PointLight(0x52ccff, 1.15, 1.8, 2);
-  coreLight.position.set(0, 0.16, 0.24);
+  const coreLight = new THREE.PointLight(0x52ccff, 0.85, 1.6, 2);
+  coreLight.position.set(0, 0.18, 0.28);
   chest.add(coreLight);
 
-  // --- Neck & Head ---
+  // --- Compact Sturdy Neck & Iconic Pixar/Astro-Bot Helmet ---
   const neck = new THREE.Group();
-  neck.position.set(0, 0.275, 0);
+  neck.position.set(0, 0.318, 0);
   chest.add(neck);
 
-  const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.056, 0.095, 24), latticeMat);
-  neckMesh.position.y = 0.045;
+  const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.078, 0.082, 28), darkJointMat);
+  neckMesh.position.y = 0.036;
   neck.add(neckMesh);
 
-  const collarRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.068, 0.005, 12, 36),
-    new THREE.MeshStandardMaterial({ color: 0x8be2ff, emissive: 0x52ccff, emissiveIntensity: 1.2, metalness: 0.7, roughness: 0.2 })
-  );
-  collarRing.rotation.x = Math.PI * 0.5;
-  collarRing.position.y = 0.015;
-  neck.add(collarRing);
-
   const head = new THREE.Group();
-  head.position.set(0, 0.095, 0);
+  head.position.set(0, 0.070, 0);
   neck.add(head);
 
-  const helmetRadius = 0.230;
-  const helmetMesh = new THREE.Mesh(new THREE.SphereGeometry(helmetRadius, 56, 40), helmetMat);
-  helmetMesh.position.y = 0.21;
-  helmetMesh.scale.set(1.07, 0.95, 1.02);
+  // Sculpted cushion/pill ceramic helmet (heroic ~3.1-head commercial IP proportion)
+  const helmetRadius = 0.268;
+  const helmetMesh = new THREE.Mesh(new THREE.SphereGeometry(helmetRadius, 64, 48), helmetMat);
+  helmetMesh.position.y = 0.242;
+  helmetMesh.scale.set(1.14, 0.92, 0.98);
   head.add(helmetMesh);
 
+  // Recessed dark sapphire visor frame bezel wrapping cleanly around the curved face
+  const visorBezel = new THREE.Mesh(
+    new THREE.SphereGeometry(
+      helmetRadius * 1.008,
+      56,
+      32,
+      Math.PI * 0.11,
+      Math.PI * 0.78,
+      Math.PI * 0.25,
+      Math.PI * 0.48
+    ),
+    darkJointMat
+  );
+  visorBezel.position.y = 0.238;
+  visorBezel.scale.set(1.14, 0.92, 0.995);
+  head.add(visorBezel);
+
+  // Curved Glossy OLED Face Screen sitting flush inside the bezel
   const visorFace = new VisorFaceV2();
   const visorGeo = new THREE.SphereGeometry(
-    helmetRadius * 1.022,
+    helmetRadius * 1.018,
     56,
-    28,
+    32,
     Math.PI * 0.14,
     Math.PI * 0.72,
-    Math.PI * 0.34,
-    Math.PI * 0.34
+    Math.PI * 0.29,
+    Math.PI * 0.41
   );
   const visorMat = new THREE.MeshPhysicalMaterial({
     map: visorFace.texture,
     emissive: new THREE.Color(0xffffff),
     emissiveMap: visorFace.texture,
-    emissiveIntensity: 1.32,
-    roughness: 0.12,
-    metalness: 0.08,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.10,
-    envMapIntensity: 0.85,
+    emissiveIntensity: 1.24,
+    roughness: 0.10,
+    metalness: 0.06,
+    clearcoat: 0.92,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 0.75,
   });
   const visorMesh = new THREE.Mesh(visorGeo, visorMat);
-  visorMesh.position.y = 0.205;
-  visorMesh.scale.set(1.07, 0.95, 1.03);
+  visorMesh.position.y = 0.238;
+  visorMesh.scale.set(1.14, 0.92, 1.005);
   head.add(visorMesh);
 
+  // Iconic Crown Antenna / Halo Crest (instantly recognizable brand-IP silhouette!)
+  const antennaGroup = new THREE.Group();
+  antennaGroup.position.set(0, 0.478, -0.025);
+  const antBase = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.042, 0.026, 24), titaniumTrimMat);
+  const antCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(0, 0.01, 0),
+    new THREE.Vector3(0, 0.065, -0.028),
+    new THREE.Vector3(0, 0.102, -0.062)
+  );
+  const antStem = new THREE.Mesh(new THREE.TubeGeometry(antCurve, 14, 0.010, 12, false), titaniumTrimMat);
+  const antTip = new THREE.Mesh(new THREE.SphereGeometry(0.022, 20, 16), accentGlowMat);
+  antTip.position.set(0, 0.104, -0.064);
+  antennaGroup.add(antBase, antStem, antTip);
+  head.add(antennaGroup);
+
+  // Layered Ceramic Acoustic Ear-Pods with recessed titanium core & soft cyan trim
   for (const side of [-1, 1]) {
-    const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.025, 28), armorMat);
-    pod.rotation.z = Math.PI * 0.5;
-    pod.position.set(side * 0.244, 0.205, -0.01);
-    const podRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.032, 0.0042, 10, 28),
-      new THREE.MeshBasicMaterial({ color: 0x72dfff })
-    );
-    podRing.rotation.y = Math.PI * 0.5;
-    podRing.position.set(side * 0.257, 0.205, -0.01);
-    head.add(pod, podRing);
+    const ear = new THREE.Group();
+    ear.position.set(side * 0.302, 0.240, -0.012);
+    const outerCup = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.072, 0.036, 32), ceramicMat);
+    outerCup.rotation.z = Math.PI * 0.5;
+    const innerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.042, 28), darkJointMat);
+    innerCore.rotation.z = Math.PI * 0.5;
+    const earRing = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.0055, 12, 32), accentGlowMat);
+    earRing.rotation.y = Math.PI * 0.5;
+    earRing.position.x = side * 0.022;
+    ear.add(outerCup, innerCore, earRing);
+    head.add(ear);
   }
 
-  // --- Articulated 3D Arms ---
+  // --- Sculpted Tapered Ceramic Arms with Articulated Index Finger ---
   function buildArm(side) {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.218, 0.215, 0.0);
+    shoulder.position.set(side * 0.242, 0.240, 0.0);
     chest.add(shoulder);
-    shoulder.add(makeJoint(0.046));
 
+    // Dark recessed mechanical socket (NO glowing white ping-pong balls!)
+    const socket = new THREE.Mesh(new THREE.SphereGeometry(0.052, 24, 18), darkJointMat);
+    shoulder.add(socket);
+
+    // Sleek sculpted pearl-white shoulder pauldron cap
     const pauldron = new THREE.Mesh(
-      new THREE.SphereGeometry(0.068, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
-      armorMat
+      new THREE.SphereGeometry(0.078, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.54),
+      ceramicMat
     );
-    pauldron.position.set(side * 0.015, 0.018, 0);
-    pauldron.rotation.z = -side * 0.44;
+    pauldron.position.set(side * 0.012, 0.020, 0);
+    pauldron.rotation.z = -side * 0.42;
     shoulder.add(pauldron);
 
-    const upperLen = 0.265;
-    shoulder.add(makeSculptedLimb(0.052, 0.049, 0.038, upperLen, armorMat));
+    const upperLen = 0.225;
+    shoulder.add(makeSculptedLimb(0.056, 0.054, 0.045, upperLen, ceramicMat));
 
     const elbow = new THREE.Group();
     elbow.position.set(0, -upperLen, 0);
     shoulder.add(elbow);
-    elbow.add(makeJoint(0.036));
+    const elbowJoint = new THREE.Mesh(new THREE.SphereGeometry(0.042, 22, 16), darkJointMat);
+    elbow.add(elbowJoint);
 
-    const foreLen = 0.245;
-    elbow.add(makeSculptedLimb(0.042, 0.044, 0.030, foreLen, armorMat));
+    const foreLen = 0.215;
+    // Sleek gently flared futuristic gauntlet forearm
+    elbow.add(makeSculptedLimb(0.046, 0.054, 0.052, foreLen, ceramicMat, { flare: 1.06 }));
+
+    // Delicate glowing cyan wrist cuff hairline
+    const wristRing = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.0045, 10, 28), accentGlowMat);
+    wristRing.rotation.x = Math.PI * 0.5;
+    wristRing.position.y = -foreLen + 0.024;
+    elbow.add(wristRing);
 
     const wrist = new THREE.Group();
     wrist.position.set(0, -foreLen, 0);
     elbow.add(wrist);
-    wrist.add(makeJoint(0.025));
+    wrist.add(new THREE.Mesh(new THREE.SphereGeometry(0.032, 18, 14), darkJointMat));
 
     const hand = new THREE.Group();
     wrist.add(hand);
 
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.070, 0.022), armorMat);
-    palm.position.set(0, -0.042, 0);
+    // Rounded Pixar sculpted ceramic hand palm
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.048, 24, 18), ceramicMat);
+    palm.scale.set(1.06, 1.15, 0.62);
+    palm.position.set(0, -0.044, 0);
     hand.add(palm);
 
-    const fingers = new THREE.Group();
-    fingers.position.set(0, -0.075, 0);
-    hand.add(fingers);
+    // Articulated index finger (separated so pointing / thinking-temple gestures read crisply!)
+    const indexFinger = new THREE.Group();
+    indexFinger.position.set(-side * 0.020, -0.078, 0.004);
+    const idxMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.0115, 0.046, 8, 12), ceramicMat);
+    idxMesh.position.y = -0.028;
+    indexFinger.add(idxMesh);
+    hand.add(indexFinger);
 
-    for (let f = 0; f < 4; f++) {
-      const fx = -0.021 + f * 0.014;
-      const flen = f === 1 || f === 2 ? 0.056 : 0.046;
-      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.006, flen * 0.72, 6, 10), armorMat);
-      finger.position.set(fx, -flen * 0.5, 0);
+    // Remaining 3 grouped rounded fingers
+    const fingers = new THREE.Group();
+    fingers.position.set(0, -0.078, 0);
+    hand.add(fingers);
+    for (let f = 0; f < 3; f++) {
+      const fx = side * (0.002 + f * 0.017);
+      const flen = f === 0 ? 0.044 : f === 1 ? 0.040 : 0.033;
+      const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0105, flen, 8, 12), ceramicMat);
+      finger.position.set(fx, -flen * 0.60, 0);
       fingers.add(finger);
     }
 
     const thumb = new THREE.Group();
-    thumb.position.set(-side * 0.030, -0.034, 0.012);
-    thumb.rotation.set(0.15, side * 0.35, -side * 0.55);
-    const thumbMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.0068, 0.032, 6, 10), armorMat);
-    thumbMesh.position.y = -0.02;
+    thumb.position.set(-side * 0.042, -0.038, 0.016);
+    thumb.rotation.set(0.18, side * 0.35, -side * 0.58);
+    const thumbMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.0115, 0.032, 8, 12), ceramicMat);
+    thumbMesh.position.y = -0.020;
     thumb.add(thumbMesh);
     hand.add(thumb);
 
-    return { shoulder, elbow, wrist, hand, fingers, thumb };
+    return { shoulder, elbow, wrist, hand, fingers, indexFinger, thumb };
   }
 
   const armL = buildArm(1);
   const armR = buildArm(-1);
 
-  // --- Articulated 3D Legs ---
+  // --- Sturdy Sculpted Legs & Chunky Rounded Sci-Fi Sneaker Boots ---
   function buildLeg(side) {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.115, -0.02, 0);
+    hip.position.set(side * 0.122, -0.035, 0);
     hips.add(hip);
-    hip.add(makeJoint(0.047));
+    hip.add(new THREE.Mesh(new THREE.SphereGeometry(0.056, 22, 16), darkJointMat));
 
-    const thighLen = 0.40;
-    hip.add(makeSculptedLimb(0.068, 0.074, 0.050, thighLen, armorMat));
+    const thighLen = 0.285;
+    hip.add(makeSculptedLimb(0.078, 0.080, 0.062, thighLen, ceramicMat));
 
     const knee = new THREE.Group();
     knee.position.set(0, -thighLen, 0);
     hip.add(knee);
-    knee.add(makeJoint(0.043));
+    knee.add(new THREE.Mesh(new THREE.SphereGeometry(0.054, 22, 16), darkJointMat));
 
-    const shinLen = 0.37;
-    knee.add(makeSculptedLimb(0.054, 0.058, 0.038, shinLen, armorMat));
+    // Subtle contoured titanium knee-pad shield (clean industrial design, zero glowing white balls!)
+    const kneeCap = new THREE.Mesh(new THREE.SphereGeometry(0.046, 20, 14, 0, Math.PI, 0, Math.PI), titaniumTrimMat);
+    kneeCap.position.set(0, 0, 0.018);
+    knee.add(kneeCap);
+
+    const shinLen = 0.275;
+    // Gently flared Astro-Bot style lower boot leg
+    knee.add(makeSculptedLimb(0.062, 0.072, 0.076, shinLen, ceramicMat, { flare: 1.08 }));
 
     const ankle = new THREE.Group();
     ankle.position.set(0, -shinLen, 0);
     knee.add(ankle);
 
-    const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.09, 10, 16), armorMat);
-    foot.rotation.x = Math.PI * 0.5;
-    foot.scale.set(1.0, 1.0, 0.58);
-    foot.position.set(0, -0.03, 0.036);
-    ankle.add(foot);
+    // Chunky rounded sneaker-mecha boot: white ceramic upper + dark rubber sole + cyan heel accent
+    const bootUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.092, 14, 24), ceramicMat);
+    bootUpper.rotation.x = Math.PI * 0.5;
+    bootUpper.scale.set(1.06, 1.0, 0.72);
+    bootUpper.position.set(0, -0.030, 0.044);
+    ankle.add(bootUpper);
+
+    const bootSole = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.098, 12, 24), soleMat);
+    bootSole.rotation.x = Math.PI * 0.5;
+    bootSole.scale.set(1.08, 1.0, 0.34);
+    bootSole.position.set(0, -0.062, 0.044);
+    ankle.add(bootSole);
+
+    const heelStrip = new THREE.Mesh(new THREE.TorusGeometry(0.054, 0.005, 10, 24), accentGlowMat);
+    heelStrip.rotation.x = Math.PI * 0.5;
+    heelStrip.position.set(0, -0.012, 0.005);
+    ankle.add(heelStrip);
 
     return { hip, knee, ankle };
   }
@@ -709,14 +806,14 @@ export function createVagentRobotV2() {
 
   return {
     root,
-    rig: { hips, spine, chest, neck, head, armL, armR, legL, legR },
+    rig: { hips, hipsBaseY, spine, chest, neck, head, antennaGroup, armL, armR, legL, legR },
     visorFace,
     fx: {
       coreOrb,
       coreHalo,
       coreLight,
       contactShadow,
-      armorMat,
+      armorMat: ceramicMat,
       helmetMat,
     },
   };

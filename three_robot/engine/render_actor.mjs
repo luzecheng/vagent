@@ -17,7 +17,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -51,6 +52,9 @@ function parseArgs(argv) {
   const opts = {
     plan: null,
     outDir: null,
+    stageMp4: null,
+    stageWorld: false,
+    jpegQuality: 92,
     width: 1080,
     height: 1920,
     fps: 30,
@@ -66,7 +70,16 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--plan') opts.plan = path.resolve(argv[++i]);
     else if (a === '--out-dir') opts.outDir = path.resolve(argv[++i]);
-    else if (a === '--width') opts.width = Number(argv[++i]);
+    else if (a === '--stage-mp4') {
+      opts.stageMp4 = path.resolve(argv[++i]);
+      opts.stageWorld = true;
+      opts.transparent = false;
+    } else if (a === '--stage-world') {
+      opts.stageWorld = true;
+      opts.transparent = false;
+    } else if (a === '--jpeg-quality') {
+      opts.jpegQuality = Math.max(75, Math.min(98, Number(argv[++i]) || 92));
+    } else if (a === '--width') opts.width = Number(argv[++i]);
     else if (a === '--height') opts.height = Number(argv[++i]);
     else if (a === '--fps') opts.fps = Number(argv[++i]);
     else if (a === '--opaque') opts.transparent = false;
@@ -77,10 +90,80 @@ function parseArgs(argv) {
     else if (a === '--clip') opts.clip = parseClip(argv[++i]);
     else if (a === '--no-fast-png') opts.fastPng = false;
   }
+  if (!opts.outDir && opts.stageMp4) {
+    opts.outDir = path.dirname(opts.stageMp4);
+  }
   if (!opts.plan || !opts.outDir) {
-    throw new Error('Required arguments: --plan <path> --out-dir <dir>');
+    throw new Error('Required arguments: --plan <path> --out-dir <dir> (or --stage-mp4 <path>)');
   }
   return opts;
+}
+
+function hasVideoToolbox() {
+  if (process.platform !== 'darwin') return false;
+  if (process.env.VAGENT_DISABLE_VIDEOTOOLBOX === '1') return false;
+  try {
+    const res = spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf-8', timeout: 4000 });
+    return res.status === 0 && (res.stdout || '').includes('h264_videotoolbox');
+  } catch {
+    return false;
+  }
+}
+
+function spawnShardEncoder(outPath, fps, useVt) {
+  const codecArgs = useVt
+    ? ['-c:v', 'h264_videotoolbox', '-b:v', '16M', '-profile:v', 'high', '-allow_sw', '1']
+    : ['-c:v', 'libx264', '-preset', 'fast', '-crf', '16'];
+  const args = [
+    '-v', 'error',
+    '-y',
+    '-f', 'image2pipe',
+    '-vcodec', 'mjpeg',
+    '-framerate', String(fps),
+    '-i', '-',
+    ...codecArgs,
+    '-pix_fmt', 'yuv420p',
+    '-r', String(fps),
+    outPath,
+  ];
+  const proc = spawn('ffmpeg', args, { stdio: ['pipe', 'ignore', 'pipe'] });
+  let stderrBuf = '';
+  proc.stderr.on('data', (c) => { stderrBuf += c.toString(); });
+  const exitPromise = new Promise((resolve, reject) => {
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`ffmpeg shard encode failed (${code}): ${stderrBuf}`));
+    });
+  });
+  return { proc, exitPromise };
+}
+
+function concatShardVideos(shardPaths, finalOutPath) {
+  const tmpFinal = `${finalOutPath}.part.mp4`;
+  if (shardPaths.length === 1) {
+    fs.renameSync(shardPaths[0], finalOutPath);
+    return;
+  }
+  const listPath = `${finalOutPath}.shards.txt`;
+  const lines = shardPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n') + '\n';
+  fs.writeFileSync(listPath, lines, 'utf-8');
+  try {
+    const res = spawnSync(
+      'ffmpeg',
+      ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', tmpFinal],
+      { encoding: 'utf-8' }
+    );
+    if (res.status !== 0) {
+      throw new Error(`ffmpeg concat failed (${res.status}): ${res.stderr}`);
+    }
+    fs.renameSync(tmpFinal, finalOutPath);
+  } finally {
+    try { fs.unlinkSync(listPath); } catch {}
+    for (const p of shardPaths) {
+      try { fs.unlinkSync(p); } catch {}
+    }
+  }
 }
 
 const MIME = {
@@ -190,9 +273,10 @@ class CDPClient {
   }
 }
 
-async function runWorker(workerIdx, jobs, opts, port, progress) {
+async function runWorker(workerIdx, jobs, opts, port, progress, shardConfig = null) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), `vagent-three3d-w${workerIdx}-`));
   let chromeProc;
+  let encoder = null;
   try {
     const launched = await launchChrome(tmpDir, opts.width, opts.height);
     chromeProc = launched.proc;
@@ -215,7 +299,9 @@ async function runWorker(workerIdx, jobs, opts, port, progress) {
       });
     }
 
-    const url = `http://127.0.0.1:${port}/engine/index.html?w=${opts.width}&h=${opts.height}&transparent=${opts.transparent ? 1 : 0}&plan=/__plan.json`;
+    const url =
+      `http://127.0.0.1:${port}/engine/index.html?w=${opts.width}&h=${opts.height}` +
+      `&transparent=${opts.transparent ? 1 : 0}&stage=${opts.stageWorld ? 1 : 0}&plan=/__plan.json`;
     await cdp.send('Page.navigate', { url });
 
     let ready = false;
@@ -232,14 +318,19 @@ async function runWorker(workerIdx, jobs, opts, port, progress) {
     }
     if (!ready) throw new Error(`Worker ${workerIdx}: timed out waiting for Three3D engine __ready`);
 
-    const shotParams = {
-      format: 'png',
-      fromSurface: true,
-      optimizeForSpeed: opts.fastPng,
-    };
-    if (opts.clip) {
+    const pipeMode = Boolean(shardConfig && shardConfig.shardOutMp4);
+    if (pipeMode) {
+      encoder = spawnShardEncoder(shardConfig.shardOutMp4, opts.fps, shardConfig.useVt);
+    }
+
+    const shotParams = pipeMode
+      ? { format: 'jpeg', quality: opts.jpegQuality, fromSurface: true }
+      : { format: 'png', fromSurface: true, optimizeForSpeed: opts.fastPng };
+    if (!pipeMode && opts.clip) {
       shotParams.clip = opts.clip;
     }
+
+    const modeTag = pipeMode ? `stage3d-pipe/${shardConfig.useVt ? 'vt' : 'x264'}` : 'actor';
 
     for (const job of jobs) {
       await cdp.send('Runtime.evaluate', {
@@ -247,24 +338,41 @@ async function runWorker(workerIdx, jobs, opts, port, progress) {
         returnByValue: true,
       });
       const shot = await cdp.send('Page.captureScreenshot', shotParams);
-      // Atomic write via temp suffix prevents partially written PNGs if interrupted
-      const tmpOut = `${job.outPath}.part`;
-      fs.writeFileSync(tmpOut, Buffer.from(shot.data, 'base64'));
-      fs.renameSync(tmpOut, job.outPath);
+      const buf = Buffer.from(shot.data, 'base64');
+      if (pipeMode) {
+        if (!encoder.proc.stdin.write(buf)) {
+          await once(encoder.proc.stdin, 'drain');
+        }
+      } else {
+        // Atomic write via temp suffix prevents partially written PNGs if interrupted
+        const tmpOut = `${job.outPath}.part`;
+        fs.writeFileSync(tmpOut, buf);
+        fs.renameSync(tmpOut, job.outPath);
+      }
       progress.done++;
       if (progress.total >= 30 && (progress.done % 90 === 0 || progress.done === progress.total)) {
         const dt = ((Date.now() - progress.t0) / 1000).toFixed(1);
         const fps = (progress.done / Math.max(0.01, (Date.now() - progress.t0) / 1000)).toFixed(1);
         console.log(
-          `Three3D actor ${progress.done}/${progress.total} frames ` +
+          `Three3D ${modeTag} ${progress.done}/${progress.total} frames ` +
           `(${dt}s, ${fps} fps, workers=${progress.workers}` +
-          (opts.clip ? `, roi=${opts.clip.width}x${opts.clip.height}` : '') + ')'
+          (!pipeMode && opts.clip ? `, roi=${opts.clip.width}x${opts.clip.height}` : '') + ')'
         );
       }
     }
 
+    if (pipeMode && encoder) {
+      encoder.proc.stdin.end();
+      await encoder.exitPromise;
+      encoder = null;
+    }
+
     cdp.close();
   } finally {
+    if (encoder) {
+      try { encoder.proc.stdin.end(); } catch {}
+      try { encoder.proc.kill('SIGTERM'); } catch {}
+    }
     if (chromeProc) {
       chromeProc.kill('SIGTERM');
       await new Promise((r) => setTimeout(r, 200));
@@ -279,6 +387,9 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const plan = JSON.parse(fs.readFileSync(opts.plan, 'utf-8'));
   fs.mkdirSync(opts.outDir, { recursive: true });
+  if (opts.stageMp4) {
+    fs.mkdirSync(path.dirname(opts.stageMp4), { recursive: true });
+  }
 
   const jobs = [];
   if (opts.times && opts.times.length > 0) {
@@ -287,6 +398,11 @@ async function main() {
         t: opts.times[i],
         outPath: path.join(opts.outDir, `qa_${String(i).padStart(3, '0')}.png`),
       });
+    }
+  } else if (opts.stageMp4) {
+    const totalFrames = opts.endFrame !== null ? opts.endFrame : Math.max(1, Math.ceil(plan.duration * opts.fps));
+    for (let i = opts.startFrame; i < totalFrames; i++) {
+      jobs.push({ t: i / opts.fps, outPath: null });
     }
   } else {
     const totalFrames = opts.endFrame !== null ? opts.endFrame : Math.max(1, Math.ceil(plan.duration * opts.fps));
@@ -314,12 +430,36 @@ async function main() {
 
   const { server, port } = await startServer(opts.plan, plan.glb_model || null);
   const progress = { done: 0, total: jobs.length, t0: Date.now(), workers: activeShards.length };
+  const useVt = opts.stageMp4 ? hasVideoToolbox() : false;
+  const shardPaths = opts.stageMp4
+    ? activeShards.map((_, idx) => `${opts.stageMp4}.shard_${String(idx).padStart(2, '0')}.mp4`)
+    : [];
 
   try {
-    await Promise.all(activeShards.map((shard, idx) => runWorker(idx, shard, opts, port, progress)));
+    await Promise.all(
+      activeShards.map((shard, idx) =>
+        runWorker(
+          idx,
+          shard,
+          opts,
+          port,
+          progress,
+          opts.stageMp4 ? { shardOutMp4: shardPaths[idx], useVt } : null
+        )
+      )
+    );
+    if (opts.stageMp4) {
+      concatShardVideos(shardPaths, opts.stageMp4);
+    }
     const elapsed = ((Date.now() - progress.t0) / 1000).toFixed(1);
     if (opts.times && opts.times.length > 0) {
       console.log(`Three3D rendered ${jobs.length} QA frames in ${elapsed}s`);
+    } else if (opts.stageMp4) {
+      const fps = (jobs.length / Math.max(0.01, (Date.now() - progress.t0) / 1000)).toFixed(1);
+      console.log(
+        `Three3D stage3d-pipe complete: ${jobs.length} frames in ${elapsed}s (${fps} fps, ` +
+        `workers=${activeShards.length}, codec=${useVt ? 'h264_videotoolbox' : 'libx264'}) -> ${opts.stageMp4}`
+      );
     } else {
       const fps = (jobs.length / Math.max(0.01, (Date.now() - progress.t0) / 1000)).toFixed(1);
       console.log(
@@ -329,11 +469,16 @@ async function main() {
       );
     }
   } finally {
+    if (typeof server.closeAllConnections === 'function') {
+      server.closeAllConnections();
+    }
     server.close();
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

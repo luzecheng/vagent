@@ -199,6 +199,7 @@ def _render_beats_py(shots: list[dict[str, Any]], actor: str) -> str:
         "STEADY_CAMERA = True",
         "MICRO_SFX = True",
         'THREE3D_STYLE = "stage"',
+        "THREE3D_FULL_STAGE = True",
         "THREE3D_WALK_IN = True",
         "THREE3D_PACE = True",
         "",

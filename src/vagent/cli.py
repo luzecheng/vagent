@@ -112,15 +112,26 @@ def main(argv=None) -> int:
     repair_target.add_argument("--at", type=float, help="time in seconds on the original video")
     repair_audio.add_argument("--wav", type=Path, help="a local recording of the selected sentence")
     repair_audio.add_argument("--out", type=Path, help="new revision folder")
-    ep_scaf = ep_sub.add_parser("scaffold", help="scaffold a schema-valid storyboard.json + robot2/beats.py from raw script")
+    ep_scaf = ep_sub.add_parser("scaffold", help="scaffold a schema-valid storyboard.json + robot2/beats.py (or full --auto director run)")
     ep_scaf.add_argument("script", nargs="?", help="raw script .txt/.md path (or - for stdin)")
     ep_scaf.add_argument("--text", help="raw script text inline")
+    ep_scaf.add_argument("--en-script", type=Path, help="optional English script .txt/.md path to align 1:1 with zh shots")
     ep_scaf.add_argument("--out", type=Path, help="target episode directory (default output/YYYY-MM-DD_<title>)")
     ep_scaf.add_argument("--title", help="override episode title")
     ep_scaf.add_argument("--actor", choices=["three3d", "2d"], default="three3d")
     ep_scaf.add_argument("--max-chars", type=int, default=58, help="target max characters per shot")
     ep_scaf.add_argument("--no-beats", action="store_true", help="skip generating robot2/beats.py")
     ep_scaf.add_argument("--overwrite", action="store_true", help="overwrite existing storyboard.json")
+    ep_scaf.add_argument("--auto", action="store_true",
+                         help="run full 5-stage Autonomous Director: EN transcreation -> TTS -> 6-act manim_kit -> --qa-frames self-heal -> Fast3D render + derivatives")
+    ep_scaf.add_argument("--lang", choices=["zh", "en", "all"], default="all", help="languages to produce in --auto mode (default: all)")
+    ep_scaf.add_argument("--tts", choices=["final", "fast"], default="final", help="Chinese TTS channel in --auto mode (default: final)")
+    ep_scaf.add_argument("--fast-hook", action=argparse.BooleanOptionalAction, default=True,
+                         help="0.3s viral fast-hook opening in --auto mode (default: enabled)")
+    ep_scaf.add_argument("--archive", action="store_true", help="tidy episode folder via clean_output.py after --auto render")
+    ep_scaf.add_argument("--keep-audio", action=argparse.BooleanOptionalAction, default=True,
+                         help="with --archive, preserve reusable voice*.wav + timeline*.json")
+    ep_scaf.add_argument("--no-llm", action="store_true", help="disable local CLI LLM transcreation / repair in --auto mode")
     ep_scaf.add_argument("--json", dest="as_json", action="store_true", help="machine-readable JSON summary")
 
     vis = sub.add_parser("visual", help="plan a general visual treatment and render a 20-30s sample")
@@ -253,6 +264,39 @@ def main(argv=None) -> int:
             cfg = configmod.load()
             parsed_title, _ = extract_title_and_paragraphs(raw_script)
             target_dir = args.out or default_output_dir(Path(cfg["paths"]["output"]), args.title or parsed_title or stem_title)
+            if args.auto:
+                from .episode.director import run_autonomous_director
+
+                en_text = args.en_script.expanduser().read_text(encoding="utf-8") if args.en_script else None
+                langs_tuple = ("zh", "en") if args.lang == "all" else (args.lang,)
+                try:
+                    res = run_autonomous_director(
+                        raw_script,
+                        target_dir,
+                        title=args.title,
+                        en_script_text=en_text,
+                        langs=langs_tuple,
+                        tts=args.tts,
+                        actor=args.actor,
+                        fast_hook=bool(args.fast_hook),
+                        archive=bool(args.archive),
+                        keep_audio=bool(args.keep_audio),
+                        use_llm=not bool(args.no_llm),
+                        overwrite=bool(args.overwrite),
+                        max_chars_per_shot=args.max_chars,
+                    )
+                except (OSError, ValueError, FileExistsError, RuntimeError) as exc:
+                    print(f"auto-director 失败：{exc}", file=sys.stderr)
+                    return 1
+                if args.as_json:
+                    print(json.dumps(res, ensure_ascii=False, indent=2))
+                else:
+                    print(f"✅ 全自动导演编排完成：{res['folder']}（耗时 {res['elapsed_s']}s）")
+                    for out_p in res["outputs"]:
+                        print(f"  成片：{out_p}")
+                    for lg, dv in res.get("derivatives", {}).items():
+                        print(f"  副产品 ({lg})：{dv.get('highlight_mp4')} + {len(dv.get('covers', []))} 张高 CTR 封面")
+                return 0
             try:
                 res = scaffold_episode(
                     raw_script,

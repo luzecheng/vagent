@@ -39,6 +39,15 @@ def clean(d: Path, go: bool, *, keep_audio: bool = False) -> None:
     keep += ([d / "publish_notes.md"] if (d / "publish_notes.md").exists() else [])
     names = {k.name for k in keep}
 
+    # Preserve viral derivatives (15-25s highlight clips + high-CTR cover variants) if present
+    deriv_src = d / "robot2" / "derivatives"
+    deriv_dst = d / "derivatives"
+    kept_derivs: list[Path] = []
+    if deriv_src.is_dir():
+        kept_derivs = [p for p in sorted(deriv_src.iterdir()) if p.is_file()]
+    elif deriv_dst.is_dir():
+        kept_derivs = [p for p in sorted(deriv_dst.iterdir()) if p.is_file()]
+
     kept_audio: list[Path] = []
     if keep_audio:
         for rel in AUDIO_TOP:
@@ -54,22 +63,36 @@ def clean(d: Path, go: bool, *, keep_audio: bool = False) -> None:
                 names.add("build")
 
     all_kept_display = [p.relative_to(d).as_posix() for p in keep + kept_audio]
+    if kept_derivs:
+        all_kept_display.append(f"derivatives/ ({len(kept_derivs)} files)")
     print(f"{d.name}: 保留 {all_kept_display}")
     if not go:
         return
     for k in keep:                        # videos inside robot2/ come up to the folder's top level
         if k.parent != d:
             k.rename(d / k.name)
+    if deriv_src.is_dir() and kept_derivs:
+        deriv_dst.mkdir(parents=True, exist_ok=True)
+        for p in kept_derivs:
+            p.rename(deriv_dst / p.name)
     # Trash heavy frame-cache directories directly (instant + avoids trashing thousands of PNGs one by one)
     heavy_dirs: list[Path] = []
     for sub in sorted(d.rglob("*")):
-        if sub.is_dir() and (sub.name.startswith("three3d_cache_") or sub.name.startswith("manim_cache_")):
+        if sub.is_dir() and (
+            sub.name.startswith("three3d_cache_")
+            or sub.name.startswith("three3d_stage_cache_")
+            or sub.name.startswith("manim_cache_")
+        ):
             if not any(sub.is_relative_to(hd) for hd in heavy_dirs):
                 heavy_dirs.append(sub)
     if heavy_dirs:
         _trash_paths(heavy_dirs)
 
     keep_files: set[Path] = {d / k.name for k in keep}
+    if deriv_dst.is_dir():
+        for p in deriv_dst.iterdir():
+            if p.is_file():
+                keep_files.add(p)
     if keep_audio:
         for rel in AUDIO_TOP:
             if (d / rel).exists():

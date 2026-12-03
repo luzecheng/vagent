@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import wave
 from pathlib import Path
 from typing import Any
@@ -249,6 +250,161 @@ def _compute_blink_times(duration: float, shot_starts: list[float]) -> list[floa
     return sorted(blinks)
 
 
+SEMANTIC_CUE_KINDS = (
+    "compare_ab",
+    "think_temple",
+    "sky_guide",
+    "count_steps",
+    "heart_sincere",
+)
+
+_RE_COMPARE_AB = re.compile(
+    r"(\bvs\.?\b|\bversus\b|\binstead of\b|\brather than\b|\bcompare\b|\bbetter than\b|"
+    r"flat\s+cutout|还是|而不是|不是.+而是|相比|对比|一边.+一边|一面.+一面|\d+\s*[万千百亿%元块]?\s*(?:vs|对|比|还是)\s*\d+)",
+    re.IGNORECASE,
+)
+_RE_THINK_TEMPLE = re.compile(
+    r"(问自己|想一想|仔细想|思考|试想|为什么|难道|有没有想过|一个问题|你会发现|"
+    r"\bask yourself\b|\bwhy\s+settle\b|\bimagine\b|\bthink about\b|\bwonder\b|\bquestion\b)",
+    re.IGNORECASE,
+)
+_RE_SKY_GUIDE = re.compile(
+    r"(你看|看看|画面|图表|数据|曲线|结构|上方|动画|模型|演示|看板|榜单|"
+    r"\blook at\b|\bsee how\b|\bchart\b|\bgraph\b|\bdiagram\b|\blive 3d\b|\breal-time\b|\btalking narrator\b|\bscreen\b|\bvisual\b)",
+    re.IGNORECASE,
+)
+_RE_COUNT_STEPS = re.compile(
+    r"(第一|第二|第三|第四|首先|其次|最后|步骤|三点|两点|三条|"
+    r"\bfirst\b|\bsecond\b|\bthird\b|\bstep\s*[1-4]\b|\b1\.|\b2\.|\b3\.)",
+    re.IGNORECASE,
+)
+_RE_HEART_SINCERE = re.compile(
+    r"(其实|真诚|实用|排场|本质|真正|核心|记住|关键是|说到底|真心|"
+    r"\bhonestly\b|\bpractical\b|\bmatters\b|\bcore\b|\bheart\b|\btruth\b|\bremember\b|\bauthenti)",
+    re.IGNORECASE,
+)
+
+
+def extract_semantic_cues(
+    shots_raw: list[dict[str, Any]],
+    duration: float,
+    *,
+    has_sky_overlay: bool = True,
+    cover_end: float = 1.55,
+    walk_segments: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Extract time-stamped semantic gesture & gaze anchors from subtitles + visual keyframes.
+
+    Kinds:
+      - ``compare_ab``: left hand holds low (option A) -> right hand raises higher (option B)
+      - ``think_temple``: right index finger taps temple + curious head tilt + asymmetric brow
+      - ``sky_guide``: look up at Manim sky animation -> return eye contact -> friendly nod
+      - ``count_steps``: rhythmic open-hand enumeration beats
+      - ``heart_sincere``: left hand over glowing heart core + warm open right hand
+    """
+    cues: list[dict[str, Any]] = []
+    min_start = max(0.25, float(cover_end) * 0.72)
+    walks = list(walk_segments or [])
+
+    def _overlaps(t0: float, t1: float, pad: float = 0.25) -> bool:
+        return any(not (t1 + pad <= c["t_start"] or t0 - pad >= c["t_end"]) for c in cues)
+
+    def _clamp_around_walks(t0: float, t1: float, max_end: float) -> tuple[float, float] | None:
+        """If a semantic cue falls inside a walk segment, nudge it cleanly right after the robot plants its feet."""
+        for seg in walks:
+            wt0 = float(seg["t0"]) - 0.25
+            wt1 = float(seg["t1"]) + 0.28
+            if t0 < wt1 and t1 > wt0:
+                t0 = max(t0, wt1)
+                t1 = min(max_end, max(t1, t0 + 1.55))
+        if t1 - t0 < 0.85:
+            return None
+        return t0, t1
+
+    # 1. Subtitle-level fine-grained semantic matching (highest precision!)
+    for idx, sh in enumerate(shots_raw):
+        sh_end = min(float(duration) - 0.15, float(sh.get("end", duration)))
+        subs = sh.get("subs") or []
+        if not subs:
+            txt = str(sh.get("narration") or sh.get("text") or sh.get("line") or "").strip()
+            if txt:
+                subs = [{"start": float(sh.get("start", 0.0)), "end": float(sh.get("end", 0.0)), "text": txt}]
+        for sub in subs:
+            text = str(sub.get("text") or "").strip()
+            if not text:
+                continue
+            t0 = max(min_start, float(sub.get("start", 0.0)))
+            t1 = min(sh_end, float(sub.get("end", t0 + 1.5)))
+            if t1 - t0 < 0.75:
+                t1 = min(sh_end, t0 + 1.45)
+            clamped = _clamp_around_walks(t0, t1, sh_end)
+            if clamped is None:
+                continue
+            t0, t1 = clamped
+            if t1 <= t0 + 0.5 or _overlaps(t0, t1, pad=0.18):
+                continue
+
+            kind: str | None = None
+            strength = 0.92
+            if _RE_COMPARE_AB.search(text):
+                kind = "compare_ab"
+                t1 = min(sh_end, max(t1, t0 + 2.1))
+            elif _RE_THINK_TEMPLE.search(text) or ("?" in text or "？" in text):
+                kind = "think_temple"
+                t1 = min(sh_end, max(t1, t0 + 1.6))
+            elif has_sky_overlay and _RE_SKY_GUIDE.search(text):
+                kind = "sky_guide"
+                t1 = min(sh_end, max(t1, t0 + 2.2))
+            elif _RE_COUNT_STEPS.search(text):
+                kind = "count_steps"
+            elif _RE_HEART_SINCERE.search(text):
+                kind = "heart_sincere"
+                strength = 0.85
+
+            if kind:
+                cues.append({
+                    "t_start": round(t0, 3),
+                    "t_end": round(t1, 3),
+                    "kind": kind,
+                    "side": -1 if (idx % 2 == 0) else 1,
+                    "strength": strength,
+                    "trigger": text[:48],
+                })
+
+    # 2. Automatic visual-keyframe sky gaze check-ins when a new sky panel / act appears
+    if has_sky_overlay and shots_raw:
+        last_sky_t = -10.0
+        for idx, sh in enumerate(shots_raw):
+            st = float(sh.get("start", 0.0))
+            en = min(float(duration) - 0.25, float(sh.get("end", st + 2.0)))
+            has_diag = bool(sh.get("diagram_zh") or sh.get("diagram_en") or idx == 0)
+            if not has_diag:
+                continue
+            cand_t0 = max(float(cover_end) + 0.35, st + 0.45) if idx == 0 else st + 0.55
+            cand_t1 = min(en, cand_t0 + 2.35)
+            clamped = _clamp_around_walks(cand_t0, cand_t1, en)
+            if clamped is None:
+                continue
+            cand_t0, cand_t1 = clamped
+            if cand_t1 - cand_t0 < 1.35:
+                continue
+            if cand_t0 - last_sky_t < 6.5:
+                continue
+            if not _overlaps(cand_t0, cand_t1, pad=0.45):
+                cues.append({
+                    "t_start": round(cand_t0, 3),
+                    "t_end": round(cand_t1, 3),
+                    "kind": "sky_guide",
+                    "side": -1 if (idx % 2 == 0) else 1,
+                    "strength": 0.90,
+                    "trigger": f"sky_keyframe_shot_{sh.get('id', idx + 1)}",
+                })
+                last_sky_t = cand_t0
+
+    cues.sort(key=lambda c: c["t_start"])
+    return cues
+
+
 def build_stage_track(
     plan_shots: list[dict[str, Any]],
     duration: float,
@@ -257,23 +413,22 @@ def build_stage_track(
     walk_in_enabled: bool,
     pace_enabled: bool,
     cover_end: float,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Build deterministic integer-step walk segments + Steadicam-tracked 30fps stage track.
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[float]]:
+    """Build deterministic always-forward walk segments + Steadicam-tracked 30fps stage track.
 
-    Key realism guarantees:
-      1. Calm human walk speed (~0.70-0.82 m/s, ~0.68s/step) — NEVER runs/sprints.
-      2. Every walk segment has an EXACT integer number of steps (2, 3, or 4 steps), so
-         every stop plants both feet smoothly together on the stage floor.
-      3. Alternates naturally between calm walk-and-talk strolling (forward/right AND back/left)
-         and calm intermittent stationary talking (planted contrapposto stance).
-      4. ``cam_world_x`` smoothly tracks ``robot_world_x`` like a real stage cameraman (stays
-         anchored at 0 during walk-in so the robot walks INTO the frame, then smoothly pans
-         with the robot so ``world.py`` lampposts/pines/road scroll in exact 1:1 ground lock!).
+    Key cinema guarantees:
+      1. Always walks forward along the midnight road (``dir = +1``, never walking backward!)
+         so passing streetlamps, mountains, and pines create a continuous journey sensation.
+      2. Every walk segment has an EXACT integer number of steps (2 or 3 calm steps at ~0.72 m/s),
+         so every stop plants both boots cleanly on the road before smoothly pivoting to face camera.
+      3. Exports ``stop_marks`` (the exact world X coordinates where the robot stops to speak) so
+         ``stage_world.js`` automatically places streetlamps cleanly to the side of every stop mark.
     """
     segments: list[dict[str, Any]] = []
     cur_x = 0.0
+    stop_marks_set: set[float] = {0.0}
 
-    # Segment 0: Calm 3-step walk-in from left (~1.56m over ~2.15s -> avg 0.73 m/s, peak ~1.0 m/s)
+    # Segment 0: Calm 3-step forward walk-in from left (~1.56m over ~2.15s)
     if walk_in_enabled and plan_shots and plan_shots[0].get("framing") != "closeup":
         steps_in = 3
         dist_in = steps_in * STEP_LENGTH_M  # 1.56m
@@ -290,15 +445,11 @@ def build_stage_track(
         })
         cur_x = 0.0
 
-    # Build intermittent walk-and-talk vs stand-and-talk segments across body shots!
-    # Pattern:
-    # - Shot 0 (after walk-in): stands calmly planted to deliver the opening hook!
-    # - Middle shots:
-    #   - Explicit beat override: three3d_move="stand" | "right" | "left"
-    #   - Default rhythm: walk 3 calm steps right -> stand -> walk 3 calm steps left -> stand (intermittent!)
-    # - Final shot: stands calmly planted on stage for a grounded, warm closing takeaway!
+    # Always-forward journey rhythm across body shots:
+    # - Shot 0 (after walk-in): stands calmly planted to deliver the opening hook.
+    # - Middle shots: walks 2-3 calm steps FORWARD (+X) to the next road mark, stops & turns to audience!
+    # - Final shot: stands planted for the warm closing manifesto.
     n_shots = len(plan_shots)
-    pace_dir = 1  # first stroll goes right (+1), next goes left (-1), etc.
     for idx, s in enumerate(plan_shots):
         if not pace_enabled or s.get("framing") in {"closeup", "medium"}:
             continue
@@ -310,37 +461,21 @@ def build_stage_track(
         if move_pref == "stand":
             continue
         if move_pref == "auto":
-            # Shot 0 already had the walk-in -> stand calmly for the hook!
-            # Final shot -> stand calmly for the closing manifesto!
             if idx == 0 or idx == n_shots - 1:
                 continue
-            # For longer episodes (>5 shots), make every 3rd middle shot a pure stationary stand beat
             if n_shots > 5 and (idx % 3 == 0):
                 continue
 
         if shot_dur < 2.6:
             continue
 
-        if move_pref == "right":
-            d = 1
-        elif move_pref == "left":
-            d = -1
-        else:
-            d = pace_dir
-            pace_dir = -pace_dir
-
-        # Keep strolls within a cozy stage span [-1.8m, +1.8m]
+        # Always advance forward (+1) along the midnight road unless explicitly forced left in beats.py
+        d = -1 if move_pref == "left" else 1
         steps = 3 if shot_dur >= 4.2 else 2
         target_x = cur_x + d * steps * STEP_LENGTH_M
-        if target_x > 1.85:
-            d = -1
-            target_x = cur_x + d * steps * STEP_LENGTH_M
-        elif target_x < -1.85:
-            d = 1
-            target_x = cur_x + d * steps * STEP_LENGTH_M
 
-        walk_dur = round(steps * (CALM_STEP_SEC + 0.06), 4)  # ~2.22s for 3 relaxed talking steps (~0.70 m/s)
-        t0 = round(st + 0.30, 4)  # brief beat on shot start before calmly stepping off
+        walk_dur = round(steps * (CALM_STEP_SEC + 0.06), 4)
+        t0 = round(st + 0.28, 4)
         t1 = round(min(en - 0.55, t0 + walk_dur), 4)
         if t1 - t0 < steps * 0.58:
             steps = 2
@@ -358,6 +493,9 @@ def build_stage_track(
                 "dir": d,
             })
             cur_x = target_x
+            stop_marks_set.add(round(cur_x, 4))
+
+    stop_marks = sorted(stop_marks_set)
 
     # Sample 30fps robot_world_x, step_phase, walk_blend, travel_dir, in_entrance
     n_frames = max(1, int(math.ceil(max(0.1, duration) * fps)))
@@ -461,7 +599,7 @@ def build_stage_track(
         }
         for i in range(n_frames)
     ]
-    return segments, track
+    return segments, track, stop_marks
 
 
 def build_speech_plan(
@@ -477,6 +615,7 @@ def build_speech_plan(
     cover_end: float = 1.55,
     clip_start: float = 0.0,
     episode_folder: Path | None = None,
+    fast_hook: bool = False,
 ) -> dict[str, Any]:
     """Build a complete deterministic 3D storytelling plan JSON dict for Three.js."""
     duration = float(timeline.get("duration") or 0.0)
@@ -492,7 +631,12 @@ def build_speech_plan(
     if default_framing not in {"stage", "medium", "closeup"}:
         default_framing = "stage" if has_sky_overlay else "closeup"
 
-    walk_in_enabled = bool(getattr(beats_mod, "THREE3D_WALK_IN", default_framing == "stage")) and clip_start <= 0.05
+    fast_hook_on = bool(fast_hook or getattr(beats_mod, "FAST_HOOK", False))
+    walk_in_enabled = (
+        (not fast_hook_on)
+        and bool(getattr(beats_mod, "THREE3D_WALK_IN", default_framing == "stage"))
+        and clip_start <= 0.05
+    )
     pace_enabled = bool(getattr(beats_mod, "THREE3D_PACE", default_framing == "stage"))
     auto_closeups = bool(getattr(beats_mod, "THREE3D_CLOSEUPS", default_framing == "stage"))
 
@@ -582,18 +726,26 @@ def build_speech_plan(
             "hand_side": -1,
         })
 
-    segments, stage_track = build_stage_track(
+    rel_cover_end = (0.78 if fast_hook_on else max(0.0, float(cover_end) - float(clip_start)))
+    segments, stage_track, stop_marks = build_stage_track(
         plan_shots,
         duration,
         fps,
         walk_in_enabled=walk_in_enabled,
         pace_enabled=pace_enabled,
-        cover_end=max(0.0, float(cover_end) - float(clip_start)),
+        cover_end=rel_cover_end,
+    )
+    semantic_cues = extract_semantic_cues(
+        shots_raw,
+        duration,
+        has_sky_overlay=bool(has_sky_overlay),
+        cover_end=0.28 if fast_hook_on else rel_cover_end,
+        walk_segments=segments,
     )
     blinks = _compute_blink_times(duration, shot_starts)
 
     out_plan: dict[str, Any] = {
-        "version": 5,
+        "version": 6,
         "fps": int(fps),
         "width": int(width),
         "height": int(height),
@@ -602,12 +754,15 @@ def build_speech_plan(
         "n_frames": len(frames),
         "ground_y_ratio": round(float(ground_y_ratio), 4),
         "has_sky_overlay": bool(has_sky_overlay),
-        "cover_end": round(max(0.0, float(cover_end) - float(clip_start)), 4),
+        "cover_end": round(rel_cover_end, 4),
+        "fast_hook": bool(fast_hook_on),
         "default_framing": default_framing,
         "walk_in_enabled": bool(walk_in_enabled),
         "pace_enabled": bool(pace_enabled),
         "walk_segments": segments,
+        "stop_marks": stop_marks,
         "stage_track": stage_track,
+        "semantic_cues": semantic_cues,
         "blinks": blinks,
         "emphasis_peaks": peaks,
         "shots": plan_shots,

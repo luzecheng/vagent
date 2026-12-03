@@ -46,7 +46,9 @@ from .puppet import ICE, _surface
 from .poses import resolve
 from .series_assets import validate as validate_series_assets
 from .walker import STAND, Walker, blend, blend_elastic, cutout, load_side_parts, walk_pose
-from .three_actor import Three3DActor, prepare_three3d_actor
+from .three_actor import Three3DActor, prepare_three3d_actor, prepare_three3d_stage_mp4
+from .fast_compose import compose_fast3d_mp4
+from .derivatives import generate_episode_derivatives
 from .world import HORIZON, WIDE, StoryWorld, World, layer_camera, soft_ellipse
 from .broll import prepare as prepare_broll
 from .manim_selector import extract_overlay_frame, prepare_sky_overlay, select_and_render
@@ -2690,6 +2692,19 @@ def main(argv=None):
     ap.add_argument("--actor", choices=["auto", "2d", "three3d"], default="auto",
                     help="robot actor renderer: auto (respects beats.ACTOR, default 2d), 2d (Cairo puppet), "
                          "or three3d (Three.js 3D talking robot with audio-driven visor & gestures)")
+    ap.add_argument("--render-mode", choices=["auto", "fast3d", "cairo"], default="auto",
+                    help="compositing pipeline: auto (uses fast3d for three3d unless beats.THREE3D_FULL_STAGE=False), "
+                         "fast3d (unified Three.js 3D midnight stage + FFmpeg hardware fast compose), "
+                         "or cairo (classic per-frame Cairo background compositor)")
+    ap.add_argument("--out-name", type=str, default=None,
+                    help="optional custom output filename under <episode>/robot2/ (useful for A/B comparison clips)")
+    ap.add_argument("--fast-hook", action=argparse.BooleanOptionalAction, default=None,
+                    help="0.3s viral fast-hook opening: trims leading silence so speech hits at 0.28s, "
+                         "snappy 0.78s cover flash, IP protagonist starts center-stage facing viewer "
+                         "(default: follows beats.FAST_HOOK)")
+    ap.add_argument("--derivatives", action=argparse.BooleanOptionalAction, default=None,
+                    help="auto-generate 15-25s viral highlight clip + 2 high-CTR thumbnail variants under "
+                         "<episode>/robot2/derivatives/ (default: auto-enabled on full renders)")
     args = ap.parse_args(argv)
     folder = args.folder.resolve()
     if (args.lang in ("zh", "all") and not args.sheet and not args.preview and not args.qa_frames
@@ -2758,15 +2773,32 @@ def _render(folder, args):
                 flush=True,
             )
         source_voice = folder / "build" / f"voice{tag}.wav"
+        fast_hook_arg = getattr(args, "fast_hook", None)
+        use_fast_hook = bool(getattr(beats, "FAST_HOOK", False)) if fast_hook_arg is None else bool(fast_hook_arg)
         clip_start = 0.0
-        if args.clip_start or args.clip_end is not None:
-            clip_start = max(0.0, float(args.clip_start))
-            clip_end = float(args.clip_end) if args.clip_end is not None else float(tl["duration"])
+        req_clip_start = max(0.0, float(args.clip_start)) if args.clip_start else 0.0
+        req_clip_end = float(args.clip_end) if args.clip_end is not None else None
+        hook_trim = 0.0
+        if use_fast_hook and req_clip_start <= 0.05 and tl.get("shots"):
+            first_subs = tl["shots"][0].get("subs") or []
+            if first_subs:
+                first_speech = float(first_subs[0].get("start", 0.0))
+                if first_speech > 0.38:
+                    hook_trim = round(first_speech - 0.28, 3)
+        if req_clip_start or req_clip_end is not None or hook_trim > 0.0:
+            clip_start = req_clip_start + hook_trim
+            clip_end = (
+                min(float(tl["duration"]), req_clip_end + hook_trim)
+                if req_clip_end is not None
+                else float(tl["duration"])
+            )
             tl = clip_timeline(tl, clip_start, clip_end)
-            clipped_voice = folder / "build" / f"voice{tag}_clip.wav"
+            clipped_voice = folder / "build" / f"voice{tag}_{'hook' if hook_trim > 0.0 and req_clip_end is None else 'clip'}.wav"
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(clip_start), "-t", str(tl["duration"]),
                             "-i", str(source_voice), "-ar", "48000", "-ac", "1", str(clipped_voice)], check=True)
             source_voice = clipped_voice
+            if hook_trim > 0.0:
+                print(f"fast-hook ({lang}): trimmed {hook_trim:.2f}s leading silence -> speech starts at ~0.28s", flush=True)
         director_plan_path = args.director_plan.resolve() if args.director_plan else build_and_write(folder, beats, lang)
         if director_plan_path:
             print("using director plan", director_plan_path, flush=True)
@@ -2789,6 +2821,14 @@ def _render(folder, args):
                 pass
         actor_opt = str(getattr(args, "actor", "auto") or "auto").lower()
         actor_mode = str(getattr(beats, "ACTOR", "2d") or "2d").lower() if actor_opt == "auto" else actor_opt
+        render_mode_opt = str(getattr(args, "render_mode", "auto") or "auto").lower()
+        use_fast3d = (
+            actor_mode == "three3d"
+            and (
+                render_mode_opt == "fast3d"
+                or (render_mode_opt == "auto" and bool(getattr(beats, "THREE3D_FULL_STAGE", True)))
+            )
+        )
         if args.qa_frames:
             if actor_mode == "three3d":
                 ground_ratio = float(getattr(film, "ground", H * 0.71)) / max(1.0, float(getattr(film, "H", H)))
@@ -2817,7 +2857,7 @@ def _render(folder, args):
             continue
         three3d_cache_dir = None
         three3d_fps = 15 if args.preview else FPS
-        if actor_mode == "three3d":
+        if actor_mode == "three3d" and not use_fast3d:
             ground_ratio = float(getattr(film, "ground", H * 0.71)) / max(1.0, float(getattr(film, "H", H)))
             cover_st, cover_dur = film._sky_overlay_cover_window()
             render_w = W // 2 if args.preview else W
@@ -2830,6 +2870,7 @@ def _render(folder, args):
                 has_sky_overlay=bool(getattr(film, "sky_overlay", None)),
                 cover_end=cover_st + cover_dur,
                 clip_start=clip_start,
+                fast_hook=use_fast_hook,
             )
             film.three3d_actor = actor_obj
             three3d_cache_dir = str(actor_obj.cache_dir)
@@ -2854,12 +2895,22 @@ def _render(folder, args):
         if args.sheet:
             sheet(film, folder / f"robot2/review/layout{tag}_{name}.png", samples=samples)
             continue
-        cover_png = folder / f"robot2/cover{tag}_{name}.png"
-        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
-        film.draw(cairo.Context(surf), 0.0)
-        surf.write_to_png(str(cover_png))
+        custom_out = getattr(args, "out_name", None)
+        cover_png = (
+            folder / "robot2" / f"{Path(custom_out).stem}_cover.png"
+            if custom_out
+            else folder / f"robot2/cover{tag}_{name}.png"
+        )
+        if not use_fast3d:
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+            film.draw(cairo.Context(surf), 0.0)
+            surf.write_to_png(str(cover_png))
         render_duration = float(tl["duration"])
         sfx_events = _resolve_sfx_events(beats, tl, lang, clip_start, folder=folder)
+        if use_fast_hook:
+            # Crisp 0.04s opening pop snap to arrest scroll immediately alongside 0.28s voice entry
+            if not any(abs(ev[0] - 0.04) < 0.15 for ev in sfx_events):
+                sfx_events = [(0.04, "pop", 0.24), *sfx_events]
         ambient_override = getattr(beats, "AMBIENT_MUSIC", None)
         use_music = configmod.music() if ambient_override is None else bool(ambient_override)
         final, stats = mix(source_voice, render_duration, 19, folder / "build" / f"robot2_{lang}",
@@ -2870,61 +2921,108 @@ def _render(folder, args):
         if args.preview:
             W, H, fps = W // 2, H // 2, 15
         frames = int(math.ceil(render_duration * fps))
-        out = folder / "robot2" / (f"preview{tag}_{name}.mp4" if args.preview else f"robot2{tag}_{name}.mp4")
-        workers = max(1, min(int(os.environ.get("ROBOT_RENDER_WORKERS", os.cpu_count() or 4)), 16))
-        with tempfile.TemporaryDirectory(prefix="robot2-") as tmp:
-            cuts = [frames * k // workers for k in range(workers + 1)]
-            jobs = [(str(folder), tl, W, H, lang, fps, cuts[k], cuts[k + 1], f"{tmp}/part{k}.mp4", args.world,
-                     args.svg_diagrams, str(director_plan_path) if director_plan_path else None,
-                     args.director_strategy_dispatch, three3d_cache_dir, three3d_fps)
-                    for k in range(workers)]
-            with get_context("spawn").Pool(workers) as pool:
-                parts = pool.map(_render_part, jobs)
-            listing = Path(tmp) / "parts.txt"
-            listing.write_text("".join(f"file '{p}'\n" for p in parts))
-            if film.sky_overlay:
-                ov = film.sky_overlay
-                _, ref_w, ref_h = FORMATS[lang]
-                sx, sy = W / max(1, ref_w), H / max(1, ref_h)
-                ox = int(round(ov["x"] * W)) if 0.0 <= ov["x"] <= 1.0 else int(round(ov["x"] * sx))
-                oy = int(round(ov["y"] * H)) if 0.0 <= ov["y"] <= 1.0 else int(round(ov["y"] * sy))
-                ov_filters = []
-                if ov.get("width") is not None and ov.get("height") is not None:
-                    ov_filters.append(f"scale={int(round(ov['width'] * sx))}:{int(round(ov['height'] * sy))}")
-                elif abs(sx - 1.0) > 1e-3 or abs(sy - 1.0) > 1e-3:
-                    ov_filters.append(f"scale=iw*{sx:.6f}:ih*{sy:.6f}")
-                alpha = float(ov.get("alpha", 1.0))
-                if alpha < 0.999:
-                    ov_filters.append(f"format=rgba,colorchannelmixer=aa={alpha:.3f}")
-                fade_start, fade_dur = film._sky_overlay_cover_window()
-                if fade_dur > 0.0 and clip_start < fade_start + fade_dur:
-                    rel_st = max(0.0, fade_start - clip_start)
-                    rel_dur = max(0.05, fade_start + fade_dur - max(clip_start, fade_start))
-                    ov_filters.append(f"format=rgba,fade=t=in:st={rel_st:.3f}:d={rel_dur:.3f}:alpha=1")
-                if getattr(beats, "CLOSING_FADE", True) and render_duration >= 4.0:
-                    out_st = max(0.0, render_duration - 0.65)
-                    ov_filters.append(f"format=rgba,fade=t=out:st={out_st:.3f}:d=0.650:alpha=1")
-                ov_chain = f"[1:v]{','.join(ov_filters)}[ov]" if ov_filters else "[1:v]null[ov]"
-                filter_complex = f"{ov_chain};[0:v][ov]overlay={ox}:{oy}:shortest=1:format=auto,{BT709_VF}[v]"
-                ov_seek = max(0.0, clip_start + float(ov.get("start_offset", 0.0)))
-                ov_cmd = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing)]
-                if ov_seek > 0.0:
-                    ov_cmd.extend(["-ss", f"{ov_seek:.3f}"])
-                preset = os.environ.get("ROBOT_X264_PRESET", "fast")
-                ov_cmd.extend([
-                    "-i", str(ov["video"]),
-                    "-i", str(final),
-                    "-filter_complex", filter_complex,
-                    "-map", "[v]", "-map", "2:a",
-                    "-c:v", "libx264", "-profile:v", "high", "-preset", preset, "-tune", "animation",
-                    "-crf", "18", "-pix_fmt", "yuv420p", *BT709_FFMPEG_FLAGS,
-                    "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out),
-                ])
-                subprocess.run(ov_cmd, check=True)
-            else:
-                subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
-                                "-i", str(final), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a",
-                                "192k", "-shortest", "-movflags", "+faststart", str(out)], check=True)
+        if custom_out:
+            out = folder / "robot2" / Path(custom_out).name
+        else:
+            out = folder / "robot2" / (f"preview{tag}_{name}.mp4" if args.preview else f"robot2{tag}_{name}.mp4")
+        stage_mp4: Path | None = None
+        if use_fast3d:
+            ground_ratio = float(getattr(film, "ground", H * 0.71)) / max(1.0, float(getattr(film, "H", H)))
+            cover_st, cover_dur = film._sky_overlay_cover_window()
+            print(f"rendering unified Three.js 3D Midnight Stage ({lang}, {W}x{H}@{fps}fps)...", flush=True)
+            stage_mp4 = prepare_three3d_stage_mp4(
+                folder, tl, beats, lang, W, H, source_voice,
+                fps=fps,
+                ground_y_ratio=ground_ratio,
+                has_sky_overlay=bool(getattr(film, "sky_overlay", None)),
+                cover_end=cover_st + cover_dur,
+                clip_start=clip_start,
+                fast_hook=use_fast_hook,
+            )
+            compose_film = (
+                Film(folder, tl, W, H, beats, lang, args.world, args.svg_diagrams,
+                     director_plan_path, args.director_strategy_dispatch,
+                     render_sky_overlay_in_cairo=False, sky_overlay_time_offset=clip_start)
+                if args.preview
+                else film
+            )
+            _, ref_w, ref_h = FORMATS[lang]
+            fast_stats = compose_fast3d_mp4(
+                compose_film,
+                stage_mp4,
+                final,
+                out,
+                cover_png,
+                width=W,
+                height=H,
+                fps=fps,
+                duration=render_duration,
+                ref_size=(ref_w, ref_h),
+                clip_start=clip_start,
+                closing_fade=bool(getattr(beats, "CLOSING_FADE", True)),
+                fast_hook=use_fast_hook,
+            )
+            print(
+                f"fast3d compose {lang}: codec={fast_stats['codec']}, subs={fast_stats['unique_sub_cues']} cues, "
+                f"total={fast_stats['total_s']}s (cover={fast_stats['cover_s']}s, subs={fast_stats['subs_s']}s, "
+                f"ffmpeg={fast_stats['ffmpeg_s']}s)",
+                flush=True,
+            )
+        else:
+            workers = max(1, min(int(os.environ.get("ROBOT_RENDER_WORKERS", os.cpu_count() or 4)), 16))
+            with tempfile.TemporaryDirectory(prefix="robot2-") as tmp:
+                cuts = [frames * k // workers for k in range(workers + 1)]
+                jobs = [(str(folder), tl, W, H, lang, fps, cuts[k], cuts[k + 1], f"{tmp}/part{k}.mp4", args.world,
+                         args.svg_diagrams, str(director_plan_path) if director_plan_path else None,
+                         args.director_strategy_dispatch, three3d_cache_dir, three3d_fps)
+                        for k in range(workers)]
+                with get_context("spawn").Pool(workers) as pool:
+                    parts = pool.map(_render_part, jobs)
+                listing = Path(tmp) / "parts.txt"
+                listing.write_text("".join(f"file '{p}'\n" for p in parts))
+                if film.sky_overlay:
+                    ov = film.sky_overlay
+                    _, ref_w, ref_h = FORMATS[lang]
+                    sx, sy = W / max(1, ref_w), H / max(1, ref_h)
+                    ox = int(round(ov["x"] * W)) if 0.0 <= ov["x"] <= 1.0 else int(round(ov["x"] * sx))
+                    oy = int(round(ov["y"] * H)) if 0.0 <= ov["y"] <= 1.0 else int(round(ov["y"] * sy))
+                    ov_filters = []
+                    if ov.get("width") is not None and ov.get("height") is not None:
+                        ov_filters.append(f"scale={int(round(ov['width'] * sx))}:{int(round(ov['height'] * sy))}")
+                    elif abs(sx - 1.0) > 1e-3 or abs(sy - 1.0) > 1e-3:
+                        ov_filters.append(f"scale=iw*{sx:.6f}:ih*{sy:.6f}")
+                    alpha = float(ov.get("alpha", 1.0))
+                    if alpha < 0.999:
+                        ov_filters.append(f"format=rgba,colorchannelmixer=aa={alpha:.3f}")
+                    fade_start, fade_dur = film._sky_overlay_cover_window()
+                    if fade_dur > 0.0 and clip_start < fade_start + fade_dur:
+                        rel_st = max(0.0, fade_start - clip_start)
+                        rel_dur = max(0.05, fade_start + fade_dur - max(clip_start, fade_start))
+                        ov_filters.append(f"format=rgba,fade=t=in:st={rel_st:.3f}:d={rel_dur:.3f}:alpha=1")
+                    if getattr(beats, "CLOSING_FADE", True) and render_duration >= 4.0:
+                        out_st = max(0.0, render_duration - 0.65)
+                        ov_filters.append(f"format=rgba,fade=t=out:st={out_st:.3f}:d=0.650:alpha=1")
+                    ov_chain = f"[1:v]{','.join(ov_filters)}[ov]" if ov_filters else "[1:v]null[ov]"
+                    filter_complex = f"{ov_chain};[0:v][ov]overlay={ox}:{oy}:shortest=1:format=auto,{BT709_VF}[v]"
+                    ov_seek = max(0.0, clip_start + float(ov.get("start_offset", 0.0)))
+                    ov_cmd = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing)]
+                    if ov_seek > 0.0:
+                        ov_cmd.extend(["-ss", f"{ov_seek:.3f}"])
+                    preset = os.environ.get("ROBOT_X264_PRESET", "fast")
+                    ov_cmd.extend([
+                        "-i", str(ov["video"]),
+                        "-i", str(final),
+                        "-filter_complex", filter_complex,
+                        "-map", "[v]", "-map", "2:a",
+                        "-c:v", "libx264", "-profile:v", "high", "-preset", preset, "-tune", "animation",
+                        "-crf", "18", "-pix_fmt", "yuv420p", *BT709_FFMPEG_FLAGS,
+                        "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(out),
+                    ])
+                    subprocess.run(ov_cmd, check=True)
+                else:
+                    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
+                                    "-i", str(final), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a",
+                                    "192k", "-shortest", "-movflags", "+faststart", str(out)], check=True)
         embed_artwork(out, cover_png)
         mp4_meta = verify_mp4_output(
             out,
@@ -2938,8 +3036,33 @@ def _render(folder, args):
             f"{mp4_meta['color_space']}, audio={'ok' if mp4_meta['has_audio'] else 'missing'}",
             flush=True,
         )
+        deriv_arg = getattr(args, "derivatives", None)
+        run_derivs = (
+            bool(deriv_arg)
+            if deriv_arg is not None
+            else (not args.preview and args.clip_end is None and render_duration >= 12.0)
+        )
+        deriv_meta = None
+        if run_derivs:
+            deriv_meta = generate_episode_derivatives(
+                folder,
+                lang=lang,
+                source_mp4=out,
+                stage_mp4=stage_mp4,
+                timeline=tl,
+                beats_mod=beats,
+            )
+            print(
+                f"derivatives ({lang}): highlight {deriv_meta['start']:.1f}s-{deriv_meta['end']:.1f}s "
+                f"({deriv_meta['duration']:.1f}s, score={deriv_meta['score']}) -> {Path(deriv_meta['highlight_mp4']).name}, "
+                f"covers={[Path(p).name for p in deriv_meta['covers']]} ({deriv_meta['elapsed_s']}s)",
+                flush=True,
+            )
         update_manifest(folder, phase="render-complete", source_text=source_text, origin=str(folder),
                         renderer={"pipeline": "robot_story", "lang": args.lang, "world": args.world,
+                                  "render_mode": "fast3d" if use_fast3d else "cairo",
+                                  "fast_hook": use_fast_hook,
+                                  "derivatives": deriv_meta,
                                   "svg_diagrams": args.svg_diagrams, "fps": fps, "mp4_verify": mp4_meta},
                         artifacts=common_artifacts, outputs=[out])
         print("wrote", out, flush=True)
