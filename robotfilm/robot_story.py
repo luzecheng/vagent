@@ -2690,8 +2690,8 @@ def main(argv=None):
     ap.add_argument("--director-strategy-dispatch", action=argparse.BooleanOptionalAction, default=True,
                     help="dispatch the local Visual Director strategy to renderers (default: enabled)")
     ap.add_argument("--actor", choices=["auto", "2d", "three3d"], default="auto",
-                    help="robot actor renderer: auto (respects beats.ACTOR, default 2d), 2d (Cairo puppet), "
-                         "or three3d (Three.js 3D talking robot with audio-driven visor & gestures)")
+                    help="robot actor renderer: auto (respects beats.ACTOR, default three3d), 2d (legacy Cairo puppet), "
+                         "or three3d (Three.js 3D commercial IP robot with audio-driven visor & semantic gestures)")
     ap.add_argument("--render-mode", choices=["auto", "fast3d", "cairo"], default="auto",
                     help="compositing pipeline: auto (uses fast3d for three3d unless beats.THREE3D_FULL_STAGE=False), "
                          "fast3d (unified Three.js 3D midnight stage + FFmpeg hardware fast compose), "
@@ -2820,7 +2820,7 @@ def _render(folder, args):
             except (OSError, json.JSONDecodeError):
                 pass
         actor_opt = str(getattr(args, "actor", "auto") or "auto").lower()
-        actor_mode = str(getattr(beats, "ACTOR", "2d") or "2d").lower() if actor_opt == "auto" else actor_opt
+        actor_mode = str(getattr(beats, "ACTOR", "three3d") or "three3d").lower() if actor_opt == "auto" else actor_opt
         render_mode_opt = str(getattr(args, "render_mode", "auto") or "auto").lower()
         use_fast3d = (
             actor_mode == "three3d"

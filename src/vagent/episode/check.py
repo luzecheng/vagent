@@ -659,6 +659,16 @@ def _check_flags(flags: dict, report: Report) -> None:
     primary = flags.get("PRIMARY_ACTOR")
     if primary is not None and primary is not DYNAMIC and not isinstance(primary, str):
         _add(report, "error", "ACTOR001", "PRIMARY_ACTOR 必须是字符串", where)
+    actor_mode = flags.get("ACTOR")
+    if actor_mode is not None and actor_mode is not DYNAMIC and str(actor_mode).lower() == "2d":
+        _add(report, "warning", "ACTOR003",
+             "beats.py 显式启用了旧版 ACTOR='2d'；默认应使用 ACTOR='three3d' + THREE3D_FULL_STAGE=True（新版 Fast3D 全 3D 舞台）",
+             where)
+    full_stage = flags.get("THREE3D_FULL_STAGE")
+    if full_stage is False:
+        _add(report, "warning", "ACTOR003",
+             "beats.py 关闭了 THREE3D_FULL_STAGE=False（会退回旧版 Cairo 背景）；默认应保持 True",
+             where)
 
 
 def _load_prop_plan(folder: Path) -> dict | None:

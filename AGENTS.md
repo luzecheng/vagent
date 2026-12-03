@@ -1,0 +1,28 @@
+# Vagent Video Production Contract (Codex / Claude / Antigravity)
+
+All agents producing videos in `/Users/luzhongliang/vagent` MUST follow `skill/make-video/SKILL.md` and use the upgraded **Fast3D Full 3D Midnight Stage + Ceramic-White Commercial IP Robot** pipeline by default.
+
+## Locked Visual Defaults (NEVER revert to 2D Cairo unless explicitly requested)
+
+1. **Always use Fast3D Full 3D Stage in `robot2/beats.py`**:
+   ```python
+   ACTOR = "three3d"
+   THREE3D_FULL_STAGE = True
+   THREE3D_STYLE = "stage"
+   THREE3D_WALK_IN = True
+   THREE3D_PACE = True
+   THREE3D_CLOSEUPS = True
+   PROPS = []
+   SOLID_PROPS = False
+   MACHINE = None
+   SVG_DIAGRAMS = False
+   SVG_PROPS = []
+   MANIM_AUTO = False
+   ```
+2. **Never pass `--actor 2d` or `--render-mode cairo`** unless the user explicitly asks for the legacy 2D puppet or classic Cairo background.
+3. **Always run from `/Users/luzhongliang/vagent`** (not older clones such as `vagent-agent-worker` or nested worktrees).
+4. **Always include bespoke `robot2/manim_sky_zh.py` and `robot2/manim_sky_en.py`** (`MANIM_AUTO = False`) using `robotfilm.manim_kit`, verified via `--qa-frames` with `degraded: false` before full 30fps render.
+5. **Fast autonomous entry point**:
+   - Full autonomous 6-act bilingual production: `.venv/bin/vagent episode scaffold <script> --auto`
+   - Or manual step-by-step: `vagent episode scaffold` → refine `storyboard.json` + `manim_sky_*.py` → `story.render --stills --tts final` → `robot_story --qa-frames` → `robot_story` (auto-generates `derivatives/` highlight clip + 2 CTR covers) → `skill/make-video/clean_output.py <folder> --go`.
+6. **Never upload, publish, or push to remote** unless explicitly asked.

@@ -19,8 +19,8 @@ There are four styles. **Prop-Free Robot + Bespoke Below-the-Moon Manim Sky Stag
 
 ## 0. Find vagent
 
-This skill lives inside the vagent folder (`<vagent>/skill/make-video`, linked into `~/.claude/skills`, `~/.codex/skills`, and `~/.agents/skills`).
-Find `<vagent>` by resolving this skill's base directory:
+This skill lives inside the main vagent folder (`<vagent>/skill/make-video`, symlinked into `~/.claude/skills`, `~/.codex/skills`, and `~/.agents/skills`).
+Always resolve `<vagent>` from this skill's real directory (never use older/separate worker clones such as `vagent-agent-worker` or nested worktrees):
 
 ```bash
 cd "<this skill's base directory>" && cd "$(pwd -P)/../.." && pwd
@@ -145,14 +145,17 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
    - **Fast local Chinese draft channel (`--tts fast`)**: When iterating on visuals, pacing, or Manim animations before final audio, pass `--tts fast` (uses local Kokoro `v1.1-zh` `zm_010` with mixed zh+en phonemization, ~20s for a 2-minute script, isolated cache namespace). Always re-run `story.render <folder> --stills --tts final` before producing the final publishable Chinese MP4.
    - **Never** override voice, seed, instruct, or speaking rate in episode code or ad-hoc scripts, and **never** bypass `vagent.audio.mix` (48 kHz stereo, `-16 LUFS`).
    - **Title boundary rule**: If the script has a title line that is spoken in shot 1, ensure shot 1's `narration` ends with `\n` (or its original sentence-ending punctuation) so `story/narrate.py` splits the title into its own TTS sentence and never glues the title onto the first body sentence.
-4. **Locked Three.js 3D Actor, World, Camera, Cover, and Subtitle Flags.**
-   - Always keep these defaults in `robot2/beats.py` (Three.js 3D talking robot is the default actor; pass `--actor 2d` or set `ACTOR = "2d"` only if explicitly asked for the legacy 2D puppet):
+4. **Locked Fast3D Full 3D Midnight Stage & Commercial IP Actor Flags.**
+   - Always keep these defaults in `robot2/beats.py` (Fast3D Full 3D Midnight Stage + Ceramic-White IP Robot is the locked default in both `SKILL.md` and `robot_story.py`; pass `--actor 2d` / `--render-mode cairo` ONLY if the user explicitly asks for the legacy 2D puppet or old Cairo backdrop):
      ```python
-     ACTOR = "three3d"          # default Three.js 3D talking robot (parallel 3-worker ROI renderer)
+     ACTOR = "three3d"          # locked default: Fast3D Full 3D Midnight Stage + Ceramic-White Commercial IP Robot
+     THREE3D_FULL_STAGE = True  # locked default: unified WebGL 3D midnight sky/clouds/mountains/wet-asphalt + VideoToolbox pipe
      THREE3D_STYLE = "stage"    # "stage" (default) | "medium" | "closeup"
-     THREE3D_WALK_IN = True     # walks calmly in from left looking warmly at the audience (natural swinging arms)
-     THREE3D_PACE = True        # side-profile mid-episode strolling (head angled ~15° toward audience) + 1:1 Steadicam parallax
+     THREE3D_WALK_IN = True     # smooth forward road walk-in looking warmly at the audience (natural swinging arms)
+     THREE3D_PACE = True        # always-forward zero-neck-twist strolling + subtitle-driven semantic gestures
      THREE3D_CLOSEUPS = True    # smooth TED-talk waist-up `medium` push-in on 1-2 stationary gold-quote climax shots
+     # Optional: 0.3s viral opening hook (or pass `--fast-hook` on CLI)
+     # FAST_HOOK = True
      # Optional: plug in a high-precision Blender-sculpted .glb robot shell (see three_robot/engine/GLB_RIG_SPEC.md):
      # THREE3D_GLB_MODEL = "robot2/assets/custom_robot.glb"
      WORLD = "color"
@@ -195,7 +198,7 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
    - Once `timeline.json` (and `timeline_en.json`) are generated, read their exact shot timestamps (`start`, `end`, `voice_end`, `duration`) and author `robot2/manim_sky_zh.py` and `robot2/manim_sky_en.py` (`SkyExplainFull`) using `robotfilm.manim_kit`, synced to the exact timestamps via `sync_to(t)`.
    - Bounded self-healing & circuit-breaker recovery are automatic: if a bespoke Manim script fails at render time, `prepare_sky_overlay()` captures stderr and runs up to 2 bounded surgical repair rounds (`deterministic_manim_repair`, plus `llm_surgical_repair` when `VAGENT_ENABLE_LLM_REPAIR=1`), then degrades cleanly to `AutoSkyExplain` and finally to `cairo_native_stage` while logging `robot2/review/sky_recovery_<lang>.json`. Fatal input/data-redline errors abort immediately rather than silently fabricating visuals.
 3. **Beats (`robot2/beats.py`).**
-   - Declare the locked contract flags above (`PROPS = []`, `SOLID_PROPS = False`, `MACHINE = None`, `SVG_DIAGRAMS = False`, `SVG_PROPS = []`, `MANIM_AUTO = False`, `MANIM_SKY_OVERLAY = {...}`, `MICRO_SFX = True`, `COVER_TITLE = True`, `BILINGUAL_SUBTITLES = False`, `SUBTITLE_PANEL = True`, `STEADY_CAMERA = True`, `WORLD = "color"`, `WORLD_DECORATION = "default"`). For extra-crisp audio-visual sync, add `SFX_EVENTS = {"zh": [...], "en": [...]}` aligned to `timeline*.json`; even if omitted, `robot_story.py` automatically extracts beat-synced Micro-SFX from `manim_sky_<lang>.py`.
+   - Declare the locked contract flags above (`ACTOR = "three3d"`, `THREE3D_FULL_STAGE = True`, `THREE3D_STYLE = "stage"`, `THREE3D_WALK_IN = True`, `THREE3D_PACE = True`, `THREE3D_CLOSEUPS = True`, `PROPS = []`, `SOLID_PROPS = False`, `MACHINE = None`, `SVG_DIAGRAMS = False`, `SVG_PROPS = []`, `MANIM_AUTO = False`, `MANIM_SKY_OVERLAY = {...}`, `MICRO_SFX = True`, `COVER_TITLE = True`, `BILINGUAL_SUBTITLES = False`, `SUBTITLE_PANEL = True`, `STEADY_CAMERA = True`, `WORLD = "color"`, `WORLD_DECORATION = "default"`). For extra-crisp audio-visual sync, add `SFX_EVENTS = {"zh": [...], "en": [...]}` aligned to `timeline*.json`; even if omitted, `robot_story.py` automatically extracts beat-synced Micro-SFX from `manim_sky_<lang>.py`.
    - Define `BEATS[shot_id]` for every shot with natural walking rhythm (`walk`), explicit emotional sky `"mood"` (`"calm"` / `"clarity"` / `"tension"` / `"warm"`), and expressive timed `actions` (`[{"pose": "...", "duration": ...}]`) using our living procedural + Level 2 real human MoCap motion library (all actions auto-blend with Disney elastic overshoot & follow-through + idle breathing!): classic poses (`stand`, `think`, `look_up`, `point`, `shrug`, `read`, `bow`, `hold`, `wave`, `work`, `reflect`, `heart`, `breathe`, `reach`, `cross_arms`), Level 1 procedural clips (`explain`, `dance`, `dance_groove`, `celebrate`, `jump`, `clap`, `run`, `nod`, `shake_head`, `moonwalk`, `crouch`, `stretch`, `salute`), and **Level 2 real CMU human MoCap clips** (`mocap_talk`, `mocap_dance`, `mocap_leap`, `mocap_jump`, `mocap_bboy`, `mocap_footwork`, or `"bvh:/path/to/custom.bvh"` for any Mixamo/CMU `.bvh` file; optional `"flip": True` to face left). Use `drift="leaves"` / `"paper"` sparingly on still shots so the foreground stays alive. Use `angle=` at most twice per film on still shots only (`"three_quarter"` or `"back"` — avoid `"low"` while the Manim sky stage is active, as upward tilt pushes the moon into the top edge of the stage).
    - When the story explicitly involves multiple speaking people interacting, `ACTORS` may be used (still without ground props).
    - Keep source text in `script_zh.txt`; any Chinese polish goes to `script_zh_adapted.txt` and is not rendered unless explicitly enabled.
