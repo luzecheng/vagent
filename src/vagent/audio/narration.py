@@ -216,13 +216,31 @@ def _retry_pronunciation(text: str, previous: dict, current: dict) -> str:
         if len(matches) != 1:
             continue
         pos, end = matches[0].span()
-        # An ASR mismatch can cover just one letter of a product name.
+        # An ASR mismatch can cover just one letter of a product name OR one character of a Chinese word
+        # (e.g. polyphone '行' inside '行业'). Expand to the full word boundary so a comma NEVER splits a word!
         if word.isascii():
             while pos and text[pos - 1].isascii() and text[pos - 1].isalnum():
                 pos -= 1
             while end < len(text) and text[end].isascii() and text[end].isalnum():
                 end += 1
+        else:
+            try:
+                import jieba  # type: ignore
+
+                cursor = 0
+                for tok in jieba.lcut(text, HMM=True):
+                    t_end = cursor + len(tok)
+                    if cursor <= pos < t_end:
+                        pos = cursor
+                    if cursor < end <= t_end:
+                        end = t_end
+                    cursor = t_end
+            except Exception:
+                pass
         word = text[pos:end]
+        # Never inject an artificial pause right inside a short Chinese clause where the word already starts a clause
+        if not word.isascii() and len(word) <= 4:
+            return text
         before, after = text[:pos].rstrip(), text[end:].lstrip()
         left = "，" if before and before[-1].isalnum() else ""
         right = "，" if after and after[0].isalnum() else ""
