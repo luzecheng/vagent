@@ -32,6 +32,289 @@ ARCHETYPES = (
     "confident_closer",
 )
 
+LAYOUT_MODES = (
+    "editorial",     # Mode A: Full-Screen Editorial (+ optional bottom-right circular PiP)
+    "sky_stage",     # Mode B: Classic Sky Stage + 3D Host
+    "ted_closeup",   # Mode C: TED Close-Up (waist-up push-in + bokeh + floating quote)
+    "holo_split",    # Mode D: Over-the-Shoulder 3D Holographic Panel inside Three.js space
+)
+
+_LAYOUT_MODE_ALIASES: dict[str, str] = {
+    "editorial": "editorial",
+    "mode_a": "editorial",
+    "full_screen": "editorial",
+    "fullscreen": "editorial",
+    "sky_stage": "sky_stage",
+    "mode_b": "sky_stage",
+    "stage": "sky_stage",
+    "ted_closeup": "ted_closeup",
+    "mode_c": "ted_closeup",
+    "closeup": "ted_closeup",
+    "ted": "ted_closeup",
+    "holo_split": "holo_split",
+    "mode_d": "holo_split",
+    "split": "holo_split",
+    "over_the_shoulder": "holo_split",
+    "ots": "holo_split",
+    "holo": "holo_split",
+}
+
+
+def normalize_layout_mode(raw: Any) -> str | None:
+    key = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return _LAYOUT_MODE_ALIASES.get(key)
+
+
+def _extract_holo_card(shot: dict[str, Any], beat: dict[str, Any], idx: int) -> dict[str, Any]:
+    """Build structured content for Mode D (3D spatial holographic panel) strictly from shot data."""
+    custom = beat.get("holo_card") if isinstance(beat, dict) else None
+    if isinstance(custom, dict) and (custom.get("title") or custom.get("left_label")):
+        card = dict(custom)
+        card.setdefault("side", 1 if (idx % 2 == 0) else -1)
+        card.setdefault("accent", "#34E8B8")
+        card.setdefault("kind", "compare" if card.get("right_label") else "insight")
+        return card
+
+    nar = str(shot.get("narration") or shot.get("text") or shot.get("line") or "").strip()
+    is_en = bool(re.search(r"[A-Za-z]{3,}", nar)) and not bool(re.search(r"[\u4e00-\u9fff]", nar))
+    diag = (shot.get("diagram_en") if is_en else shot.get("diagram_zh")) or shot.get("diagram_zh") or shot.get("diagram_en") or {}
+    labels = [str(x).strip() for x in (diag.get("labels") or []) if str(x).strip()]
+    dkind = str(diag.get("kind") or "").strip().lower()
+    mood = str(beat.get("mood") or "calm").strip().lower() if isinstance(beat, dict) else "calm"
+
+    accent_map = {
+        "tension": "#FF5A6E",
+        "warm": "#FFD166",
+        "clarity": "#34E8B8",
+        "calm": "#38BDF8",
+    }
+    accent = accent_map.get(mood, "#34E8B8")
+
+    if dkind == "comparison_split" or _RE_COMPARE_AB.search(nar):
+        kind = "compare"
+        kicker = "CONTRAST · KEY BOUNDARY" if is_en else "关键对比 · 边界厘清"
+    elif any(k in nar for k in ("202", "12月", "1月", "明年", "阶段", "步骤", "计划", "目标", "January", "December", "roadmap", "step")):
+        kind = "timeline"
+        kicker = "TIMELINE · PROGRESSION" if is_en else "时间线 · 演进路径"
+    else:
+        kind = "insight"
+        kicker = "MECHANISM · LIVE 3D" if is_en else "核心机制 · 空间拆解"
+
+    left_label = labels[0] if len(labels) >= 1 else (nar[:18] if not is_en else " ".join(nar.split()[:3]))
+    right_label = labels[1] if len(labels) >= 2 else ""
+    title = str(shot.get("act") or "").strip()
+    if is_en and re.search(r"[\u4e00-\u9fff]", title):
+        title = ""
+    if not title:
+        title = f"{left_label}  ↔  {right_label}" if (kind == "compare" and right_label) else left_label
+
+    highlights = shot.get("highlight_en") if is_en else shot.get("highlight")
+    if isinstance(highlights, list) and highlights:
+        badge = str(highlights[0]).strip()
+    elif isinstance(highlights, str) and highlights.strip():
+        badge = highlights.strip()
+    else:
+        badge = right_label or left_label
+
+    body = nar if len(nar) <= (92 if is_en else 44) else (nar[: (89 if is_en else 42)].rstrip("，,、 ") + "…")
+    return {
+        "kind": kind,
+        "kicker": kicker,
+        "title": title,
+        "left_label": left_label,
+        "right_label": right_label,
+        "badge": badge,
+        "body": body,
+        "accent": accent,
+        "side": 1 if (idx % 2 == 0) else -1,
+    }
+
+
+def _extract_editorial_card(shot: dict[str, Any], beat: dict[str, Any], title: str) -> dict[str, Any]:
+    """Build structured content for Mode A (Full-Screen Editorial impact frame)."""
+    custom = beat.get("editorial_card") if isinstance(beat, dict) else None
+    if isinstance(custom, dict) and custom.get("headline"):
+        return dict(custom)
+    nar = str(shot.get("narration") or shot.get("text") or shot.get("line") or "").strip()
+    is_en = bool(re.search(r"[A-Za-z]{3,}", nar)) and not bool(re.search(r"[\u4e00-\u9fff]", nar))
+    highlights = shot.get("highlight_en") if is_en else shot.get("highlight")
+    hl = ""
+    if isinstance(highlights, list) and highlights:
+        hl = str(highlights[0]).strip()
+    elif isinstance(highlights, str):
+        hl = highlights.strip()
+    kicker = "BREAKING SIGNAL" if is_en else "核心聚焦 · 关键信号"
+    headline = title if (title and (not is_en or not re.search(r"[\u4e00-\u9fff]", title))) else (hl or nar[:24])
+    return {
+        "kicker": kicker,
+        "headline": headline,
+        "highlight": hl,
+        "subline": nar,
+        "accent": "#FFD166",
+    }
+
+
+def plan_layout_modes(
+    plan_shots: list[dict[str, Any]],
+    shots_raw: list[dict[str, Any]],
+    beats_list: list[dict[str, Any]],
+    *,
+    has_sky_overlay: bool,
+    multi_layout: bool,
+    fast_hook: bool,
+    cover_title: str = "",
+) -> list[dict[str, Any]]:
+    """Assign each shot one of the 4 director layout modes and return merged ``layout_segments``."""
+    n = len(plan_shots)
+    for idx, ps in enumerate(plan_shots):
+        raw = shots_raw[idx] if idx < len(shots_raw) else {}
+        beat = beats_list[idx] if idx < len(beats_list) else {}
+        explicit_mode = normalize_layout_mode(beat.get("layout_mode") or raw.get("layout_mode"))
+        pip_mode = str(beat.get("pip_mode") or "corner_circle").strip().lower()
+        if pip_mode not in {"corner_circle", "hidden"}:
+            pip_mode = "corner_circle"
+
+        if explicit_mode:
+            mode = explicit_mode
+        elif not multi_layout:
+            mode = "ted_closeup" if ps.get("framing") in {"medium", "closeup"} else "sky_stage"
+        else:
+            dur = float(ps["end"]) - float(ps["start"])
+            nar = str(raw.get("narration") or raw.get("text") or raw.get("line") or "")
+            diag = raw.get("diagram_zh") or raw.get("diagram_en") or {}
+            dkind = str(diag.get("kind") or "").strip().lower()
+            has_quote = bool(str(raw.get("quote") or "").strip())
+
+            # Mode A (Full-Screen Editorial): fast-hook opener or explicit evidence/broll shot
+            if (idx == 0 and fast_hook) or beat.get("editorial_asset") or beat.get("evidence_card"):
+                mode = "editorial"
+            # Mode C (TED Close-Up): closing soul quote or explicit medium/closeup climax
+            elif ps.get("framing") in {"medium", "closeup"} or (idx == n - 1 and dur >= 2.2) or (
+                has_quote and idx >= max(1, n - 2)
+            ):
+                mode = "ted_closeup"
+            # Mode D (Over-the-Shoulder 3D HoloPanel): contrast / timeline progression beats
+            # Keep at most ~30% of shots in Mode D and never on shot 0 (preserves calm walk-in!)
+            elif (
+                idx >= 1
+                and idx < n - 1
+                and dur >= 2.6
+                and (
+                    dkind == "comparison_split"
+                    or _RE_COMPARE_AB.search(nar)
+                    or (dkind == "flow" and idx in (2, 3) and any(k in nar for k in ("202", "12月", "1月", "明年", "计划", "January", "December")))
+                )
+            ):
+                mode = "holo_split"
+            else:
+                mode = "sky_stage"
+
+        ps["layout_mode"] = mode
+        ps["pip_mode"] = pip_mode
+        # Keep framing coherent with director mode while respecting explicit overrides
+        if mode == "ted_closeup" and ps.get("framing") == "stage":
+            ps["framing"] = "medium"
+        if mode == "holo_split":
+            ps["holo_card"] = _extract_holo_card(raw, beat, idx)
+            if ps.get("move") == "auto":
+                ps["move"] = "stand"
+        if mode == "editorial":
+            ps["editorial_card"] = _extract_editorial_card(raw, beat, cover_title)
+            if beat.get("editorial_asset"):
+                ps["editorial_asset"] = str(beat["editorial_asset"])
+            if beat.get("editorial_overlay"):
+                ps["editorial_overlay"] = str(beat["editorial_overlay"])
+            if beat.get("transition_out"):
+                ps["transition_out"] = str(beat["transition_out"])
+            if beat.get("transition_dur") is not None:
+                ps["transition_dur"] = float(beat["transition_dur"])
+        if mode == "ted_closeup":
+            q_txt = str(raw.get("quote") or "").strip()
+            if q_txt:
+                ps["floating_quote"] = q_txt
+
+    # Merge contiguous shots sharing the same layout_mode into clean director segments
+    segments: list[dict[str, Any]] = []
+    for ps in plan_shots:
+        mode = ps["layout_mode"]
+        if (
+            segments
+            and segments[-1]["mode"] == mode
+            and segments[-1].get("editorial_asset") == ps.get("editorial_asset")
+            and segments[-1].get("editorial_overlay") == ps.get("editorial_overlay")
+        ):
+            segments[-1]["end"] = round(float(ps["end"]), 4)
+            segments[-1]["shot_ids"].append(ps["id"])
+        else:
+            seg: dict[str, Any] = {
+                "mode": mode,
+                "start": round(float(ps["start"]), 4),
+                "end": round(float(ps["end"]), 4),
+                "shot_ids": [ps["id"]],
+                "pip_mode": ps.get("pip_mode", "corner_circle"),
+            }
+            if ps.get("editorial_asset"):
+                seg["editorial_asset"] = ps["editorial_asset"]
+            if ps.get("editorial_overlay"):
+                seg["editorial_overlay"] = ps["editorial_overlay"]
+            if ps.get("transition_out"):
+                seg["transition_out"] = ps["transition_out"]
+            if ps.get("transition_dur") is not None:
+                seg["transition_dur"] = ps["transition_dur"]
+            segments.append(seg)
+    return segments
+
+
+def apply_hero_broll_to_layout_segments(
+    layout_segments: list[dict[str, Any]],
+    hero_slots: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Inject prepared 4s GenAI Hero B-Roll slots into Mode A editorial segments cleanly."""
+    if not hero_slots:
+        return list(layout_segments or [])
+    out = [dict(seg) for seg in (layout_segments or [])]
+    for slot in hero_slots:
+        t0 = round(float(slot.get("start", 0.0)), 4)
+        t1 = round(float(slot.get("end", t0 + 4.0)), 4)
+        new_seg: dict[str, Any] = {
+            "mode": "editorial",
+            "start": t0,
+            "end": t1,
+            "shot_ids": [int(slot.get("shot_id", 1))],
+            "pip_mode": str(slot.get("pip_mode") or "hidden"),
+            "editorial_asset": str(slot["editorial_asset"]),
+            "transition_out": str(slot.get("transition_out") or "zoom_out"),
+            "transition_dur": float(slot.get("transition_dur", 0.45)),
+        }
+        if slot.get("editorial_overlay"):
+            new_seg["editorial_overlay"] = str(slot["editorial_overlay"])
+        # Trim or replace overlapping opening/climax segment boundaries cleanly
+        updated: list[dict[str, Any]] = []
+        inserted = False
+        for seg in out:
+            s0, s1 = float(seg.get("start", 0.0)), float(seg.get("end", 0.0))
+            if s1 <= t0 + 1e-3 or s0 >= t1 - 1e-3:
+                if not inserted and s0 >= t1 - 1e-3:
+                    updated.append(new_seg)
+                    inserted = True
+                updated.append(seg)
+            else:
+                if s0 < t0 - 0.05:
+                    left = dict(seg)
+                    left["end"] = t0
+                    updated.append(left)
+                if not inserted:
+                    updated.append(new_seg)
+                    inserted = True
+                if s1 > t1 + 0.05:
+                    right = dict(seg)
+                    right["start"] = t1
+                    updated.append(right)
+        if not inserted:
+            updated.append(new_seg)
+        out = updated
+    return out
+
 BAND_EDGES = (
     (120, 320),
     (320, 620),
@@ -602,6 +885,58 @@ def build_stage_track(
     return segments, track, stop_marks
 
 
+def resolve_episode_world_theme(
+    timeline: dict[str, Any],
+    beats_mod: Any = None,
+    episode_folder: Path | None = None,
+) -> str:
+    """Resolve the active 3D world theme in strict priority order:
+
+    1. Explicit ``THREE3D_WORLD_THEME`` / ``WORLD_THEME`` in ``beats.py`` (when not ``auto``)
+    2. Persisted ``orchestration_plan_<lang>.json`` from ``vagent route``
+    3. Automatic topic-based classification from the episode's script / timeline narration
+    """
+    from vagent.orchestrator import normalize_world_theme, select_world_theme
+
+    # 1. Explicit manual override in beats.py
+    if beats_mod is not None:
+        raw_theme = getattr(beats_mod, "THREE3D_WORLD_THEME", None) or getattr(beats_mod, "WORLD_THEME", None)
+        if raw_theme and str(raw_theme).strip().lower() not in {"", "auto", "none"}:
+            norm = normalize_world_theme(raw_theme)
+            if norm is not None:
+                return norm
+
+    # 2. Orchestration plan generated by `vagent route`
+    if episode_folder is not None:
+        lang = str(timeline.get("lang") or "zh")
+        review_dir = Path(episode_folder) / "robot2" / "review"
+        for cand_name in (f"orchestration_plan_{lang}.json", "orchestration_plan_zh.json", "orchestration_plan_en.json"):
+            p = review_dir / cand_name
+            if p.is_file():
+                try:
+                    data = json.loads(p.read_text(encoding="utf-8"))
+                    ep_theme = (data.get("episode") or {}).get("world_theme")
+                    norm = normalize_world_theme(ep_theme)
+                    if norm is not None:
+                        return norm
+                except (OSError, json.JSONDecodeError):
+                    pass
+
+    # 3. Topic-based auto detection from timeline text
+    parts: list[str] = []
+    cov = timeline.get("cover") or {}
+    if cov.get("title"):
+        parts.append(str(cov["title"]))
+    if timeline.get("title"):
+        parts.append(str(timeline["title"]))
+    for s in timeline.get("shots") or []:
+        for k in ("narration", "narration_en", "text", "line"):
+            if s.get(k):
+                parts.append(str(s[k]))
+    theme, _, _ = select_world_theme("\n".join(parts))
+    return theme
+
+
 def build_speech_plan(
     wav_path: Path | None,
     timeline: dict[str, Any],
@@ -639,6 +974,16 @@ def build_speech_plan(
     )
     pace_enabled = bool(getattr(beats_mod, "THREE3D_PACE", default_framing == "stage"))
     auto_closeups = bool(getattr(beats_mod, "THREE3D_CLOSEUPS", default_framing == "stage"))
+    multi_layout = bool(getattr(beats_mod, "THREE3D_LAYOUT_MODES", getattr(beats_mod, "MULTI_LAYOUT", False)))
+    # Also auto-enable multi-layout if any shot explicitly specifies `layout_mode`
+    if isinstance(beats_raw, dict) and any(
+        isinstance(b, dict) and b.get("layout_mode") for b in beats_raw.values()
+    ):
+        multi_layout = True
+    elif isinstance(beats_raw, (list, tuple)) and any(
+        isinstance(b, dict) and b.get("layout_mode") for b in beats_raw
+    ):
+        multi_layout = True
 
     glb_raw = getattr(beats_mod, "THREE3D_GLB_MODEL", None) if beats_mod is not None else None
     glb_model: str | None = None
@@ -652,6 +997,7 @@ def build_speech_plan(
 
     plan_shots: list[dict[str, Any]] = []
     shot_starts: list[float] = []
+    beats_list: list[dict[str, Any]] = []
     n_shots = max(1, len(shots_raw))
     explicit_framings: list[bool] = []
     for idx, s in enumerate(shots_raw):
@@ -664,6 +1010,7 @@ def build_speech_plan(
             beat = beats_raw[idx] if isinstance(beats_raw[idx], dict) else {}
         else:
             beat = {}
+        beats_list.append(beat)
         archetype, mood, gaze = _classify_shot_archetype(idx, n_shots, s, beat, has_sky_overlay)
         raw_framing = str(beat.get("three3d_framing") or "").strip().lower()
         has_explicit = raw_framing in {"stage", "medium", "closeup"}
@@ -726,6 +1073,18 @@ def build_speech_plan(
             "hand_side": -1,
         })
 
+    cover_title = str((timeline.get("cover") or {}).get("title") or timeline.get("title") or "").strip()
+    world_theme = resolve_episode_world_theme(timeline, beats_mod, episode_folder)
+    layout_segments = plan_layout_modes(
+        plan_shots,
+        shots_raw,
+        beats_list,
+        has_sky_overlay=bool(has_sky_overlay),
+        multi_layout=multi_layout,
+        fast_hook=fast_hook_on,
+        cover_title=cover_title,
+    )
+
     rel_cover_end = (0.78 if fast_hook_on else max(0.0, float(cover_end) - float(clip_start)))
     segments, stage_track, stop_marks = build_stage_track(
         plan_shots,
@@ -757,6 +1116,9 @@ def build_speech_plan(
         "cover_end": round(rel_cover_end, 4),
         "fast_hook": bool(fast_hook_on),
         "default_framing": default_framing,
+        "world_theme": world_theme,
+        "multi_layout_enabled": bool(multi_layout),
+        "layout_segments": layout_segments,
         "walk_in_enabled": bool(walk_in_enabled),
         "pace_enabled": bool(pace_enabled),
         "walk_segments": segments,

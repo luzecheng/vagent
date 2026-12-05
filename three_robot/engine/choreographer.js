@@ -503,6 +503,44 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
   const prof = st.prof; // 1.0 = clean forward road walk; 0.0 = turned to face audience standing & talking
   const gait = evalHumanGait(st.phase);
 
+  // 4-Mode Director Layout Weights (`editorial` | `sky_stage` | `ted_closeup` | `holo_split`)
+  const standFactor = 1.0 - smoothstep(0.05, 0.45, prof);
+  const prevMode = prev.layout_mode || (prev.framing === 'medium' || prev.framing === 'closeup' ? 'ted_closeup' : 'sky_stage');
+  const curMode = cur.layout_mode || (cur.framing === 'medium' || cur.framing === 'closeup' ? 'ted_closeup' : 'sky_stage');
+  const modeWeights = { editorial: 0, sky_stage: 0, ted_closeup: 0, holo_split: 0 };
+  if (modeWeights[prevMode] !== undefined) modeWeights[prevMode] += (1.0 - mix);
+  if (modeWeights[curMode] !== undefined) modeWeights[curMode] += mix;
+  // While walking along the road, smoothly keep classic stage framing so foot-ground parallax stays 1:1
+  const holoW = modeWeights.holo_split * standFactor;
+  const tedW = modeWeights.ted_closeup * standFactor;
+  const edW = modeWeights.editorial;
+  modeWeights.holo_split = holoW;
+  modeWeights.ted_closeup = tedW;
+  modeWeights.sky_stage = clamp01(1.0 - holoW - tedW - edW);
+
+  const activeHoloCard = cur.holo_card || prev.holo_card || null;
+  const activeEditorialCard = cur.editorial_card || prev.editorial_card || null;
+  const holoSide = activeHoloCard && (activeHoloCard.side || 1) < 0 ? -1 : 1;
+
+  // In Mode D (`holo_split`), robot glances naturally between audience & adjacent 3D holo panel
+  if (holoW > 0.01) {
+    const glance = smoothstep(0.28, 0.72, 0.5 + 0.5 * Math.sin(t * 1.15 - 0.5)) * holoW;
+    pose.bodyYaw = lerp(pose.bodyYaw, holoSide * 0.22, holoW * 0.75);
+    pose.headY = lerp(pose.headY, holoSide * 0.22 * glance, holoW);
+    pose.gazeX = lerp(pose.gazeX, -holoSide * 0.34 * glance, holoW);
+    pose.gazeY = lerp(pose.gazeY, 0.14 * glance, holoW);
+    // Presenting arm gestures gently toward the 3D holographic panel
+    if (holoSide > 0) {
+      pose.lShX = lerp(pose.lShX, -0.92 - 0.10 * peak, holoW * 0.65);
+      pose.lShZ = lerp(pose.lShZ, 0.30, holoW * 0.65);
+      pose.lElbX = lerp(pose.lElbX, -0.82, holoW * 0.65);
+    } else {
+      pose.rShX = lerp(pose.rShX, -0.92 - 0.10 * peak, holoW * 0.65);
+      pose.rShZ = lerp(pose.rShZ, -0.30, holoW * 0.65);
+      pose.rElbX = lerp(pose.rElbX, -0.82, holoW * 0.65);
+    }
+  }
+
   // Layer semantic precision gestures & gaze smoothly whenever standing & facing audience
   const sem = evalSemanticCue(plan, t, sp, peak);
   const semW = sem ? sem.weight * (1.0 - smoothstep(0.02, 0.35, prof)) : 0.0;
@@ -527,8 +565,12 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
   const rootYaw = lerp(standYaw, walkYaw, prof);
 
   // 1. Root & Hips
-  robotObj.root.position.set(relX + standShiftX, 0, 0);
+  const holoRobotShiftX = -holoSide * 0.56 * holoW;
+  const hideForEditorial = edW > 0.5 && cur.pip_mode === 'hidden';
+  robotObj.root.visible = !hideForEditorial;
+  robotObj.root.position.set(relX + standShiftX + holoRobotShiftX, 0, 0);
   robotObj.root.rotation.y = rootYaw;
+  robotObj.root.scale.setScalar(1.0);
 
   const baseHipY = rig.hipsBaseY ?? 0.85;
   rig.hips.position.y = baseHipY + breath * 0.006 * (1.0 - walk) + gait.hipY * 1.15 * walk;
@@ -660,12 +702,16 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
     lights.warmFill.intensity = lerp(0.28, 1.35, pose.warmth * (1.0 - prof));
   }
 
-  // 6. Camera Framing (TED-talk / Standup 3-level smooth dolly: stage | medium | closeup)
+  // 6. Camera Framing (4-Mode Director: editorial | sky_stage | ted_closeup | holo_split)
   // Always smoothly pulls back to stage whenever walking (`prof > 0`) so foot-ground parallax stays 1:1!
   const framingScale = (f) => (f === 'closeup' ? 1.0 : f === 'medium' ? 0.52 : 0.0);
   const dollyMix = mix;
-  const rawZoom = lerp(framingScale(prev.framing), framingScale(cur.framing), dollyMix);
-  const zoom = rawZoom * (1.0 - smoothstep(0.05, 0.45, prof));
+  const rawZoom = Math.max(
+    lerp(framingScale(prev.framing), framingScale(cur.framing), dollyMix),
+    tedW * 0.58,
+    holoW * 0.28
+  );
+  const zoom = rawZoom * standFactor;
 
   const isPortrait = (plan.height || 1920) > (plan.width || 1080);
   const gRatio = (plan.ground_y_ratio || 0.70) + (isPortrait ? 0.025 : 0.0);
@@ -675,7 +721,7 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
   const stageCamZ = (spanY * 0.5) / Math.tan(halfFovRad);
   const stageTargetY = (gRatio - 0.5) * spanY;
 
-  // Medium (waist-up TED-talk push-in): ~1.52x larger robot keeping head cleanly below the sky panel (y >= 995)
+  // Medium / TED Close-Up (waist-up push-in with bokeh depth separation)
   const medSpanY = isPortrait ? 1.72 / 0.30 : 1.72 / 0.52;
   const medCamZ = (medSpanY * 0.5) / Math.tan(halfFovRad);
   const medTargetY = isPortrait ? (0.76 - 0.5) * medSpanY + 0.28 : 1.12;
@@ -696,13 +742,46 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
     targetY = lerp(medTargetY, closeTargetY, u);
   }
 
+  // Mode D (`holo_split`): Over-the-Shoulder 3D parallax arc showcasing panel + wet-asphalt reflection!
+  const holoCamZ = isPortrait ? 7.75 : 4.65;
+  const holoTargetY = isPortrait ? 1.52 : 1.18;
+  camZ = lerp(camZ, holoCamZ, holoW);
+  targetY = lerp(targetY, holoTargetY, holoW);
+  const holoOrbitX = (holoSide * 0.14 + Math.sin(t * 0.48) * 0.12) * holoW;
+  const holoLookX = (relX + holoSide * 0.06) * holoW;
+
   // Subtle slow cinema push-in while holding a medium/closeup shot
   const microDolly = zoom > 0.15 ? -0.05 * Math.sin(t * 0.55) * zoom : 0.0;
   const camY = targetY + lerp(0.08, 0.10, zoom) + Math.sin(t * 0.72) * 0.006;
 
-  if (fx.contactShadow) fx.contactShadow.visible = zoom < 0.35;
-  camera.position.set(0, camY, camZ + microDolly);
-  camera.lookAt(0, targetY, 0);
+  // Mode A (`editorial`) bottom-right circular PiP placement: fits robot head & torso neatly inside the ring!
+  if (edW > 0.01 && cur.pip_mode !== 'hidden') {
+    const pipZ = 0.65;
+    const pipDist = Math.max(1.2, camZ - pipZ);
+    const visH = 2.0 * Math.tan(halfFovRad) * pipDist;
+    const visW = visH * (camera.aspect || (isPortrait ? 9 / 16 : 16 / 9));
+    // Match drawEditorialCanvas ring center (x=0.805*W -> +0.305*visW, y=0.815*H -> -0.315*visH)
+    const pipScale = (visH * 0.145) / 1.72;
+    const pipX = visW * 0.305;
+    const pipY = camY - visH * 0.315 - 1.02 * pipScale;
+    robotObj.root.position.set(
+      lerp(robotObj.root.position.x, pipX, edW),
+      lerp(0, pipY, edW),
+      lerp(0, pipZ, edW)
+    );
+    robotObj.root.scale.setScalar(lerp(1.0, pipScale, edW));
+    robotObj.root.traverse((obj) => {
+      if (obj.isMesh) obj.renderOrder = 20;
+    });
+  } else {
+    robotObj.root.traverse((obj) => {
+      if (obj.isMesh && obj.renderOrder === 20) obj.renderOrder = 0;
+    });
+  }
+
+  if (fx.contactShadow) fx.contactShadow.visible = zoom < 0.35 && edW < 0.25;
+  camera.position.set(holoOrbitX, camY, camZ + microDolly);
+  camera.lookAt(holoLookX, targetY, 0);
 
   return {
     st,
@@ -711,5 +790,10 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
     curMood: cur.mood || 'calm',
     moodMix: mix,
     zoom,
+    modeWeights,
+    bokehStrength: clamp01(tedW * 0.92 + Math.max(0, zoom - 0.55) * 0.65),
+    activeHoloCard,
+    activeEditorialCard,
+    curShot: cur,
   };
 }

@@ -191,17 +191,29 @@ def _pick_scene_and_pose(text: str, idx: int, total: int) -> tuple[str, str, str
 
 def _render_beats_py(shots: list[dict[str, Any]], actor: str) -> str:
     lines = [
-        '"""Auto-scaffolded robot beats for Three.js 3D talking actor (prop-free sky-stage mode)."""',
+        '"""Auto-scaffolded V2 Next-Gen Robot beats (Full-3D Stage + 4 Layout Modes + Kinetic Captions + 3-Track Audio)."""',
         "from __future__ import annotations",
         "",
         f'ACTOR = "{actor}"',
         "PROPS = []",
         "STEADY_CAMERA = True",
+        "FAST_HOOK = True",
         "MICRO_SFX = True",
+        "BROADCAST_VOICE_POLISH = True",
+        'ROOM_TONE = "auto"  # auto (matches 3D world theme, -30 LUFS, zero melody) | False',
+        "BREATH_VACUUM = True",
+        "KINETIC_CAPTIONS = True",
+        'SKY_ENGINE = "auto"  # auto (hyperframes for modern cards/lists, manim for math) | hyperframes | manim',
         'THREE3D_STYLE = "stage"',
         "THREE3D_FULL_STAGE = True",
         "THREE3D_WALK_IN = True",
         "THREE3D_PACE = True",
+        "THREE3D_CLOSEUPS = True",
+        "THREE3D_LAYOUT_MODES = True",
+        'THREE3D_WORLD_THEME = "auto"  # auto | midnight_forest | quantum_vault | rainy_metropolis | warm_atelier',
+        "# Optional Mode A editorial plugins:",
+        '# HERO_BROLL = [{"slot": "opening_hook", "duration": 4.0, "provider": "auto", "headline": "...", "transition_out": "zoom_out"}]',
+        '# EVIDENCE_CARDS = {2: {"text": "...", "theme": "vox_cream", "pip_mode": "top_right_circle"}}',
         "",
         "BEATS = {",
     ]
@@ -238,6 +250,10 @@ def scaffold_episode(
     with_beats: bool = True,
     max_chars_per_shot: int = 58,
     overwrite: bool = False,
+    hook_diagnose: bool = True,
+    hook_choice: str = "original",
+    force_hook_options: bool = False,
+    hook_use_llm: bool = False,
 ) -> dict[str, Any]:
     """Create a schema-valid episode directory from raw Chinese copywriting and verify with pre-tts checks."""
     out_dir = Path(out_dir).resolve()
@@ -245,12 +261,31 @@ def scaffold_episode(
     if sb_path.exists() and not overwrite:
         raise FileExistsError(f"已存在 {sb_path}（如需覆盖请传 --overwrite）")
 
-    parsed_title, paragraphs = extract_title_and_paragraphs(script_text)
+    raw_original = script_text
+    diagnosis: dict[str, Any] | None = None
+    active_script = script_text
+    selected_choice = "original"
+
+    if hook_diagnose or str(hook_choice).strip().lower() not in {"", "original", "0", "orig", "verbatim"}:
+        from .narrative_hook import diagnose_hook_and_arc, resolve_hook_script
+
+        need_variants = force_hook_options or str(hook_choice).strip().lower() in {"1", "2", "3"}
+        cfg = configmod.load() if hook_use_llm else None
+        diagnosis = diagnose_hook_and_arc(
+            raw_original,
+            title=title,
+            use_llm=hook_use_llm,
+            cfg=cfg,
+            force_variants=need_variants,
+        )
+        active_script, selected_choice = resolve_hook_script(raw_original, diagnosis, hook_choice)
+
+    parsed_title, paragraphs = extract_title_and_paragraphs(active_script)
     if not paragraphs:
         raise ValueError("文稿为空：去掉标题行后没有任何口播正文")
 
     final_title = (title or parsed_title or out_dir.name).strip()
-    estimate = estimate_duration_zh(script_text)
+    estimate = estimate_duration_zh(active_script)
 
     shot_texts: list[str] = []
     for para in paragraphs:
@@ -274,7 +309,7 @@ def scaffold_episode(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     script_path = out_dir / "script_zh.txt"
-    script_path.write_text(script_text.strip() + "\n", encoding="utf-8")
+    script_path.write_text(active_script.strip() + "\n", encoding="utf-8")
     try:
         script_ref = str(script_path.relative_to(configmod.PROJECT))
     except ValueError:
@@ -296,7 +331,29 @@ def scaffold_episode(
         beats_path.parent.mkdir(parents=True, exist_ok=True)
         beats_path.write_text(_render_beats_py(shots, actor=actor), encoding="utf-8")
 
+    hook_files: dict[str, Any] | None = None
+    if diagnosis is not None:
+        from .narrative_hook import write_hook_artifacts
+
+        hook_files = write_hook_artifacts(
+            out_dir,
+            raw_original,
+            diagnosis,
+            selected_choice=selected_choice,
+        )
+
     report = check_folder(out_dir, phase="pre-tts", strict=True)
+    next_commands = [
+        f".venv/bin/python -m story.render {out_dir} --stills --lang zh --tts fast   # 20秒本地快速预览配音",
+        f".venv/bin/python -m story.render {out_dir} --stills --lang zh --tts final  # CosyVoice 2 定稿配音",
+        f".venv/bin/python -m robotfilm.robot_story {out_dir} --lang zh --actor {actor}",
+    ]
+    if diagnosis is not None and diagnosis.get("variants") and selected_choice == "original":
+        next_commands.insert(
+            0,
+            f".venv/bin/vagent episode select-hook {out_dir} --choice 1   # 或 2 / 3（查看 {out_dir / 'hook_options.md'}）",
+        )
+
     return {
         "folder": str(out_dir),
         "title": final_title,
@@ -305,16 +362,99 @@ def scaffold_episode(
         "beats_path": str(beats_path) if beats_path else None,
         "shots": len(shots),
         "estimate": estimate,
+        "hook": {
+            "selected_choice": selected_choice,
+            "total_score": diagnosis["total_score"],
+            "stop_score": diagnosis["dimensions"]["STOP"]["score"],
+            "needs_hook_upgrade": diagnosis["needs_hook_upgrade"],
+            "verdict": diagnosis["verdict"],
+            "dimensions": diagnosis["dimensions"],
+            "variants_count": len(diagnosis.get("variants", [])),
+            "hook_options_md": hook_files["hook_options_md"] if hook_files else None,
+            "diagnosis_json": hook_files["diagnosis_json"] if hook_files else None,
+        } if diagnosis is not None else None,
         "check_ok": report.ok,
         "check_errors": report.errors,
         "check_warnings": report.warnings,
         "issues": [{"level": i.level, "code": i.code, "message": i.message, "where": i.where} for i in report.issues],
-        "next_commands": [
-            f".venv/bin/python -m story.render {out_dir} --stills --lang zh --tts fast   # 20秒本地快速预览配音",
-            f".venv/bin/python -m story.render {out_dir} --stills --lang zh --tts final  # CosyVoice 2 定稿配音",
-            f".venv/bin/python -m robotfilm.robot_story {out_dir} --lang zh --actor {actor}",
-        ],
+        "next_commands": next_commands,
     }
+
+
+def select_episode_hook(
+    folder: Path,
+    choice: str,
+    *,
+    actor: str = "three3d",
+    with_beats: bool = True,
+    max_chars_per_shot: int = 58,
+    use_llm: bool = False,
+) -> dict[str, Any]:
+    """Switch an existing scaffolded episode between ``original`` and hook variant ``1``/``2``/``3``."""
+    from .narrative_hook import diagnose_hook_and_arc, resolve_hook_script, write_hook_artifacts
+
+    ep = Path(folder).resolve()
+    review_dir = ep / "robot2" / "review"
+    orig_backup = review_dir / "script_zh_original.txt"
+    script_path = ep / "script_zh.txt"
+    if orig_backup.is_file():
+        raw_original = orig_backup.read_text(encoding="utf-8")
+    elif script_path.is_file():
+        raw_original = script_path.read_text(encoding="utf-8")
+    else:
+        raise FileNotFoundError(f"未找到原稿文件：{script_path}")
+
+    diag_path = review_dir / "hook_diagnosis.json"
+    diagnosis: dict[str, Any] | None = None
+    if diag_path.is_file() and not use_llm:
+        try:
+            loaded = json.loads(diag_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and loaded.get("dimensions"):
+                diagnosis = loaded
+        except (OSError, json.JSONDecodeError):
+            diagnosis = None
+
+    need_variants = str(choice).strip().lower() in {"1", "2", "3"}
+    if diagnosis is None or (need_variants and not diagnosis.get("variants")):
+        cfg = configmod.load() if use_llm else None
+        diagnosis = diagnose_hook_and_arc(
+            raw_original,
+            use_llm=use_llm,
+            cfg=cfg,
+            force_variants=True,
+        )
+
+    chosen_script, normalized_choice = resolve_hook_script(raw_original, diagnosis, choice)
+
+    # Rebuild storyboard.json + robot2/beats.py cleanly with the chosen script while keeping backup & diagnosis.
+    res = scaffold_episode(
+        chosen_script,
+        ep,
+        title=diagnosis.get("title") or None,
+        actor=actor,
+        with_beats=with_beats,
+        max_chars_per_shot=max_chars_per_shot,
+        overwrite=True,
+        hook_diagnose=False,
+    )
+    hook_files = write_hook_artifacts(
+        ep,
+        raw_original,
+        diagnosis,
+        selected_choice=normalized_choice,
+    )
+    res["hook"] = {
+        "selected_choice": normalized_choice,
+        "total_score": diagnosis["total_score"],
+        "stop_score": diagnosis["dimensions"]["STOP"]["score"],
+        "needs_hook_upgrade": diagnosis["needs_hook_upgrade"],
+        "verdict": diagnosis["verdict"],
+        "dimensions": diagnosis["dimensions"],
+        "variants_count": len(diagnosis.get("variants", [])),
+        "hook_options_md": hook_files["hook_options_md"],
+        "diagnosis_json": hook_files["diagnosis_json"],
+    }
+    return res
 
 
 def default_output_dir(output_root: Path, title: str) -> Path:

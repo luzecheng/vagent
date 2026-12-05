@@ -36,6 +36,136 @@ TaskStrategy = Literal[
     "state_transition",
 ]
 
+WorldTheme = Literal[
+    "midnight_forest",
+    "quantum_vault",
+    "rainy_metropolis",
+    "warm_atelier",
+]
+
+WORLD_THEMES: tuple[WorldTheme, ...] = (
+    "midnight_forest",
+    "quantum_vault",
+    "rainy_metropolis",
+    "warm_atelier",
+)
+
+_WORLD_THEME_META: dict[WorldTheme, dict[str, Any]] = {
+    "midnight_forest": {
+        "label_zh": "星夜松林（经典升级版）",
+        "desc": "哲学、习惯、人生感悟、寓言故事",
+        "keywords": (
+            "哲学", "习惯", "人生", "感悟", "寓言", "小鸟", "猫头鹰", "森林", "自由", "自律",
+            "朋友", "交往", "成熟", "犯错", "失败", "信念", "行动", "勇气", "孤独", "幸福",
+            "排场", "虚荣", "生活", "精神", "灵魂", "热爱", "时间都会过去",
+            "philosophy", "habit", "fable", "life", "freedom", "wisdom", "courage", "discipline",
+        ),
+    },
+    "quantum_vault": {
+        "label_zh": "深空量子晶格（科技/密码学）",
+        "desc": "比特币、密码学、AI、前沿科技",
+        "keywords": (
+            "比特币", "bitcoin", "btc", "量子", "quantum", "后量子", "密码学", "cryptograph",
+            "椭圆曲线", "数字签名", "签名", "signature", "区块链", "blockchain", "主网", "节点",
+            "人工智能", "大模型", "llm", "agent", "harness", "算法", "芯片", "算力", "架构",
+            "协议", "开源", "代码", "软件", "编程", "开发者", "技术升级", "网络安全", "cyber",
+            "gpu", "webgl", "api", "ai", "developer", "protocol", "encryption", "upgrade",
+        ),
+    },
+    "rainy_metropolis": {
+        "label_zh": "雨夜都会天台（宏观/金融/商业）",
+        "desc": "宏观经济、金融周期、商业博弈",
+        "keywords": (
+            "宏观", "经济", "金融", "周期", "国债", "美债", "利率", "通胀", "美联储", "央行",
+            "股市", "资产", "投资", "定投", "房贷", "贷款", "消费贷", "月供", "利息", "市场",
+            "商业", "博弈", "选举", "财政", "预算", "收益率", "资本", "估值", "财富", "复利",
+            "货币", "汇率", "银行", "债务", "危机", "华尔街", "买单", "创业", "公司", "交易",
+            "macro", "economy", "finance", "market", "yield", "debt", "treasury", "inflation",
+            "interest rate", "investment", "capital", "business", "election", "mortgage",
+        ),
+    },
+    "warm_atelier": {
+        "label_zh": "暖琥珀书房长廊（教育/心理/思维）",
+        "desc": "教育、读书、心理、思维方法",
+        "keywords": (
+            "教育", "读书", "阅读", "学习", "学校", "老师", "课程", "思维", "认知", "心理",
+            "情绪", "专注", "记忆", "写作", "表达", "方法论", "刻意练习", "复盘", "知识",
+            "判断力", "决策", "偏见", "框架", "模型", "理解", "优秀作品", "书房", "思考",
+            "education", "learning", "reading", "book", "mindset", "psychology", "thinking",
+            "cognitive", "study", "decision", "framework", "mental model", "attention",
+        ),
+    },
+}
+
+_WORLD_THEME_ALIASES: dict[str, WorldTheme] = {
+    "midnight_forest": "midnight_forest",
+    "forest": "midnight_forest",
+    "default": "midnight_forest",
+    "quantum_vault": "quantum_vault",
+    "quantum": "quantum_vault",
+    "tech": "quantum_vault",
+    "crypto": "quantum_vault",
+    "rainy_metropolis": "rainy_metropolis",
+    "metropolis": "rainy_metropolis",
+    "city": "rainy_metropolis",
+    "finance": "rainy_metropolis",
+    "warm_atelier": "warm_atelier",
+    "atelier": "warm_atelier",
+    "study": "warm_atelier",
+    "warm": "warm_atelier",
+}
+
+
+def normalize_world_theme(raw: Any) -> WorldTheme | None:
+    key = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return _WORLD_THEME_ALIASES.get(key)
+
+
+def select_world_theme(
+    text: str,
+    *,
+    override: str | None = None,
+) -> tuple[WorldTheme, str, str]:
+    """Select one of the 4 topic-adaptive 3D world themes and return ``(theme, label_zh, reason)``."""
+    if override and str(override).strip().lower() not in {"", "auto", "none"}:
+        norm = normalize_world_theme(override)
+        if norm is not None:
+            meta = _WORLD_THEME_META[norm]
+            return norm, str(meta["label_zh"]), f"手工指定世界皮肤：{norm}（{meta['desc']}）"
+
+    low = str(text or "").lower()
+    scores: dict[WorldTheme, float] = {k: 0.0 for k in WORLD_THEMES}
+    hits: dict[WorldTheme, list[str]] = {k: [] for k in WORLD_THEMES}
+
+    for theme, meta in _WORLD_THEME_META.items():
+        for kw in meta["keywords"]:
+            kw_low = kw.lower()
+            if kw_low.isascii() and len(kw_low) <= 3:
+                count = len(re.findall(rf"\b{re.escape(kw_low)}\b", low))
+            else:
+                count = low.count(kw_low)
+            if count > 0:
+                # Cap per-keyword weight so one repeated word doesn't drown out multi-signal topicality
+                scores[theme] += min(3.0, 1.0 + 0.5 * (count - 1)) * (1.25 if theme != "midnight_forest" else 1.0)
+                if kw not in hits[theme]:
+                    hits[theme].append(kw)
+
+    # Prefer specialized theme when it clearly wins; fallback cleanly to midnight_forest
+    best_theme: WorldTheme = "midnight_forest"
+    best_score = scores["midnight_forest"]
+    for cand in ("quantum_vault", "rainy_metropolis", "warm_atelier"):
+        if scores[cand] > best_score and scores[cand] >= 1.5:
+            best_theme = cand
+            best_score = scores[cand]
+
+    meta = _WORLD_THEME_META[best_theme]
+    matched = hits[best_theme][:5]
+    if matched:
+        reason = f"主题命中 {', '.join(matched)} -> {meta['desc']}"
+    else:
+        reason = f"通用人文/叙事题材 -> 默认采用 {meta['desc']}"
+    return best_theme, str(meta["label_zh"]), reason
+
 FailureKind = Literal[
     "transient_audio",
     "tool_render_error",
@@ -93,6 +223,9 @@ class TaskDecision(BaseModel):
     fallback_tools: list[ToolSpec] = Field(default_factory=list)
     recommended_motifs: list[str] = Field(default_factory=list)
     robot_acting_style: str
+    world_theme: WorldTheme = "midnight_forest"
+    world_theme_label_zh: str = "星夜松林（经典升级版）"
+    world_theme_reason: str = ""
     acts: list[ActDecision] = Field(default_factory=list)
     tool_health: dict[str, ToolHealth] = Field(default_factory=dict)
     failure_policy: list[FailureRule] = Field(default_factory=list)
@@ -433,6 +566,7 @@ def route_script(
     allow_llm: bool = False,
     config: dict | None = None,
     registry: ToolRegistry | None = None,
+    world_theme_override: str | None = None,
 ) -> TaskDecision:
     """Analyze script text (with optional hybrid LLM act-level routing) and return a full TaskDecision."""
     cleaned = str(text or "").strip()
@@ -503,6 +637,7 @@ def route_script(
     primary_tool = _tool_spec_from_descriptor(primary_desc, lang, best_key, profile.robot_acting_style)
     fallback_tools = [_tool_spec_from_descriptor(d, lang, best_key, profile.robot_acting_style) for d in fallback_descs]
     final_rationale = rationale or profile.rationale_template.format(signals="、".join(matched_signals))
+    w_theme, w_label, w_reason = select_world_theme(cleaned, override=world_theme_override)
 
     return TaskDecision(
         strategy=best_key,
@@ -516,6 +651,9 @@ def route_script(
         fallback_tools=fallback_tools,
         recommended_motifs=list(primary_desc.motifs),
         robot_acting_style=profile.robot_acting_style,
+        world_theme=w_theme,
+        world_theme_label_zh=w_label,
+        world_theme_reason=w_reason,
         acts=act_decisions,
         tool_health=reg.health_snapshot(),
         failure_policy=_default_failure_policy(primary_tool.name, fallback_tools),
@@ -530,6 +668,7 @@ def plan_episode(
     allow_llm: bool = False,
     config: dict | None = None,
     registry: ToolRegistry | None = None,
+    world_theme_override: str | None = None,
 ) -> dict[str, Any]:
     """Generate and persist an episode-level + act/shot routing plan for a Vagent episode folder."""
     folder = Path(folder)
@@ -556,7 +695,13 @@ def plan_episode(
             act_groups.append(" ".join(cur_lines))
         full_text = "\n\n".join(act_groups)
         episode_decision = route_script(
-            full_text, lang=lang, mode=mode, allow_llm=allow_llm, config=config, registry=registry
+            full_text,
+            lang=lang,
+            mode=mode,
+            allow_llm=allow_llm,
+            config=config,
+            registry=registry,
+            world_theme_override=world_theme_override,
         )
         for idx, shot in enumerate(board.get("shots", []), 1):
             sid = int(shot.get("id", idx))
@@ -581,6 +726,7 @@ def plan_episode(
             allow_llm=allow_llm,
             config=config,
             registry=registry,
+            world_theme_override=world_theme_override,
         )
     else:
         raise FatalTaskError(f"目录 {folder} 中既没有 storyboard.json 也没有 {script_path.name}")

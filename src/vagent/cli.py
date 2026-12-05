@@ -77,6 +77,14 @@ def main(argv=None) -> int:
     critic_eval.add_argument("report")
     critic_eval.add_argument("dataset")
     critic_eval.add_argument("--out")
+    aesthetic = sub.add_parser("aesthetic", help="run 5-metric VLM Aesthetic Critic (0-100) + optional targeted auto-repair")
+    aesthetic.add_argument("folder")
+    aesthetic.add_argument("--lang", choices=["zh", "en"], default="zh")
+    aesthetic.add_argument("--video", type=Path, help="optional MP4 to sample 8 key frames from when qa_frames are absent")
+    aesthetic.add_argument("--vlm", default="auto", help="auto | gemini | openai | ollama:<model> | off")
+    aesthetic.add_argument("--vlm-json", type=Path, help="offline reviewed VLM JSON")
+    aesthetic.add_argument("--threshold", type=int, default=85, help="pass score threshold (default 85)")
+    aesthetic.add_argument("--auto-repair", action="store_true", help="apply targeted repairs when score < threshold")
     agent_review = sub.add_parser("review", help="调用 Antigravity CLI 审查 episode 的分镜与视觉方案")
     agent_review.add_argument("folder")
     agent_review.add_argument("--lang", choices=["zh", "en"], default="zh")
@@ -132,7 +140,24 @@ def main(argv=None) -> int:
     ep_scaf.add_argument("--keep-audio", action=argparse.BooleanOptionalAction, default=True,
                          help="with --archive, preserve reusable voice*.wav + timeline*.json")
     ep_scaf.add_argument("--no-llm", action="store_true", help="disable local CLI LLM transcreation / repair in --auto mode")
+    ep_scaf.add_argument("--hook", choices=["original", "1", "2", "3"], default="original",
+                         help="opening hook version: original (verbatim, default) or generated 2s hook variant 1/2/3")
+    ep_scaf.add_argument("--hook-options", action="store_true",
+                         help="always generate 3 opening hook variants in hook_options.md even when opening score is high")
+    ep_scaf.add_argument("--hook-llm", action="store_true",
+                         help="use local CLI LLM (with offline fallback) to refine the 3 opening hook variants")
+    ep_scaf.add_argument("--no-hook-check", action="store_true",
+                         help="skip STOP-STAY-FEEL-FINISH-SEND Hook & Arc diagnosis during scaffold")
     ep_scaf.add_argument("--json", dest="as_json", action="store_true", help="machine-readable JSON summary")
+    ep_hook = ep_sub.add_parser("select-hook", help="switch a scaffolded episode between original verbatim script and hook variant 1/2/3")
+    ep_hook.add_argument("folder", type=Path, help="scaffolded episode folder")
+    ep_hook.add_argument("--choice", choices=["original", "1", "2", "3"], required=True,
+                         help="original (verbatim source) or hook variant 1 / 2 / 3")
+    ep_hook.add_argument("--actor", choices=["three3d", "2d"], default="three3d")
+    ep_hook.add_argument("--max-chars", type=int, default=58, help="target max characters per shot")
+    ep_hook.add_argument("--no-beats", action="store_true", help="skip rewriting robot2/beats.py")
+    ep_hook.add_argument("--hook-llm", action="store_true", help="regenerate hook variants with local CLI LLM if needed")
+    ep_hook.add_argument("--json", dest="as_json", action="store_true", help="machine-readable JSON summary")
 
     vis = sub.add_parser("visual", help="plan a general visual treatment and render a 20-30s sample")
     vis.add_argument("script")
@@ -148,6 +173,8 @@ def main(argv=None) -> int:
     router.add_argument("target", nargs="?", help="script file or episode folder")
     router.add_argument("--text", help="inline script text")
     router.add_argument("--lang", choices=["zh", "en"], default="zh")
+    router.add_argument("--theme", choices=["auto", "midnight_forest", "quantum_vault", "rainy_metropolis", "warm_atelier"],
+                        default="auto", help="override 3D world theme (default: auto topic detection)")
     router.add_argument("--llm", action="store_true", help="use local CLI LLM structured routing with offline rule fallback")
     router.add_argument("--check-tools", action="store_true", help="print live ToolRegistry health status")
     router.add_argument("--json", action="store_true", help="machine-readable JSON output")
@@ -267,11 +294,25 @@ def main(argv=None) -> int:
             if args.auto:
                 from .episode.director import run_autonomous_director
 
+                auto_script = raw_script
+                if not args.no_hook_check:
+                    from .episode.narrative_hook import diagnose_hook_and_arc, resolve_hook_script, write_hook_artifacts
+
+                    diag = diagnose_hook_and_arc(
+                        raw_script,
+                        title=args.title,
+                        use_llm=bool(args.hook_llm),
+                        cfg=cfg if args.hook_llm else None,
+                        force_variants=bool(args.hook_options) or args.hook in {"1", "2", "3"},
+                    )
+                    auto_script, norm_choice = resolve_hook_script(raw_script, diag, args.hook)
+                    write_hook_artifacts(target_dir, raw_script, diag, selected_choice=norm_choice)
+
                 en_text = args.en_script.expanduser().read_text(encoding="utf-8") if args.en_script else None
                 langs_tuple = ("zh", "en") if args.lang == "all" else (args.lang,)
                 try:
                     res = run_autonomous_director(
-                        raw_script,
+                        auto_script,
                         target_dir,
                         title=args.title,
                         en_script_text=en_text,
@@ -306,6 +347,10 @@ def main(argv=None) -> int:
                     with_beats=not args.no_beats,
                     max_chars_per_shot=args.max_chars,
                     overwrite=args.overwrite,
+                    hook_diagnose=not bool(args.no_hook_check),
+                    hook_choice=args.hook,
+                    force_hook_options=bool(args.hook_options),
+                    hook_use_llm=bool(args.hook_llm),
                 )
             except (OSError, ValueError, FileExistsError) as exc:
                 print(f"scaffold 失败：{exc}", file=sys.stderr)
@@ -316,10 +361,44 @@ def main(argv=None) -> int:
                 est = res["estimate"]
                 print(f"已生成分镜脚手架：{res['folder']}")
                 print(f"标题：{res['title']}  |  镜头数：{res['shots']}  |  汉字：{est['han_chars']}  |  {est['advice']}")
+                hk = res.get("hook")
+                if hk:
+                    d = hk["dimensions"]
+                    dim_str = " ".join(f"{k}={d[k]['score']}/20" for k in ("STOP", "STAY", "FEEL", "FINISH", "SEND"))
+                    icon = "💡" if hk["needs_hook_upgrade"] else "✅"
+                    print(f"钩子与叙事诊断：{icon} {hk['total_score']}/100（{dim_str}）| 当前版本：{hk['selected_choice']}")
+                    if hk.get("hook_options_md"):
+                        print(f"  -> 已生成 {hk['variants_count']} 个 2 秒开场钩子变体：{hk['hook_options_md']}")
                 status_icon = "✅" if res["check_ok"] else "🔴"
                 print(f"预检 (pre-tts --strict)：{status_icon} {res['check_errors']} errors, {res['check_warnings']} warnings")
                 for cmd_hint in res["next_commands"]:
                     print(f"  -> {cmd_hint}")
+            return 0 if res["check_ok"] else 1
+
+        if args.episode_command == "select-hook":
+            from .episode.scaffold import select_episode_hook
+
+            try:
+                res = select_episode_hook(
+                    args.folder,
+                    args.choice,
+                    actor=args.actor,
+                    with_beats=not args.no_beats,
+                    max_chars_per_shot=args.max_chars,
+                    use_llm=bool(args.hook_llm),
+                )
+            except (OSError, ValueError, FileNotFoundError) as exc:
+                print(f"select-hook 失败：{exc}", file=sys.stderr)
+                return 1
+            if args.as_json:
+                print(json.dumps(res, ensure_ascii=False, indent=2))
+            else:
+                hk = res.get("hook") or {}
+                status_icon = "✅" if res["check_ok"] else "🔴"
+                print(f"✅ 已切换开场版本为：{hk.get('selected_choice', args.choice)}（{res['folder']}）")
+                print(f"镜头数：{res['shots']}  |  预检 (pre-tts --strict)：{status_icon} {res['check_errors']} errors, {res['check_warnings']} warnings")
+                if hk.get("hook_options_md"):
+                    print(f"方案对比表已更新：{hk['hook_options_md']}")
             return 0 if res["check_ok"] else 1
 
         if args.episode_command == "repair-audio":
@@ -361,9 +440,17 @@ def main(argv=None) -> int:
         from .orchestrator import FatalTaskError, plan_episode, route_script
 
         mode = "auto" if args.llm else "rule"
+        theme_override = None if args.theme == "auto" else args.theme
         try:
             if args.target and Path(args.target).is_dir():
-                payload = plan_episode(Path(args.target), lang=args.lang, mode=mode, allow_llm=args.llm, config=config)
+                payload = plan_episode(
+                    Path(args.target),
+                    lang=args.lang,
+                    mode=mode,
+                    allow_llm=args.llm,
+                    config=config,
+                    world_theme_override=theme_override,
+                )
                 dec = payload["episode"]
             else:
                 if args.text:
@@ -374,7 +461,14 @@ def main(argv=None) -> int:
                     raw = sys.stdin.read()
                 else:
                     raise FatalTaskError("请提供文稿文件路径、集数目录或 --text 参数")
-                dec = route_script(raw, lang=args.lang, mode=mode, allow_llm=args.llm, config=config).model_dump()
+                dec = route_script(
+                    raw,
+                    lang=args.lang,
+                    mode=mode,
+                    allow_llm=args.llm,
+                    config=config,
+                    world_theme_override=theme_override,
+                ).model_dump()
                 payload = {"schema_version": "vagent-orchestrator-v2", "lang": args.lang, "episode": dec, "shots": []}
         except FatalTaskError as exc:
             print(f"route error: {exc}", file=sys.stderr)
@@ -389,6 +483,8 @@ def main(argv=None) -> int:
             print(f"主工具: {dec['primary_tool']['name']}  推荐积木: {', '.join(dec['recommended_motifs'])}")
             print(f"降级链: {dec['primary_tool']['name']} -> {fb}")
             print(f"角色表演: {dec['robot_acting_style']}")
+            if dec.get("world_theme"):
+                print(f"3D世界皮肤: {dec['world_theme']} ({dec.get('world_theme_label_zh', '')}) — {dec.get('world_theme_reason', '')}")
             if len(dec.get("acts", [])) > 1:
                 print("逐幕混合策略:")
                 for a in dec["acts"]:
@@ -471,6 +567,80 @@ def main(argv=None) -> int:
                                            Path(args.out) if args.out else None)
         print(f"{json_path}\n{md_path}")
         return 0
+    if args.command == "aesthetic":
+        from PIL import Image
+        from .qa.aesthetic_critic import run_aesthetic_critic
+
+        folder = Path(args.folder)
+        review_dir = folder / "robot2" / "review"
+        qa_dir = review_dir / f"qa_frames_{args.lang}"
+        grid_p = review_dir / f"qa_grid_{args.lang}.png"
+        frame_records: list[dict] = []
+
+        mp4 = args.video
+        if mp4 is None and not (qa_dir.is_dir() and any(qa_dir.glob("*.png"))):
+            cand_names = (
+                ("robot2_en_portrait.mp4", "robot2/robot2_en_portrait.mp4")
+                if args.lang == "en"
+                else ("robot2_portrait.mp4", "robot2/robot2_portrait.mp4")
+            )
+            for cname in cand_names:
+                cpath = folder / cname
+                if cpath.is_file():
+                    mp4 = cpath
+                    break
+
+        if mp4 and Path(mp4).is_file():
+            mp4 = Path(mp4)
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(mp4)],
+                capture_output=True, text=True, check=False,
+            )
+            dur = float(probe.stdout.strip() or "10.0")
+            sample_dir = review_dir / f"aesthetic_frames_{args.lang}"
+            sample_dir.mkdir(parents=True, exist_ok=True)
+            fracs = (0.02, 0.06, 0.16, 0.34, 0.56, 0.68, 0.80, 0.92)
+            thumbs = []
+            for idx, fr in enumerate(fracs):
+                ts = max(0.2, min(dur - 0.3, dur * fr))
+                fp = sample_dir / f"frame_{idx:02d}_{ts:.1f}s.png"
+                subprocess.run(
+                    ["ffmpeg", "-v", "error", "-y", "-ss", f"{ts:.2f}", "-i", str(mp4), "-frames:v", "1", str(fp)],
+                    check=True,
+                )
+                frame_records.append({"slug": fp.stem, "label": f"T={ts:.1f}s", "time": round(ts, 2), "path": str(fp)})
+                thumbs.append(Image.open(fp).convert("RGB").resize((270, 480), Image.Resampling.LANCZOS))
+            if thumbs:
+                grid_img = Image.new("RGB", (270 * 4, 480 * 2), (8, 13, 24))
+                for idx, th in enumerate(thumbs[:8]):
+                    grid_img.paste(th, ((idx % 4) * 270, (idx // 4) * 480))
+                grid_p = review_dir / f"aesthetic_grid_{args.lang}.png"
+                grid_img.save(grid_p)
+
+        res = run_aesthetic_critic(
+            folder,
+            args.lang,
+            grid_path=grid_p if grid_p.is_file() else None,
+            frame_records=frame_records or None,
+            vlm=args.vlm,
+            vlm_json=args.vlm_json,
+            threshold=args.threshold,
+            auto_repair=args.auto_repair,
+        )
+        icon = "✅" if res["passed"] else "⚠️"
+        sc = res["scores"]
+        print(
+            f"{icon} VLM Aesthetic Critic ({args.lang}, {res['backend']}): {res['overall_score']}/100 "
+            f"(threshold={res['threshold']})\n"
+            f"   Hook={sc['hook_punch']} | Typo={sc['typography_hygiene']} | Entropy={sc['visual_entropy']} "
+            f"| Layer={sc['layer_harmony']} | Metaphor={sc['metaphor_fidelity']}\n"
+            f"   Note: {res['art_director_note']}\n"
+            f"   Report: {res['md_path']}"
+        )
+        for rep in res.get("repairs_applied") or []:
+            print(f"   🔧 Auto-repair: {rep['setting']} = {rep['value']} ({rep['reason']})")
+        return 0 if res["passed"] else 1
     if args.command == "studio":
         from .studio.adapters import ExistingPipelineAdapter, OfflineStoryAdapter
         from .studio.workflow import run as run_studio

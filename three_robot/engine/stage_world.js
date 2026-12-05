@@ -11,6 +11,11 @@
  *   - Subtle drifting golden fireflies & soft cinema edge vignette
  */
 import * as THREE from '../node_modules/three/build/three.module.js';
+import {
+  createQuantumVaultStage3D,
+  createRainyMetropolisStage3D,
+  createWarmAtelierStage3D,
+} from './world_themes.js';
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
@@ -521,6 +526,16 @@ const MOOD_PRESETS = {
 };
 
 export function createMidnightStage3D(scene, plan) {
+  const theme = String((plan && plan.world_theme) || 'midnight_forest').toLowerCase();
+  if (theme === 'quantum_vault') {
+    return createQuantumVaultStage3D(scene, plan);
+  }
+  if (theme === 'rainy_metropolis') {
+    return createRainyMetropolisStage3D(scene, plan);
+  }
+  if (theme === 'warm_atelier') {
+    return createWarmAtelierStage3D(scene, plan);
+  }
   const isPortrait = (plan.height || 1920) > (plan.width || 1080);
   const stageGroup = new THREE.Group();
   stageGroup.name = 'VagentMidnightStage3D';
@@ -890,6 +905,55 @@ export function createMidnightStage3D(scene, plan) {
   const fireflies = new THREE.Points(ffGeo, ffMat);
   stageGroup.add(fireflies);
 
+  // 9. Mode C (`ted_closeup`) Shallow-DOF Cinematic Bokeh Orbs + Background Softening Veil
+  const bokehGroup = new THREE.Group();
+  const bokehTexGold = makeRadialSpriteTexture([
+    [0.0, 'rgba(255, 224, 150, 0.34)'],
+    [0.55, 'rgba(255, 200, 118, 0.16)'],
+    [0.82, 'rgba(255, 188, 100, 0.22)'],
+    [1.0, 'rgba(255, 180, 90, 0.0)'],
+  ], 128);
+  const bokehTexCyan = makeRadialSpriteTexture([
+    [0.0, 'rgba(130, 215, 255, 0.30)'],
+    [0.55, 'rgba(90, 180, 245, 0.14)'],
+    [0.84, 'rgba(110, 200, 255, 0.20)'],
+    [1.0, 'rgba(70, 150, 230, 0.0)'],
+  ], 128);
+  const bokehRng = mulberry32(2027);
+  const bokehSprites = [];
+  for (let i = 0; i < 14; i++) {
+    const warm = i % 2 === 0;
+    const sm = new THREE.SpriteMaterial({
+      map: warm ? bokehTexGold : bokehTexCyan,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const sp = new THREE.Sprite(sm);
+    const sz = 0.75 + bokehRng() * 1.45;
+    sp.scale.set(sz, sz, 1);
+    const bx = (bokehRng() - 0.5) * 6.8;
+    const by = 0.55 + bokehRng() * 3.4;
+    const bz = -3.4 - bokehRng() * 5.2;
+    sp.position.set(bx, by, bz);
+    bokehGroup.add(sp);
+    bokehSprites.push({ sp, bx, by, bz, ph: bokehRng() * Math.PI * 2, spd: 0.35 + bokehRng() * 0.45 });
+  }
+  // Subtle depth-separation dimming veil behind robot during Mode C closeups
+  const dofVeilMat = new THREE.MeshBasicMaterial({
+    color: 0x050a18,
+    transparent: true,
+    opacity: 0.0,
+    depthWrite: false,
+    fog: false,
+  });
+  const dofVeil = new THREE.Mesh(new THREE.PlaneGeometry(36, 22), dofVeilMat);
+  dofVeil.position.set(0, 3.5, -2.2);
+  bokehGroup.add(dofVeil);
+  stageGroup.add(bokehGroup);
+
   // Smooth mood color state
   const curTop = MOOD_PRESETS.calm.skyTop.clone();
   const curMid = MOOD_PRESETS.calm.skyMid.clone();
@@ -924,7 +988,7 @@ export function createMidnightStage3D(scene, plan) {
     return bestX;
   }
 
-  function update({ t, cx = 0, rx = 0, mouth = 0, prevMood = 'calm', curMood = 'calm', moodMix = 1.0 }) {
+  function update({ t, cx = 0, rx = 0, mouth = 0, prevMood = 'calm', curMood = 'calm', moodMix = 1.0, bokehStrength = 0.0 }) {
     // 1. Mood-reactive sky & atmospheric lighting
     const mA = MOOD_PRESETS[prevMood] || MOOD_PRESETS.calm;
     const mB = MOOD_PRESETS[curMood] || MOOD_PRESETS.calm;
@@ -993,6 +1057,19 @@ export function createMidnightStage3D(scene, plan) {
 
     // Subtle star twinkle
     starMat.opacity = 0.72 + 0.10 * Math.sin(t * 1.3);
+
+    // 6. Mode C Shallow-DOF Bokeh & Background Separation
+    const bk = clamp01(bokehStrength);
+    dofVeilMat.opacity = bk * 0.42;
+    for (let i = 0; i < bokehSprites.length; i++) {
+      const b = bokehSprites[i];
+      b.sp.visible = bk > 0.01;
+      if (bk > 0.01) {
+        b.sp.position.x = b.bx + Math.sin(t * b.spd + b.ph) * 0.22;
+        b.sp.position.y = b.by + Math.cos(t * b.spd * 0.8 + b.ph) * 0.16;
+        b.sp.material.opacity = bk * (0.48 + 0.18 * Math.sin(t * 1.4 + b.ph));
+      }
+    }
   }
 
   return { group: stageGroup, update };

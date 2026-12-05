@@ -421,7 +421,212 @@
     });
   }
 
+  // ==========================================================================
+  // Stage 3: Physical Motion Curves (Spring + Anticipation + Follow-Through)
+  //          & Modern Editorial Transitions (Match Cut / Whip Pan Blur / Morph)
+  // ==========================================================================
+
+  /**
+   * Analytical underdamped/critically-damped spring curve for GSAP `ease` (100% seek-safe).
+   * @param {number} stiffness - spring constant k (default 220)
+   * @param {number} damping   - damping coefficient c (default 18)
+   * @param {number} mass      - mass m (default 1)
+   */
+  function springEase(stiffness, damping, mass) {
+    const k = stiffness == null ? 220 : stiffness;
+    const c = damping == null ? 18 : damping;
+    const m = mass == null ? 1 : mass;
+    const wn = Math.sqrt(k / m);
+    const zeta = c / (2 * Math.sqrt(k * m));
+    const tHorizon = 1.0;
+    return function (progress) {
+      if (progress <= 0) return 0;
+      if (progress >= 1) return 1;
+      const t = progress * tHorizon;
+      let val;
+      if (zeta < 1) {
+        const wd = wn * Math.sqrt(1 - zeta * zeta);
+        val = 1 - Math.exp(-zeta * wn * t) * (Math.cos(wd * t) + (zeta / Math.sqrt(1 - zeta * zeta)) * Math.sin(wd * t));
+      } else {
+        val = 1 - Math.exp(-wn * t) * (1 + wn * t);
+      }
+      // Smoothly clamp endpoint so progress=1 lands cleanly at 1.0
+      const endBlend = progress > 0.88 ? (progress - 0.88) / 0.12 : 0;
+      return val * (1 - endBlend) + 1.0 * endBlend;
+    };
+  }
+
+  const PHYSICS = {
+    springSnappy: springEase(280, 20, 1),
+    springSilky: springEase(165, 19, 1),
+    springPop: springEase(240, 14, 1),
+    springHeavy: springEase(125, 18, 1),
+  };
+
+  /**
+   * 8. Anticipation + Spring Launch + Follow-Through Entry
+   * Gives UI cards, numbers, and icons tactile weight instead of flat fade-in.
+   */
+  function enterWithAnticipation(tl, selector, cfg, startSec) {
+    const opts = cfg || {};
+    const fromY = opts.fromY == null ? 36 : opts.fromY;
+    const fromX = opts.fromX == null ? 0 : opts.fromX;
+    const dip = opts.anticipation == null ? 10 : opts.anticipation;
+    const dur = opts.duration == null ? 0.62 : opts.duration;
+    const ease = opts.ease || PHYSICS.springPop;
+    const anticDur = Math.min(0.14, dur * 0.22);
+
+    // Phase 1: subtle anticipation coil
+    tl.fromTo(
+      selector,
+      { opacity: 0, x: fromX, y: fromY, scale: 0.90 },
+      { opacity: 0.35, x: fromX * 1.08, y: fromY + dip, scale: 0.87, duration: anticDur, ease: "power2.in", immediateRender: false },
+      startSec
+    );
+    // Phase 2: damped spring impulse & follow-through settle
+    tl.to(
+      selector,
+      { opacity: 1, x: 0, y: 0, scale: 1.0, duration: Math.max(0.25, dur - anticDur), ease: ease },
+      startSec + anticDur
+    );
+    return { endTime: startSec + dur };
+  }
+
+  /**
+   * 9. Follow-Through Stagger Cascade
+   * Launches a sequence of child targets with damped spring overshoot & decaying stagger lag.
+   */
+  function followThroughStagger(tl, selectors, cfg, startSec) {
+    const opts = cfg || {};
+    const list = Array.isArray(selectors) ? selectors : [selectors];
+    const step = opts.stagger == null ? 0.11 : opts.stagger;
+    const dur = opts.duration == null ? 0.56 : opts.duration;
+    const ease = opts.ease || PHYSICS.springSnappy;
+    const fromY = opts.fromY == null ? 28 : opts.fromY;
+    const fromX = opts.fromX == null ? 0 : opts.fromX;
+    list.forEach(function (sel, i) {
+      tl.fromTo(
+        sel,
+        { opacity: 0, x: fromX, y: fromY, scale: 0.92 },
+        { opacity: 1, x: 0, y: 0, scale: 1.0, duration: dur, ease: ease, immediateRender: false },
+        startSec + i * step
+      );
+    });
+    return { endTime: startSec + Math.max(0, list.length - 1) * step + dur };
+  }
+
+  /**
+   * 10. Match Cut Transition
+   * Accelerates an outgoing visual anchor along a shared motion vector and catches momentum
+   * on the incoming anchor with damped spring physics.
+   */
+  function matchCutTransition(tl, fromSel, toSel, cfg, atSec) {
+    const opts = cfg || {};
+    const dur = opts.duration == null ? 0.52 : opts.duration;
+    const half = dur * 0.44;
+    const scaleKick = opts.scaleKick == null ? 1.16 : opts.scaleKick;
+
+    tl.fromTo(
+      fromSel,
+      { opacity: 1, scale: 1, filter: "blur(0px)" },
+      { opacity: 0, scale: scaleKick, filter: "blur(6px)", duration: half, ease: "power3.in", immediateRender: false },
+      atSec
+    );
+    tl.fromTo(
+      toSel,
+      { opacity: 0, scale: 1 / scaleKick, filter: "blur(6px)" },
+      { opacity: 1, scale: 1, filter: "blur(0px)", duration: dur - half, ease: PHYSICS.springSnappy, immediateRender: false },
+      atSec + half * 0.72
+    );
+    return { endTime: atSec + dur };
+  }
+
+  /**
+   * 11. Whip Pan Blur Transition
+   * High-velocity directional camera whip with motion stretch + blur handoff into spring settle.
+   */
+  function whipPanBlurTransition(tl, fromSel, toSel, cfg, atSec) {
+    const opts = cfg || {};
+    const dir = opts.direction || "left";
+    const dist = opts.distance == null ? 260 : opts.distance;
+    const dur = opts.duration == null ? 0.48 : opts.duration;
+    const outDur = dur * 0.42;
+    const inDur = dur * 0.68;
+
+    const vec = {
+      left:  { ox: -dist, oy: 0, ix: dist, iy: 0, sx: 1.12, sy: 0.96 },
+      right: { ox: dist, oy: 0, ix: -dist, iy: 0, sx: 1.12, sy: 0.96 },
+      up:    { ox: 0, oy: -dist * 0.7, ix: 0, iy: dist * 0.7, sx: 0.96, sy: 1.10 },
+      down:  { ox: 0, oy: dist * 0.7, ix: 0, iy: -dist * 0.7, sx: 0.96, sy: 1.10 },
+    }[dir] || { ox: -dist, oy: 0, ix: dist, iy: 0, sx: 1.12, sy: 0.96 };
+
+    tl.fromTo(
+      fromSel,
+      { opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, filter: "blur(0px)" },
+      { opacity: 0, x: vec.ox, y: vec.oy, scaleX: vec.sx, scaleY: vec.sy, filter: "blur(12px)", duration: outDur, ease: "power3.in", immediateRender: false },
+      atSec
+    );
+    tl.fromTo(
+      toSel,
+      { opacity: 0, x: vec.ix, y: vec.iy, scaleX: vec.sx, scaleY: vec.sy, filter: "blur(12px)" },
+      { opacity: 1, x: 0, y: 0, scaleX: 1, scaleY: 1, filter: "blur(0px)", duration: inDur, ease: PHYSICS.springSnappy, immediateRender: false },
+      atSec + outDur * 0.58
+    );
+    return { endTime: atSec + outDur * 0.58 + inDur };
+  }
+
+  /**
+   * 12. Morphing Container Transition (Keynote Magic Move style)
+   * Keeps the glass container continuously alive while morphing its geometry & accent color
+   * between acts instead of harshly fading out and rebuilding a new box.
+   */
+  function morphContainerTransition(tl, cfg, atSec) {
+    const opts = cfg || {};
+    const dur = opts.duration == null ? 0.62 : opts.duration;
+    const targetProps = { duration: dur, ease: PHYSICS.springSilky, immediateRender: false };
+    ["width", "height", "x", "y", "borderRadius", "borderColor"].forEach(function (k) {
+      if (opts[k] != null) targetProps[k] = opts[k];
+    });
+
+    if (opts.fromContent) {
+      tl.fromTo(
+        opts.fromContent,
+        { opacity: 1, scale: 1, filter: "blur(0px)" },
+        { opacity: 0, scale: 0.95, filter: "blur(5px)", duration: dur * 0.38, ease: "power2.in", immediateRender: false },
+        atSec
+      );
+    }
+    if (opts.container) {
+      tl.to(opts.container, targetProps, atSec + dur * 0.08);
+    }
+    if (opts.toContent) {
+      tl.fromTo(
+        opts.toContent,
+        { opacity: 0, y: 18, scale: 0.96, filter: "blur(4px)" },
+        { opacity: 1, y: 0, scale: 1, filter: "blur(0px)", duration: dur * 0.62, ease: PHYSICS.springPop, immediateRender: false },
+        atSec + dur * 0.42
+      );
+    }
+    return { endTime: atSec + dur * 1.04 };
+  }
+
+  /**
+   * 13. Vox-style Highlighter Sweep & SVG Path Draw Helper
+   */
+  function highlighterSweep(tl, selector, startSec, duration) {
+    const dur = duration == null ? 0.55 : duration;
+    tl.fromTo(
+      selector,
+      { scaleX: 0, transformOrigin: "left center" },
+      { scaleX: 1, duration: dur, ease: PHYSICS.springSilky, immediateRender: false },
+      startSec
+    );
+    return { endTime: startSec + dur };
+  }
+
   window.HFKit = {
+    PHYSICS,
+    springEase,
     editorialClipReveal,
     comboBarTrendChart,
     branchingTreeReveal,
@@ -429,5 +634,11 @@
     spatialReflowStage,
     seamBlurExit,
     bindCaptions,
+    enterWithAnticipation,
+    followThroughStagger,
+    matchCutTransition,
+    whipPanBlurTransition,
+    morphContainerTransition,
+    highlighterSweep,
   };
 })();

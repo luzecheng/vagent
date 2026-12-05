@@ -101,3 +101,184 @@
   font-weight: 700;
   line-height: 1.35;
 }
+
+/* ==========================================================================
+ * Stage 3: Transparent Midnight Glassmorphism Sky-Stage Kit (1000x600 Overlay)
+ * Apple Keynote / Linear / Stripe craft over Vagent's Fast3D 3D stage worlds
+ * ========================================================================== */
+.hf-sky-root {
+  position: relative;
+  width: 1000px;
+  height: 600px;
+  overflow: hidden;
+  background: transparent;
+  font-family: "Noto Sans CJK SC", "PingFang SC", "Inter", system-ui, -apple-system, sans-serif;
+  color: #f4f7ff;
+  -webkit-font-smoothing: antialiased;
+}
+
+.hf-sky-shell {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 924px;
+  height: 528px;
+  border-radius: 30px;
+  background: linear-gradient(145deg, rgba(11, 20, 44, 0.84) 0%, rgba(7, 14, 32, 0.80) 58%, rgba(13, 25, 52, 0.86) 100%);
+  border: 1.5px solid rgba(152, 198, 255, 0.28);
+  box-shadow:
+    0 24px 64px rgba(2, 6, 18, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 42px rgba(56, 189, 248, 0.08);
+  overflow: hidden;
+}
+
+.hf-sky-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(148, 194, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 194, 255, 0.05) 1px, transparent 1px);
+  background-size: 36px 36px;
+  pointer-events: none;
+}
+
+.hf-sky-sheen {
+  position: absolute;
+  top: -40%;
+  left: -35%;
+  width: 34%;
+  height: 180%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.075), transparent);
+  transform: rotate(20deg);
+  pointer-events: none;
+}
+
+.hf-sky-act {
+  position: absolute;
+  inset: 0;
+  padding: 34px 44px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  opacity: 0;
+  will-change: transform, opacity, filter;
+}
+
+.hf-sky-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+  padding: 7px 18px;
+  border-radius: 999px;
+  font-family: "JetBrains Mono", "Inter", monospace;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: rgba(255, 209, 102, 0.14);
+  border: 1px solid rgba(255, 209, 102, 0.65);
+  color: #ffd166;
+}
+
+.hf-sky-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 12px currentColor;
+}
+
+.hf-sky-title {
+  font-size: 38px;
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: #ffffff;
+  margin-top: 10px;
+}
+
+.hf-sky-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.hf-sky-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 15px 22px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(164, 204, 255, 0.16);
+}
+
+.hf-sky-num {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 19px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.hf-sky-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+  margin-top: 18px;
+  flex: 1;
+}
+
+.hf-sky-pane {
+  border-radius: 22px;
+  padding: 24px 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+}
+
+.hf-sky-highlight-wrap {
+  position: relative;
+  display: inline-block;
+  padding: 2px 10px;
+  z-index: 1;
+}
+
+.hf-sky-highlight-bar {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255, 209, 102, 0.92), rgba(255, 184, 77, 0.88));
+  z-index: -1;
+}
+
+.hf-sky-code {
+  margin-top: 14px;
+  padding: 20px 24px;
+  border-radius: 18px;
+  background: rgba(5, 10, 22, 0.88);
+  border: 1px solid rgba(100, 180, 255, 0.25);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 20px;
+  line-height: 1.55;
+  color: #d8e7ff;
+}
+
+.hf-sky-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  border-top: 1px solid rgba(160, 198, 255, 0.14);
+  font-size: 19px;
+  color: #a9bede;
+}

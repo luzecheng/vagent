@@ -31,6 +31,7 @@
     import { loadCustomRobotGlb } from './glb_loader.js';
     import { applyEpisodeChoreography } from './choreographer.js';
     import { createMidnightStage3D } from './stage_world.js';
+    import { createHoloPanelSystem } from './holo_panel.js';
 
     const params = new URLSearchParams(location.search);
     const W = Number(params.get('w') || 1080);
@@ -97,6 +98,7 @@
     if (stageWorld) {
       scene.add(stageWorld.group);
     }
+    const holoPanel = createHoloPanelSystem(scene);
 
     const lights = { keyLight, moonRim, warmFill };
 
@@ -110,6 +112,8 @@
         transparent,
       });
       if (stageWorld && state) {
+        const edW = state.modeWeights?.editorial || 0;
+        stageWorld.group.visible = edW < 0.85;
         stageWorld.update({
           t: Number(t),
           cx: state.st.cx,
@@ -118,6 +122,15 @@
           prevMood: state.prevMood,
           curMood: state.curMood,
           moodMix: state.moodMix,
+          bokehStrength: state.bokehStrength || 0.0,
+        });
+      }
+      if (holoPanel && state) {
+        holoPanel.update({
+          t: Number(t),
+          camera,
+          state,
+          plan,
         });
       }
       renderer.render(scene, camera);

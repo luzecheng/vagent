@@ -413,6 +413,7 @@ class Film(WordsFilm):
         self.three3d_actor = three3d_actor
         self.u = min(W, H) / 1080
         self.tl, self.shots, self.lang = timeline, timeline["shots"], lang
+        self.folder = Path(folder)
         self.ep = beats
         self.beats = beats.BEATS
         self.secondary_timeline = None
@@ -2398,8 +2399,12 @@ def render_qa_frames(
     *,
     max_samples: int = 8,
     safe_overlay: bool = False,
+    vlm: str = "auto",
+    vlm_json: Path | None = None,
+    auto_repair: bool = False,
+    aesthetic_threshold: int = 85,
 ) -> dict:
-    """Render full-res QA key frames + contact sheet + preflight report in ~15 seconds."""
+    """Render full-res QA key frames + contact sheet + preflight gates + VLM Aesthetic Critic (~15s)."""
     samples = qa_preflight_samples(film, max_samples=max_samples)
     out_dir = folder / "robot2/review" / f"qa_frames_{lang}"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2444,6 +2449,23 @@ def render_qa_frames(
     report = run_visual_preflight_gates(film, samples, folder, lang, surfaces=surfaces)
     report["frames"] = frame_records
     report["grid"] = str(grid_path)
+    try:
+        from vagent.qa.aesthetic_critic import run_aesthetic_critic
+
+        aesthetic = run_aesthetic_critic(
+            folder,
+            lang,
+            grid_path=grid_path,
+            frame_records=frame_records,
+            preflight_report=report,
+            vlm=vlm,
+            vlm_json=vlm_json,
+            threshold=aesthetic_threshold,
+            auto_repair=auto_repair,
+        )
+        report["aesthetic"] = aesthetic
+    except Exception as exc:
+        report["aesthetic_error"] = str(exc)
     report_path = folder / "robot2/review" / f"qa_preflight_{lang}.json"
     report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     report["report_path"] = str(report_path)
@@ -2571,6 +2593,66 @@ def _extract_manim_sfx_events(script_path: Path, duration: float) -> list[tuple[
     return deduped
 
 
+def _resolve_breath_vacuums(tl: dict, clip_start: float = 0.0) -> list[float]:
+    """Return clip-relative quote onset timestamps for 0.25s pre-quote breath vacuums."""
+    vacuums: list[float] = []
+    for shot in tl.get("shots") or []:
+        if shot.get("quote"):
+            t_q = float(shot.get("start", 0.0)) - float(clip_start)
+            if t_q >= 0.35:
+                vacuums.append(round(t_q, 3))
+    return vacuums
+
+
+def _semantic_foley_from_beats(
+    beats,
+    tl: dict,
+    clip_start: float = 0.0,
+) -> list[tuple[float, str, float]]:
+    """Auto-derive semantic Foley cues (paper_turn, highlighter_sweep, glass_tap, sub_drop, key_tap)
+    from episode plugins (`HERO_BROLL`, `EVIDENCE_CARDS`, `BEATS` layout modes, and `quote` shots)."""
+    events: list[tuple[float, str, float]] = []
+    shots = tl.get("shots") or []
+    shots_by_id = {int(s.get("id", idx + 1)): s for idx, s in enumerate(shots)}
+    beat_map = getattr(beats, "BEATS", {}) or {}
+
+    if getattr(beats, "HERO_BROLL", None):
+        hero_list = beats.HERO_BROLL if isinstance(beats.HERO_BROLL, list) else [beats.HERO_BROLL]
+        for h in hero_list[:2]:
+            st = max(0.04, float(h.get("start", 0.0)))
+            dur = float(h.get("duration", 4.0))
+            events.append((st, "sub_drop", 0.26))
+            events.append((max(0.4, st + dur - 0.42), "whoosh-short", 0.22))
+
+    ev_cards = getattr(beats, "EVIDENCE_CARDS", None)
+    if isinstance(ev_cards, dict):
+        for raw_sid, _spec in ev_cards.items():
+            sh = shots_by_id.get(int(raw_sid))
+            if not sh:
+                continue
+            st = float(sh.get("start", 0.0)) - float(clip_start)
+            if st >= 0.0:
+                events.append((st, "paper_turn", 0.24))
+                events.append((st + 0.90, "highlighter_sweep", 0.22))
+                events.append((st + 1.95, "highlighter_sweep", 0.20))
+                events.append((st + 2.85, "sub_drop", 0.18))
+
+    for sh in shots:
+        sid = int(sh.get("id", 0))
+        b = beat_map.get(sid) or {}
+        st = float(sh.get("start", 0.0)) - float(clip_start)
+        if st < 0.0:
+            continue
+        lmode = str(b.get("layout_mode") or "").lower()
+        if lmode == "holo_split":
+            events.append((st, "glass_tap", 0.22))
+        elif sh.get("quote"):
+            events.append((st + 0.04, "chime", 0.22))
+        elif sid > 1 and str(b.get("three3d_style") or "") == "enumerate_123":
+            events.append((st, "key_tap", 0.19))
+    return events
+
+
 def _resolve_sfx_events(
     beats,
     tl: dict,
@@ -2615,6 +2697,11 @@ def _resolve_sfx_events(
                 out = [(max(0.0, t - float(clip_start)), n, g) for t, n, g in extracted if t >= float(clip_start)]
                 if out:
                     return out
+
+    # Priority 3b: semantic Foley cues from HERO_BROLL / EVIDENCE_CARDS / Mode D / quotes
+    semantic = _semantic_foley_from_beats(beats, tl, clip_start=clip_start)
+    if semantic:
+        return semantic
 
     # Priority 4: resilient timeline fallback (works even if shots have no `act` field!)
     shots = tl.get("shots") or []
@@ -2672,6 +2759,14 @@ def main(argv=None):
                     help="with --qa-frames, report gate errors without exiting non-zero")
     ap.add_argument("--safe-overlay", action="store_true",
                     help="with --qa-frames, draw universal 9:16 platform UI safe-area guides on preview PNGs")
+    ap.add_argument("--vlm", default="auto",
+                    help="VLM Aesthetic Critic backend for --qa-frames: auto | gemini | openai | ollama:<model> | off")
+    ap.add_argument("--vlm-json", type=Path, default=None,
+                    help="offline reviewed VLM JSON for --qa-frames aesthetic critic")
+    ap.add_argument("--auto-repair", action="store_true",
+                    help="automatically apply targeted repairs to beats.py / storyboard.json when aesthetic score < threshold")
+    ap.add_argument("--aesthetic-threshold", type=int, default=85,
+                    help="pass score threshold (0-100) for the 5-metric VLM Aesthetic Critic (default: 85)")
     ap.add_argument("--at", type=float, default=0.7)
     ap.add_argument("--world", choices=["robot", "color", "story", "dusk"], default="color",
                     help="color: the user's favourite night in colour (navy sky, big soft lit clouds, green hills; "
@@ -2843,7 +2938,16 @@ def _render(folder, args):
                     clip_start=clip_start,
                     qa_times=[ts for _, _, ts in qa_samples],
                 )
-            qa_report = render_qa_frames(film, folder, lang, safe_overlay=args.safe_overlay)
+            qa_report = render_qa_frames(
+                film,
+                folder,
+                lang,
+                safe_overlay=args.safe_overlay,
+                vlm=args.vlm,
+                vlm_json=args.vlm_json,
+                auto_repair=args.auto_repair,
+                aesthetic_threshold=args.aesthetic_threshold,
+            )
             print(f"wrote QA grid ({lang}): {qa_report['grid']}", flush=True)
             for item in qa_report["frames"]:
                 print(f"  QA frame [{item['label']}]: {item['path']}", flush=True)
@@ -2851,6 +2955,23 @@ def _render(folder, args):
                 print(f"🔴 [{err['code']}] {err['message']}", flush=True)
             for warn in qa_report["warnings"]:
                 print(f"🟡 [{warn['code']}] {warn['message']}", flush=True)
+            aes = qa_report.get("aesthetic")
+            if isinstance(aes, dict):
+                status_icon = "✅" if aes.get("passed") else "⚠️"
+                sc = aes.get("scores") or {}
+                print(
+                    f"{status_icon} VLM Aesthetic Critic ({lang}, {aes.get('backend')}): "
+                    f"{aes.get('overall_score')}/100 (threshold={aes.get('threshold')}) | "
+                    f"Hook={sc.get('hook_punch')} Typo={sc.get('typography_hygiene')} "
+                    f"Entropy={sc.get('visual_entropy')} Layer={sc.get('layer_harmony')} "
+                    f"Metaphor={sc.get('metaphor_fidelity')}",
+                    flush=True,
+                )
+                for sug in aes.get("suggestions") or []:
+                    print(f"  💡 [{sug.get('metric')}] {sug.get('detail')}", flush=True)
+                for rep in aes.get("repairs_applied") or []:
+                    print(f"  🔧 Auto-repair: {rep.get('setting')} = {rep.get('value')} ({rep.get('reason')})", flush=True)
+                print(f"wrote aesthetic report ({lang}): {aes.get('md_path')}", flush=True)
             print(f"wrote QA preflight report ({lang}): {qa_report['report_path']}", flush=True)
             if not qa_report["ok"]:
                 qa_had_errors = True
@@ -2913,10 +3034,39 @@ def _render(folder, args):
                 sfx_events = [(0.04, "pop", 0.24), *sfx_events]
         ambient_override = getattr(beats, "AMBIENT_MUSIC", None)
         use_music = configmod.music() if ambient_override is None else bool(ambient_override)
-        final, stats = mix(source_voice, render_duration, 19, folder / "build" / f"robot2_{lang}",
-                           music=use_music, sfx_events=sfx_events)
+        raw_room_tone = getattr(beats, "ROOM_TONE", "auto" if not use_music else False)
+        if raw_room_tone is True or str(raw_room_tone).strip().lower() == "auto":
+            from .speech_driver import resolve_episode_world_theme
+
+            resolved_room_tone: str | None = resolve_episode_world_theme(folder, lang, beats)
+        elif isinstance(raw_room_tone, str) and raw_room_tone.strip():
+            resolved_room_tone = raw_room_tone.strip().lower()
+        else:
+            resolved_room_tone = None
+        breath_vacuums = _resolve_breath_vacuums(tl, clip_start=clip_start) if getattr(beats, "BREATH_VACUUM", True) else []
+        final, stats = mix(
+            source_voice,
+            render_duration,
+            19,
+            folder / "build" / f"robot2_{lang}",
+            music=use_music,
+            sfx_events=sfx_events,
+            broadcast_polish=bool(getattr(beats, "BROADCAST_VOICE_POLISH", True)),
+            room_tone=resolved_room_tone,
+            breath_vacuums=breath_vacuums,
+        )
         music_note = f", music={stats['music_lufs']:.1f} LUFS" if stats.get("music_lufs") is not None else ""
-        print(f"audio mix {lang}: {stats['final_lufs']:.1f} LUFS{music_note}, sfx={stats.get('sfx_count', 0)} cues", flush=True)
+        rt_note = (
+            f", room_tone={stats['room_tone_theme']}({stats['room_tone_lufs']:.1f} LUFS)"
+            if stats.get("room_tone_lufs") is not None
+            else ""
+        )
+        vac_note = f", vacuums={stats['breath_vacuum_count']}" if stats.get("breath_vacuum_count") else ""
+        print(
+            f"audio mix {lang}: {stats['final_lufs']:.1f} LUFS{music_note}{rt_note}, "
+            f"sfx={stats.get('sfx_count', 0)} cues{vac_note}",
+            flush=True,
+        )
         fps = FPS
         if args.preview:
             W, H, fps = W // 2, H // 2, 15

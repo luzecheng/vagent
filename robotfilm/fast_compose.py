@@ -13,8 +13,10 @@ this module:
 """
 from __future__ import annotations
 
+import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -99,8 +101,465 @@ def render_cover_overlay(
     }
 
 
-def _collect_word_boundaries(film: Any, duration: float, fps: int) -> list[int]:
-    """Collect frame-aligned boundary indices where subtitles, quotes, or corner badges change."""
+# ─────────────────────────────────────────────────────────────────────────────
+# Word-Synced Kinetic Captions (Whisper millisecond `units` -> 1.08x gold active word
+# + borderless high-contrast embossed hero display type for quotes & numeric punches)
+# ─────────────────────────────────────────────────────────────────────────────
+
+_RE_NUMERIC_TOKEN = re.compile(
+    r"(?:20\d{2}年\d{1,2}月(?:\d{1,2}日|底|初)?|明年\d{1,2}月(?:\d{1,2}日|底|初)?|\d{1,2}月\d{1,2}日|"
+    r"数以[百千万亿]+计(?:的[\u4e00-\u9fff]{1,3})?|[一二三四五六七八九十百千万\d]+(?:名|位|家|个|倍|年|月|天|小时|分钟|秒)|"
+    r"\$\d+(?:\.\d+)?[BMKTbmkt]?|\d+(?:,\d{3})*(?:\.\d+)?%?|"
+    r"\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|"
+    r"Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,4}\b|"
+    r"\b20\d{2}\b)",
+    re.I,
+)
+_ZH_MERGE_PARTICLES = frozenset("的了着地得在和与对是让将把被而也却就都仍仍还")
+
+
+def is_numeric_punch_token(tok: str) -> bool:
+    """Return True if a caption token represents a date, count, percentage, or scale anchor."""
+    s = (tok or "").strip()
+    if not s:
+        return False
+    return bool(_RE_NUMERIC_TOKEN.fullmatch(s) or re.search(r"\d|数以[百千万亿]+计|九名|十名|百万|千万|亿", s))
+
+
+def classify_caption_style(shot: dict[str, Any], sub_text: str) -> str:
+    """Choose between restrained frosted-glass kinetic (`standard`) and borderless embossed hero (`quote_hero` | `numeric_hero`)."""
+    txt = (sub_text or "").strip()
+    if not txt:
+        return "standard"
+    quote = str(shot.get("quote") or "").strip()
+    if quote:
+        # Match if sub_text is part of the golden quote (or shares core clause with it)
+        clean_q = re.sub(r"[，。！？、,.\s“”\"'：:；;]", "", quote)
+        clean_t = re.sub(r"[，。！？、,.\s“”\"'：:；;]", "", txt)
+        if clean_t and (clean_t in clean_q or clean_q in clean_t):
+            return "quote_hero"
+    # High-impact numeric / date burst lines (keep concise lines punchy in borderless embossed hero type)
+    if _RE_NUMERIC_TOKEN.search(txt) and len(txt) <= 22:
+        return "numeric_hero"
+    return "standard"
+
+
+def tokenize_caption_text(text_s: str, lang: str = "zh") -> list[str]:
+    """Split a caption line into natural spoken kinetic tokens while keeping dates/numbers intact."""
+    s = (text_s or "").strip()
+    if not s:
+        return []
+    is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in s)
+    if not is_cjk or str(lang).lower().startswith("en"):
+        # English / Latin: word-level tokens preserving single trailing space for layout fidelity
+        raw = re.findall(r"\S+", s)
+        return [tok + (" " if idx < len(raw) - 1 else "") for idx, tok in enumerate(raw)]
+
+    # Protect numeric/date/actor spans before jieba segmentation so `2027年1月底` / `12月3日` stay atomic
+    from .compose import _get_jieba
+
+    jb = _get_jieba()
+    chunks: list[str] = []
+    cursor = 0
+    for m in _RE_NUMERIC_TOKEN.finditer(s):
+        if m.start() > cursor:
+            seg = s[cursor:m.start()]
+            if jb is not None:
+                chunks.extend(tok for tok in jb.lcut(seg, HMM=True) if tok)
+            else:
+                chunks.extend(re.findall(r"[\u4e00-\u9fff]{1,2}|[A-Za-z0-9]+|\s+|[^\s]", seg))
+        chunks.append(m.group(0))
+        cursor = m.end()
+    if cursor < len(s):
+        seg = s[cursor:]
+        if jb is not None:
+            chunks.extend(tok for tok in jb.lcut(seg, HMM=True) if tok)
+        else:
+            chunks.extend(re.findall(r"[\u4e00-\u9fff]{1,2}|[A-Za-z0-9]+|\s+|[^\s]", seg))
+
+    # Merge stray single-char particles / whitespace onto adjacent tokens so highlight cadence feels calm & natural
+    merged: list[str] = []
+    for tok in chunks:
+        if not tok:
+            continue
+        if merged and (tok.isspace() or (len(tok) == 1 and tok in _ZH_MERGE_PARTICLES and len(merged[-1]) <= 4)):
+            merged[-1] = merged[-1] + tok
+        elif merged and len(merged[-1]) == 1 and merged[-1] in _ZH_MERGE_PARTICLES and not is_numeric_punch_token(tok):
+            merged[-1] = merged[-1] + tok
+        else:
+            merged.append(tok)
+    return merged
+
+
+def _extract_whisper_units_for_shot(
+    film: Any,
+    shot_id: Any,
+    *,
+    clip_start: float = 0.0,
+) -> list[tuple[float, float, str]]:
+    """Return sorted `(t_start, t_end, text)` Whisper alignment units in clip time for `shot_id`."""
+    tl = getattr(film, "tl", None) or {}
+    sentences = tl.get("sentences") or []
+    if not sentences:
+        return []
+    sr = float(tl.get("sample_rate") or 48000.0)
+    out: list[tuple[float, float, str]] = []
+    for sent in sentences:
+        sids = sent.get("shot_ids") or []
+        if shot_id not in sids:
+            continue
+        base_t = float(sent.get("start_sample", 0)) / sr - float(clip_start)
+        for u in sent.get("units") or []:
+            u0 = base_t + float(u.get("start", 0.0))
+            u1 = base_t + float(u.get("end", u.get("start", 0.0) + 0.08))
+            if u1 < u0:
+                u1 = u0 + 0.04
+            out.append((u0, u1, str(u.get("text") or "")))
+    out.sort(key=lambda item: item[0])
+    return out
+
+
+def align_caption_tokens(
+    film: Any,
+    shot_idx: int,
+    sub: dict[str, Any],
+    *,
+    clip_start: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Map tokenized caption words onto Whisper millisecond `units` inside `[sub.start, sub.end]`."""
+    sub_text = str(sub.get("text") or "").strip()
+    t0 = float(sub.get("start", 0.0))
+    t1 = float(sub.get("end", t0 + 0.5))
+    if not sub_text or t1 <= t0:
+        return []
+
+    lang = str(getattr(film, "lang", "zh"))
+    tokens = tokenize_caption_text(sub_text, lang=lang)
+    if not tokens:
+        return []
+
+    shot = film.shots[shot_idx] if 0 <= shot_idx < len(film.shots) else {}
+    units = _extract_whisper_units_for_shot(film, shot.get("id"), clip_start=clip_start)
+    # Filter Whisper units overlapping this subtitle cue window
+    win_units = [u for u in units if u[1] >= t0 - 0.14 and u[0] <= t1 + 0.14]
+
+    weights = [max(1, len(tok.strip())) for tok in tokens]
+    total_w = float(sum(weights))
+    aligned: list[dict[str, Any]] = []
+
+    if win_units:
+        # Map tokens proportionally across sorted Whisper units inside this cue so speech pauses
+        # and cadence bursts are tracked faithfully even across digit <-> Chinese numeral forms
+        n_u = len(win_units)
+        acc = 0.0
+        for idx, (tok, w) in enumerate(zip(tokens, weights)):
+            u_start_i = min(n_u - 1, int(math.floor((acc / total_w) * n_u)))
+            acc += w
+            u_end_i = min(n_u - 1, max(u_start_i, int(math.ceil((acc / total_w) * n_u)) - 1))
+            tok_s = max(t0, min(t1, win_units[u_start_i][0]))
+            tok_e = max(tok_s + 0.05, min(t1, win_units[u_end_i][1]))
+            if idx == 0:
+                tok_s = t0
+            if idx == len(tokens) - 1:
+                tok_e = t1
+            aligned.append({
+                "text": tok,
+                "start": round(tok_s, 4),
+                "end": round(tok_e, 4),
+                "is_numeric": is_numeric_punch_token(tok),
+            })
+        # Ensure contiguous monotonic handoff between consecutive tokens (no dead flicker gaps)
+        for idx in range(len(aligned) - 1):
+            mid = max(aligned[idx]["start"] + 0.04, aligned[idx + 1]["start"])
+            aligned[idx]["end"] = round(min(t1, mid), 4)
+            aligned[idx + 1]["start"] = aligned[idx]["end"]
+    else:
+        acc = 0.0
+        span = max(0.05, t1 - t0)
+        for tok, w in zip(tokens, weights):
+            tok_s = t0 + span * (acc / total_w)
+            acc += w
+            tok_e = t0 + span * (acc / total_w)
+            aligned.append({
+                "text": tok,
+                "start": round(tok_s, 4),
+                "end": round(tok_e, 4),
+                "is_numeric": is_numeric_punch_token(tok),
+            })
+    return aligned
+
+
+def _kinetic_captions_enabled(film: Any, kinetic_captions: bool | None) -> bool:
+    if kinetic_captions is not None:
+        return bool(kinetic_captions)
+    ep = getattr(film, "ep", None)
+    if ep is not None and getattr(ep, "KINETIC_CAPTIONS", None) is not None:
+        return bool(getattr(ep, "KINETIC_CAPTIONS"))
+    tl = getattr(film, "tl", None) or {}
+    return bool(tl.get("sentences"))
+
+
+def _build_kinetic_plan(film: Any, *, clip_start: float = 0.0) -> dict[tuple[int, int], dict[str, Any]]:
+    """Precompute aligned kinetic tokens and style mode for every `(shot_idx, sub_idx)` cue."""
+    plan: dict[tuple[int, int], dict[str, Any]] = {}
+    for j, shot in enumerate(film.shots):
+        for k_idx, sub in enumerate(shot.get("subs") or []):
+            tokens = align_caption_tokens(film, j, sub, clip_start=clip_start)
+            style = classify_caption_style(shot, str(sub.get("text") or ""))
+            plan[(j, k_idx)] = {"tokens": tokens, "style": style}
+    return plan
+
+
+def _active_token_index(tokens: list[dict[str, Any]], t: float) -> int:
+    for idx, tok in enumerate(tokens):
+        if float(tok["start"]) <= t < float(tok["end"]):
+            return idx
+    if tokens and t >= float(tokens[-1]["start"]):
+        return len(tokens) - 1
+    return -1
+
+
+def _split_tokens_into_rows(rows: list[str], tokens: list[dict[str, Any]]) -> list[list[tuple[int, dict[str, Any]]]]:
+    """Distribute aligned tokens cleanly across wrapped `rows` preserving exact text & token index."""
+    if not rows:
+        return []
+    row_buckets: list[list[tuple[int, dict[str, Any]]]] = [[] for _ in rows]
+    r_idx = 0
+    rem = rows[0]
+    for t_idx, tok in enumerate(tokens):
+        piece = tok["text"]
+        while r_idx < len(rows) - 1 and not rem.strip():
+            r_idx += 1
+            rem = rows[r_idx]
+        if not rem:
+            row_buckets[min(r_idx, len(rows) - 1)].append((t_idx, tok))
+            continue
+        p_strip = piece.strip()
+        r_strip = rem.lstrip()
+        if p_strip and r_strip.startswith(p_strip):
+            lead_spaces = len(rem) - len(r_strip)
+            consume = lead_spaces + len(p_strip)
+            # Also swallow trailing space if present on same row
+            if piece.endswith(" ") and consume < len(rem) and rem[consume] == " ":
+                consume += 1
+            row_buckets[r_idx].append((t_idx, tok))
+            rem = rem[consume:]
+        elif len(piece) <= len(rem):
+            row_buckets[r_idx].append((t_idx, tok))
+            rem = rem[len(piece):]
+        else:
+            # Token straddles row wrap: split display text across rows while keeping same active token idx!
+            take = len(rem)
+            if take > 0:
+                row_buckets[r_idx].append((t_idx, {**tok, "text": piece[:take]}))
+                leftover = piece[take:]
+            else:
+                leftover = piece
+            if r_idx < len(rows) - 1:
+                r_idx += 1
+                rem = rows[r_idx]
+                if leftover:
+                    row_buckets[r_idx].append((t_idx, {**tok, "text": leftover}))
+                    rem = rem[len(leftover):] if len(leftover) <= len(rem) else ""
+    return row_buckets
+
+
+def draw_kinetic_subtitle_frame(
+    cr: cairo.Context,
+    film: Any,
+    shot_idx: int,
+    t: float,
+    kinetic_plan: dict[tuple[int, int], dict[str, Any]],
+) -> None:
+    """Render word-synced kinetic captions (1.08x gold active word + borderless embossed hero quotes/numbers)."""
+    from story.render import PORTRAIT_WORDS as PW, SUB_SIZE, quote_lines
+    from story.stage import FONT, GOLD, circle, ramp, text as stage_text
+    from .compose import smart_fit_rows
+
+    W, H = float(film.W), float(film.H)
+    u = float(getattr(film, "u", min(W, H) / 1080.0))
+    portrait = bool(getattr(film, "portrait", H > W))
+    shot = film.shots[shot_idx]
+
+    # Upper corner badge & upper gold quote (preserved identically when enabled)
+    if getattr(film, "show_quotes", True):
+        for j in (shot_idx - 1, shot_idx):
+            if j < 0 or not film.shots[j].get("quote"):
+                continue
+            q = film.shots[j]
+            t0 = float(q.get("quote_at", q["start"]))
+            t1 = max(float(q["end"]), t0 + 2.6)
+            a = ramp(t, t0, t0 + 0.7) * (1 - ramp(t, t1 - 0.3, t1 + 0.5))
+            if a <= 0:
+                continue
+            rise = (1 - ramp(t, t0, t0 + 1.0)) * 24 * u
+            rows_q, size_q = quote_lines(
+                cr, q["quote"], W * (PW["width"] if portrait else 0.86), (92 if portrait else 84) * u
+            )
+            yq = H * (PW["quote"] if portrait else 0.10) + rise
+            for n_i, row_q in enumerate(rows_q):
+                stage_text(
+                    cr, row_q, size_q, W * PW["x"] if portrait else W / 2,
+                    yq + n_i * size_q * 1.3, GOLD, a=a, weight=cairo.FONT_WEIGHT_BOLD, glow=a,
+                )
+
+    if shot.get("corner"):
+        a_c = ramp(t, shot["start"], shot["start"] + 0.6) * (1 - ramp(t, shot["end"] - 0.4, shot["end"]))
+        if a_c > 0:
+            x_c, y_c = (W * PW["corner"][0], H * PW["corner"][1]) if portrait else (110 * u, 110 * u)
+            circle(cr, x_c, y_c, 44 * u, 3 * u, GOLD, a=a_c)
+            number = str("①②③④⑤".index(shot["corner"]) + 1)
+            stage_text(cr, number, 50 * u, x_c, y_c - 2 * u, GOLD, a=a_c, weight=cairo.FONT_WEIGHT_BOLD, shadow=False)
+
+    ep = getattr(film, "ep", None)
+    default_size = SUB_SIZE["portrait" if portrait else "landscape"]
+    base_sub_size = float(getattr(ep, "SUBTITLE_SIZE", default_size)) * u
+    width_frac = float(getattr(ep, "SUBTITLE_WIDTH", PW["width"] if portrait else 0.82))
+    y_frac = float(getattr(ep, "SUBTITLE_Y", PW["sub"] if portrait else 0.895))
+    center_x = W * (PW["x"] if portrait else 0.5)
+
+    for j in (shot_idx - 1, shot_idx, shot_idx + 1):
+        if not 0 <= j < len(film.shots):
+            continue
+        keys = film.shots[j].get("highlight") or []
+        for k_idx, sub in enumerate(film.shots[j].get("subs") or []):
+            s0, s1 = float(sub["start"]), float(sub["end"])
+            if not (s0 <= t <= s1):
+                continue
+            info = kinetic_plan.get((j, k_idx)) or {}
+            tokens = info.get("tokens") or []
+            style = str(info.get("style") or "standard")
+            is_hero = style in {"quote_hero", "numeric_hero"}
+
+            # Crisp full alpha inside ffconcat discrete PNGs (avoids faded first/last words)
+            a = 1.0
+            req_size = base_sub_size * (1.16 if is_hero else 1.0)
+            max_w = W * (min(0.88, width_frac + 0.06) if is_hero else width_frac)
+            rows, size = smart_fit_rows(cr, str(sub["text"]), req_size, max_w, keep=keys)
+            line_h = size * (1.34 if is_hero else 1.30)
+            base_y = H * y_frac - (len(rows) - 1) * line_h
+
+            # Frosted-glass midnight capsule ONLY for standard cues; quote/numeric hero uses borderless embossed display!
+            if not is_hero and getattr(film, "subtitle_panel", True):
+                cr.save()
+                cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+                cr.set_font_size(size)
+                widths = [cr.text_extents(row).x_advance for row in rows]
+                panel_w = min(W * (0.88 if portrait else 0.80), max(widths) + 56 * u)
+                panel_h = len(rows) * line_h + 30 * u
+                panel_x = center_x - panel_w / 2.0
+                panel_y = base_y - size - 14 * u
+                radius = 20 * u
+                cr.new_sub_path()
+                cr.arc(panel_x + panel_w - radius, panel_y + radius, radius, -math.pi / 2, 0)
+                cr.arc(panel_x + panel_w - radius, panel_y + panel_h - radius, radius, 0, math.pi / 2)
+                cr.arc(panel_x + radius, panel_y + panel_h - radius, radius, math.pi / 2, math.pi)
+                cr.arc(panel_x + radius, panel_y + radius, radius, math.pi, 3 * math.pi / 2)
+                cr.close_path()
+                cr.set_source_rgba(0.015, 0.028, 0.068, 0.74 * a)
+                cr.fill_preserve()
+                cr.set_line_width(1.4 * u)
+                cr.set_source_rgba(0.76, 0.88, 1.0, 0.16 * a)
+                cr.stroke()
+                cr.restore()
+
+            row_buckets = _split_tokens_into_rows(rows, tokens)
+            active_idx = _active_token_index(tokens, t)
+
+            for r_i, bucket in enumerate(row_buckets):
+                if not bucket:
+                    continue
+                y_line = base_y + r_i * line_h
+                # Measure base advances cleanly at unscaled size so neighboring words NEVER jitter horizontally!
+                cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if is_hero else cairo.FONT_WEIGHT_NORMAL)
+                cr.set_font_size(size)
+                advances = [cr.text_extents(tok["text"]).x_advance for _, tok in bucket]
+                total_row_w = sum(advances)
+                cur_x = center_x - total_row_w / 2.0
+
+                for (t_idx, tok), adv in zip(bucket, advances):
+                    txt = tok["text"]
+                    is_active = (t_idx == active_idx)
+                    is_key = any(k and k in txt for k in keys) or bool(tok.get("is_numeric"))
+                    scale = 1.08 if is_active else 1.0
+                    weight = cairo.FONT_WEIGHT_BOLD if (is_hero or is_active or is_key) else cairo.FONT_WEIGHT_NORMAL
+
+                    cr.save()
+                    cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, weight)
+                    cr.set_font_size(size)
+                    ext = cr.text_extents(txt)
+                    cx = cur_x + adv * 0.5
+                    cy = y_line - size * 0.34
+                    cr.translate(cx, cy)
+                    if scale != 1.0:
+                        cr.scale(scale, scale)
+                    # Center scaled text neatly over its unscaled slot
+                    dx = -ext.x_advance * 0.5
+                    dy = size * 0.34
+
+                    if is_active:
+                        # Restrained champagne-gold luminous bloom behind currently spoken word
+                        for g_r, g_a in ((4.2 * u, 0.16), (2.0 * u, 0.28)):
+                            cr.move_to(dx, dy)
+                            cr.text_path(txt)
+                            cr.set_source_rgba(1.0, 0.84, 0.38, g_a * a)
+                            cr.set_line_width(g_r * 2.0)
+                            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+                            cr.stroke()
+
+                    if is_hero:
+                        # High-contrast multi-layer embossed shadow + crisp dark bevel contour (no black box!)
+                        cr.move_to(dx, dy + 6.5 * u)
+                        cr.text_path(txt)
+                        cr.set_source_rgba(0.01, 0.02, 0.06, 0.72 * a)
+                        cr.fill()
+
+                        cr.move_to(dx, dy + 2.8 * u)
+                        cr.text_path(txt)
+                        cr.set_source_rgba(0.0, 0.0, 0.0, 0.90 * a)
+                        cr.fill()
+
+                        cr.move_to(dx, dy)
+                        cr.text_path(txt)
+                        cr.set_source_rgba(0.01, 0.02, 0.08, 0.94 * a)
+                        cr.set_line_width(max(3.2 * u, size * 0.105))
+                        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+                        cr.stroke()
+                    else:
+                        # Subtle crisp dark contour inside frosted glass capsule
+                        cr.move_to(dx, dy + 1.5 * u)
+                        cr.text_path(txt)
+                        cr.set_source_rgba(0.01, 0.02, 0.06, 0.65 * a)
+                        cr.fill()
+                        cr.move_to(dx, dy)
+                        cr.text_path(txt)
+                        cr.set_source_rgba(0.01, 0.02, 0.06, 0.82 * a)
+                        cr.set_line_width(max(1.8 * u, size * 0.055))
+                        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+                        cr.stroke()
+
+                    # Foreground fill: active word glows champagne gold; hero numbers warm gold; others crisp white
+                    cr.move_to(dx, dy)
+                    cr.text_path(txt)
+                    if is_active:
+                        cr.set_source_rgba(1.0, 0.855, 0.42, a)
+                    elif is_key:
+                        cr.set_source_rgba(1.0, 0.88, 0.56, a)
+                    else:
+                        cr.set_source_rgba(0.96, 0.975, 1.0, a)
+                    cr.fill()
+                    cr.restore()
+                    cur_x += adv
+
+
+def _collect_word_boundaries(
+    film: Any,
+    duration: float,
+    fps: int,
+    *,
+    kinetic_plan: dict[tuple[int, int], dict[str, Any]] | None = None,
+) -> list[int]:
+    """Collect frame-aligned boundary indices where subtitles, kinetic words, quotes, or corner badges change."""
     n_frames = max(1, int(math.ceil(duration * fps)))
     pts: set[int] = {0, n_frames}
 
@@ -108,7 +567,7 @@ def _collect_word_boundaries(film: Any, duration: float, fps: int) -> list[int]:
         f = int(round(max(0.0, min(duration, float(t_val))) * fps))
         pts.add(f)
 
-    for shot in film.shots:
+    for j, shot in enumerate(film.shots):
         if shot.get("corner"):
             add_t(shot["start"])
             add_t(shot["end"])
@@ -117,9 +576,13 @@ def _collect_word_boundaries(film: Any, duration: float, fps: int) -> list[int]:
             q1 = max(float(shot["end"]), q0 + 2.6) + 0.5
             add_t(q0)
             add_t(q1)
-        for sub in shot.get("subs") or []:
+        for k_idx, sub in enumerate(shot.get("subs") or []):
             add_t(sub["start"])
             add_t(sub["end"])
+            if kinetic_plan:
+                for tok in (kinetic_plan.get((j, k_idx)) or {}).get("tokens") or []:
+                    add_t(tok["start"])
+                    add_t(tok["end"])
 
     secondary = getattr(film, "secondary_timeline", None)
     if secondary:
@@ -141,8 +604,13 @@ def _collect_word_boundaries(film: Any, duration: float, fps: int) -> list[int]:
     return sorted(pts)
 
 
-def _words_signature_at(film: Any, t: float) -> tuple[Any, ...]:
-    """Compute a deterministic key describing active subtitle/quote/corner text at time t."""
+def _words_signature_at(
+    film: Any,
+    t: float,
+    *,
+    kinetic_plan: dict[tuple[int, int], dict[str, Any]] | None = None,
+) -> tuple[Any, ...]:
+    """Compute a deterministic key describing active subtitle/kinetic-word/quote/corner text at time t."""
     i = film.shot_at(t)
     items: list[Any] = []
     if getattr(film, "show_quotes", True):
@@ -161,7 +629,12 @@ def _words_signature_at(film: Any, t: float) -> tuple[Any, ...]:
             continue
         for k_idx, sub in enumerate(film.shots[j].get("subs") or []):
             if float(sub["start"]) <= t <= float(sub["end"]):
-                items.append(("s", j, k_idx, str(sub["text"])))
+                if kinetic_plan and (j, k_idx) in kinetic_plan:
+                    toks = kinetic_plan[(j, k_idx)]["tokens"]
+                    act_i = _active_token_index(toks, t)
+                    items.append(("sk", j, k_idx, act_i, kinetic_plan[(j, k_idx)]["style"]))
+                else:
+                    items.append(("s", j, k_idx, str(sub["text"])))
     secondary = getattr(film, "secondary_timeline", None)
     if secondary:
         sec = next((sh for sh in secondary.get("shots", []) if sh.get("id") == shot.get("id")), None)
@@ -181,12 +654,17 @@ def render_subtitle_stream(
     *,
     duration: float,
     fps: int,
+    clip_start: float = 0.0,
+    kinetic_captions: bool | None = None,
 ) -> dict[str, Any]:
-    """Pre-render unique Cairo subtitle/quote PNG strips and write a frame-accurate ffconcat script."""
+    """Pre-render unique Cairo subtitle/kinetic-word/quote PNG strips and write a frame-accurate ffconcat script."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     W, H = int(film.W), int(film.H)
     n_frames = max(1, int(math.ceil(duration * fps)))
+
+    use_kinetic = _kinetic_captions_enabled(film, kinetic_captions)
+    kinetic_plan = _build_kinetic_plan(film, clip_start=clip_start) if use_kinetic else None
 
     has_upper_words = any(
         (getattr(film, "show_quotes", True) and sh.get("quote")) or sh.get("corner")
@@ -199,7 +677,7 @@ def render_subtitle_stream(
     blank_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, sub_h)
     blank_surf.write_to_png(str(blank_png))
 
-    bounds = _collect_word_boundaries(film, duration, fps)
+    bounds = _collect_word_boundaries(film, duration, fps, kinetic_plan=kinetic_plan)
     sig_to_png: dict[tuple[Any, ...], Path] = {(): blank_png}
     segments: list[dict[str, Any]] = []
 
@@ -210,7 +688,7 @@ def render_subtitle_stream(
             if f1 <= f0:
                 continue
             t_mid = ((f0 + f1) * 0.5) / fps
-            sig = _words_signature_at(film, t_mid)
+            sig = _words_signature_at(film, t_mid, kinetic_plan=kinetic_plan)
             png_path = sig_to_png.get(sig)
             if png_path is None:
                 idx = len(sig_to_png)
@@ -220,8 +698,10 @@ def render_subtitle_stream(
                 if sub_y0 > 0:
                     cr.translate(0, -sub_y0)
                 shot_idx = film.shot_at(t_mid)
-                # Sample safely away from 0.12s ramp edges when possible so opacity is crisp 1.0
-                film._words(cr, shot_idx, t_mid)
+                if kinetic_plan is not None:
+                    draw_kinetic_subtitle_frame(cr, film, shot_idx, t_mid, kinetic_plan)
+                else:
+                    film._words(cr, shot_idx, t_mid)
                 surf.flush()
                 surf.write_to_png(str(png_path))
                 sig_to_png[sig] = png_path
@@ -256,6 +736,7 @@ def render_subtitle_stream(
         "unique_cues": max(0, len(sig_to_png) - 1),
         "segments": segments,
         "n_frames": n_frames,
+        "kinetic": bool(use_kinetic),
     }
 
 
@@ -287,6 +768,41 @@ def extract_cover_artwork(
     return out_cover_png
 
 
+def build_sky_enable_expr(
+    layout_segments: list[dict[str, Any]] | None,
+    *,
+    clip_start: float = 0.0,
+) -> str | None:
+    """Return an FFmpeg ``enable`` expression so the 2D sky overlay hides during Mode A/D segments.
+
+    - Mode B (``sky_stage``) and Mode C (``ted_closeup``): keep the Manim sky overlay visible.
+    - Mode A (``editorial``) and Mode D (``holo_split``): Three.js renders its own full-screen
+      editorial canvas or 3D spatial holographic panel, so the flat 2D sky overlay steps aside
+      cleanly to prevent visual overlap.
+    - Returns ``None`` when every segment keeps the sky overlay (preserving legacy filter graphs).
+    """
+    if not layout_segments:
+        return None
+    has_hide_mode = any(
+        str(seg.get("mode") or "") in {"editorial", "holo_split"}
+        for seg in layout_segments
+    )
+    if not has_hide_mode:
+        return None
+    terms: list[str] = []
+    for seg in layout_segments:
+        mode = str(seg.get("mode") or "sky_stage")
+        if mode in {"editorial", "holo_split"}:
+            continue
+        t0 = max(0.0, float(seg.get("start", 0.0)) - float(clip_start))
+        t1 = max(0.0, float(seg.get("end", 0.0)) - float(clip_start))
+        if t1 > t0 + 0.02:
+            terms.append(f"between(t,{t0:.3f},{t1:.3f})")
+    if not terms:
+        return "0"
+    return "+".join(terms)
+
+
 def build_fast3d_ffmpeg_cmd(
     *,
     stage_mp4: Path,
@@ -303,12 +819,15 @@ def build_fast3d_ffmpeg_cmd(
     clip_start: float = 0.0,
     cover_info: dict[str, Any] | None = None,
     subtitle_info: dict[str, Any] | None = None,
+    layout_segments: list[dict[str, Any]] | None = None,
+    layout_clip_start: float | None = None,
     closing_fade: bool = True,
     use_videotoolbox: bool | None = None,
 ) -> tuple[list[str], str]:
     """Assemble the single-pass FFmpeg filter_complex command for Fast3D stage compositing."""
     use_vt = has_h264_videotoolbox() if use_videotoolbox is None else bool(use_videotoolbox)
     codec_name = "h264_videotoolbox" if use_vt else "libx264"
+    seg_clip_start = float(clip_start) if layout_clip_start is None else float(layout_clip_start)
 
     cmd: list[str] = ["ffmpeg", "-v", "error", "-y", "-i", str(stage_mp4)]
     next_idx = 1
@@ -353,8 +872,123 @@ def build_fast3d_ffmpeg_cmd(
 
         ov_chain = f"[{ov_idx}:v]{','.join(ov_filters)}[sky_ov]" if ov_filters else f"[{ov_idx}:v]null[sky_ov]"
         chains.append(ov_chain)
-        chains.append(f"[{cur_v}][sky_ov]overlay={ox}:{oy}:eof_action=pass:format=auto[v_sky]")
+        sky_enable = build_sky_enable_expr(layout_segments, clip_start=seg_clip_start)
+        enable_opt = f":enable='{sky_enable}'" if sky_enable is not None else ""
+        chains.append(f"[{cur_v}][sky_ov]overlay={ox}:{oy}:eof_action=pass:format=auto{enable_opt}[v_sky]")
         cur_v = "v_sky"
+
+    # 1b. Optional Mode A external full-screen editorial assets (HyperFrames / Vox evidence card / 4s GenAI Hero B-Roll)
+    if layout_segments:
+        ed_idx_n = 0
+        for seg in layout_segments:
+            if str(seg.get("mode") or "") != "editorial":
+                continue
+            asset_raw = seg.get("editorial_asset")
+            if not asset_raw:
+                continue
+            asset_path = Path(str(asset_raw))
+            if not asset_path.is_file():
+                continue
+            t0 = max(0.0, float(seg.get("start", 0.0)) - seg_clip_start)
+            t1 = max(0.0, float(seg.get("end", 0.0)) - seg_clip_start)
+            if t1 <= t0 + 0.05:
+                continue
+            seg_dur = t1 - t0
+            is_img = asset_path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+            if is_img:
+                cmd.extend(["-loop", "1", "-framerate", str(fps), "-t", f"{seg_dur + 0.1:.3f}", "-i", str(asset_path)])
+            else:
+                cmd.extend(["-i", str(asset_path)])
+            in_i = next_idx
+            next_idx += 1
+            ed_tag = f"ed_ov_{ed_idx_n}"
+            out_tag = f"v_ed_{ed_idx_n}"
+            ed_idx_n += 1
+
+            chains.append(
+                f"[{in_i}:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},setsar=1,setpts=PTS-STARTPTS+{t0:.3f}/TB[{ed_tag}]"
+            )
+            ed_stream = ed_tag
+
+            # Optional deterministic kinetic headline overlay (transparent .mov/.png) composited above text-free Hero B-Roll
+            overlay_raw = seg.get("editorial_overlay")
+            if overlay_raw and Path(str(overlay_raw)).is_file():
+                ov_path = Path(str(overlay_raw))
+                ov_is_img = ov_path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+                if ov_is_img:
+                    cmd.extend(["-loop", "1", "-framerate", str(fps), "-t", f"{seg_dur + 0.1:.3f}", "-i", str(ov_path)])
+                else:
+                    cmd.extend(["-i", str(ov_path)])
+                ov_in = next_idx
+                next_idx += 1
+                ov_tag = f"ed_txt_{ed_idx_n}"
+                comp_tag = f"ed_comp_{ed_idx_n}"
+                chains.append(
+                    f"[{ov_in}:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                    f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,"
+                    f"format=rgba,setpts=PTS-STARTPTS+{t0:.3f}/TB[{ov_tag}]"
+                )
+                chains.append(
+                    f"[{ed_stream}][{ov_tag}]overlay=0:0:eof_action=pass:format=auto[{comp_tag}]"
+                )
+                ed_stream = comp_tag
+
+            # Optional seamless Zoom-Out or Alpha-Fade handoff into the 3D robot stage
+            trans_out = str(seg.get("transition_out") or "none").strip().lower()
+            td = min(max(0.15, float(seg.get("transition_dur", 0.45))), max(0.15, seg_dur * 0.40))
+            t_out = max(t0, t1 - td)
+            if trans_out == "zoom_out" and seg_dur >= 0.4:
+                zo_tag = f"ed_zo_{ed_idx_n}"
+                chains.append(
+                    f"[{ed_stream}]format=rgba,"
+                    f"fade=t=out:st={t_out:.3f}:d={td:.3f}:alpha=1,"
+                    f"scale=w='max(16,trunc(iw*(1-0.28*pow(max(0,(t-{t_out:.3f})/{td:.3f}),2))/2)*2)':"
+                    f"h='max(16,trunc(ih*(1-0.28*pow(max(0,(t-{t_out:.3f})/{td:.3f}),2))/2)*2)':eval=frame[{zo_tag}]"
+                )
+                chains.append(
+                    f"[{cur_v}][{zo_tag}]overlay=x=(W-w)/2:y=(H-h)/2:eval=frame:eof_action=pass:format=auto:"
+                    f"enable='between(t,{t0:.3f},{t1:.3f})'[{out_tag}]"
+                )
+            elif trans_out == "fade" and seg_dur >= 0.3:
+                fd_tag = f"ed_fd_{ed_idx_n}"
+                chains.append(
+                    f"[{ed_stream}]format=rgba,fade=t=out:st={t_out:.3f}:d={td:.3f}:alpha=1[{fd_tag}]"
+                )
+                chains.append(
+                    f"[{cur_v}][{fd_tag}]overlay=0:0:eof_action=pass:format=auto:"
+                    f"enable='between(t,{t0:.3f},{t1:.3f})'[{out_tag}]"
+                )
+            else:
+                chains.append(
+                    f"[{cur_v}][{ed_stream}]overlay=0:0:eof_action=pass:format=auto:"
+                    f"enable='between(t,{t0:.3f},{t1:.3f})'[{out_tag}]"
+                )
+            cur_v = out_tag
+            # Optional circular robot PiP punched cleanly from the 3D stage stream
+            pip_mode_str = str(seg.get("pip_mode") or "corner_circle")
+            if pip_mode_str in {"corner_circle", "top_right_circle"}:
+                pip_d = max(160, int(round(min(width, height) * 0.24)) & ~1)
+                pip_r = pip_d // 2
+                pip_x = width - pip_d - int(round(width * 0.05))
+                if pip_mode_str == "top_right_circle":
+                    pip_y = int(round(height * 0.075))
+                else:
+                    pip_y = height - pip_d - int(round(height * 0.14))
+                pip_tag = f"pip_ov_{ed_idx_n}"
+                pip_out = f"v_pip_{ed_idx_n}"
+                chains.append(
+                    f"[0:v]crop=iw*0.44:ih*0.25:iw*0.28:ih*0.47,scale={pip_d}:{pip_d}:force_original_aspect_ratio=increase,"
+                    f"crop={pip_d}:{pip_d},format=rgba,"
+                    f"geq=r='if(between(hypot(X-{pip_r},Y-{pip_r}),{pip_r - 5},{pip_r - 1}),251,r(X,Y))':"
+                    f"g='if(between(hypot(X-{pip_r},Y-{pip_r}),{pip_r - 5},{pip_r - 1}),191,g(X,Y))':"
+                    f"b='if(between(hypot(X-{pip_r},Y-{pip_r}),{pip_r - 5},{pip_r - 1}),36,b(X,Y))':"
+                    f"a='if(lte(hypot(X-{pip_r},Y-{pip_r}),{pip_r - 1}),255,0)'[{pip_tag}]"
+                )
+                chains.append(
+                    f"[{cur_v}][{pip_tag}]overlay={pip_x}:{pip_y}:eof_action=pass:format=auto:enable='between(t,{t0:.3f},{t1:.3f})'[{pip_out}]"
+                )
+                cur_v = pip_out
 
     # 2. Optional Cairo golden hero cover overlay with smooth alpha fade-out
     if cover_info and Path(cover_info["path"]).is_file():
@@ -442,12 +1076,122 @@ def compose_fast3d_mp4(
     clip_start: float = 0.0,
     closing_fade: bool = True,
     fast_hook: bool = False,
+    layout_segments: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Run the full Fast3D compositing stage (Cairo cover + Cairo subtitles + single FFmpeg HW mux)."""
     t0 = time.perf_counter()
     expected_frames = max(1, int(math.ceil(duration * fps)))
     out_mp4 = Path(out_mp4)
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
+
+    # Auto-load director layout_segments from sibling speech_plan.json when not supplied explicitly
+    resolved_segments = layout_segments
+    plan_world_theme = "midnight_forest"
+    segments_in_clip_time = False
+    if resolved_segments is None:
+        plan_json = Path(stage_mp4).parent / "speech_plan.json"
+        if plan_json.is_file():
+            try:
+                plan_data = json.loads(plan_json.read_text(encoding="utf-8"))
+                plan_world_theme = str(plan_data.get("world_theme") or plan_world_theme)
+                if plan_data.get("multi_layout_enabled") and isinstance(plan_data.get("layout_segments"), list):
+                    resolved_segments = plan_data["layout_segments"]
+                    segments_in_clip_time = True
+            except (OSError, json.JSONDecodeError):
+                resolved_segments = None
+
+    # Optional plugins declared on episode beats.py: HERO_BROLL (4s GenAI Hero slot) & EVIDENCE_CARDS (Vox cards)
+    beats_mod = getattr(film, "ep", None) or getattr(film, "beats", None)
+    ep_folder = Path(getattr(film, "folder", out_mp4.resolve().parent.parent))
+    hero_specs = getattr(beats_mod, "HERO_BROLL", None) if beats_mod is not None else None
+    if hero_specs:
+        try:
+            from .broll import prepare_hero_broll_slots
+            from .speech_driver import apply_hero_broll_to_layout_segments
+
+            lang = str(getattr(film, "lang", "zh"))
+            script_txt = "\n".join(str(s.get("text") or s.get("narration") or "") for s in getattr(film, "shots", []))
+            hero_slots = prepare_hero_broll_slots(
+                ep_folder,
+                lang,
+                hero_specs,
+                script_text=script_txt,
+                title=str(getattr(film, "title", "") or getattr(film, "tl", {}).get("title", "")),
+                world_theme=plan_world_theme,
+                width=width,
+                height=height,
+                fps=fps,
+            )
+            if hero_slots:
+                resolved_segments = apply_hero_broll_to_layout_segments(resolved_segments or [], hero_slots)
+        except Exception as exc:
+            print(f"warning: HERO_BROLL plugin skipped: {exc}", flush=True)
+
+    evidence_specs = getattr(beats_mod, "EVIDENCE_CARDS", None) if beats_mod is not None else None
+    if isinstance(evidence_specs, dict) and evidence_specs:
+        try:
+            from .evidence_capture import render_vox_evidence_card
+            from .speech_driver import apply_hero_broll_to_layout_segments
+
+            lang = str(getattr(film, "lang", "zh"))
+            ev_dir = ep_folder / "robot2" / "evidence" / lang
+            ev_slots: list[dict[str, Any]] = []
+            shots_by_id = {int(s.get("id", idx + 1)): s for idx, s in enumerate(getattr(film, "shots", []))}
+            for raw_sid, raw_spec in evidence_specs.items():
+                sid = int(raw_sid)
+                shot = shots_by_id.get(sid)
+                if not shot:
+                    continue
+                raw_st = float(shot.get("start", 0.0))
+                end_sid = int(raw_spec.get("end_shot_id", sid)) if isinstance(raw_spec, dict) else sid
+                end_shot = shots_by_id.get(end_sid, shot)
+                raw_en = float(end_shot.get("end", raw_st + 4.0))
+                # Convert film.shots (untrimmed timeline coords) into clip time if layout_segments are in clip time
+                offset = float(clip_start) if segments_in_clip_time else 0.0
+                st = max(0.0, raw_st - offset)
+                en = max(st + 0.5, raw_en - offset)
+                dur = max(2.0, en - st)
+                out_card = ev_dir / f"vox_shot_{sid:03d}_{width}x{height}@{fps}.mp4"
+                card_theme = str(raw_spec.get("theme", "vox_cream")) if isinstance(raw_spec, dict) else "vox_cream"
+                render_vox_evidence_card(
+                    raw_spec,
+                    out_card,
+                    width=width,
+                    height=height,
+                    duration=dur,
+                    fps=fps,
+                    mode="fullscreen",
+                    lang=lang,
+                    theme=card_theme,
+                    cache_dir=ev_dir,
+                )
+                ev_slots.append({
+                    "slot": f"evidence_{sid}",
+                    "shot_id": sid,
+                    "start": st,
+                    "end": en,
+                    "editorial_asset": str(out_card),
+                    "pip_mode": str(raw_spec.get("pip_mode", "corner_circle")) if isinstance(raw_spec, dict) else "corner_circle",
+                    "transition_out": str(raw_spec.get("transition_out", "fade")) if isinstance(raw_spec, dict) else "fade",
+                    "transition_dur": float(raw_spec.get("transition_dur", 0.40)) if isinstance(raw_spec, dict) else 0.40,
+                })
+            if ev_slots:
+                resolved_segments = apply_hero_broll_to_layout_segments(resolved_segments or [], ev_slots)
+        except Exception as exc:
+            print(f"warning: EVIDENCE_CARDS plugin skipped: {exc}", flush=True)
+
+    # Suppress legacy Cairo cover title overlay on frames 0..cover_end if an opening Mode A
+    # Hero B-Roll / editorial asset already owns the opening hook (prevents double-headline overlap)
+    seg_clip_offset = 0.0 if segments_in_clip_time else float(clip_start)
+    has_opening_editorial = bool(
+        resolved_segments
+        and any(
+            str(seg.get("mode") or "") == "editorial"
+            and seg.get("editorial_asset")
+            and float(seg.get("start", 99.0)) <= seg_clip_offset + 0.25
+            for seg in resolved_segments
+        )
+    )
 
     with tempfile.TemporaryDirectory(prefix="vagent-fast3d-") as tmp:
         tmp_dir = Path(tmp)
@@ -456,12 +1200,15 @@ def compose_fast3d_mp4(
         )
         t_cov = time.perf_counter()
 
-        sub_info = render_subtitle_stream(film, tmp_dir / "subs", duration=duration, fps=fps)
+        sub_info = render_subtitle_stream(
+            film, tmp_dir / "subs", duration=duration, fps=fps, clip_start=clip_start
+        )
         t_sub = time.perf_counter()
 
         extract_cover_artwork(stage_mp4, cover_info, cover_png)
+        video_cover_info = None if has_opening_editorial else cover_info
 
-        if fast_hook:
+        if fast_hook or has_opening_editorial:
             sky_fade_in = (clip_start + 0.42, 0.34)
         else:
             sky_fade_in = film._sky_overlay_cover_window() if hasattr(film, "_sky_overlay_cover_window") else (0.0, 0.0)
@@ -478,8 +1225,10 @@ def compose_fast3d_mp4(
             ref_size=ref_size,
             sky_fade_in=sky_fade_in,
             clip_start=clip_start,
-            cover_info=cover_info,
+            cover_info=video_cover_info,
             subtitle_info=sub_info,
+            layout_segments=resolved_segments,
+            layout_clip_start=seg_clip_offset,
             closing_fade=closing_fade,
         )
         res = subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -498,8 +1247,10 @@ def compose_fast3d_mp4(
                 ref_size=ref_size,
                 sky_fade_in=sky_fade_in,
                 clip_start=clip_start,
-                cover_info=cover_info,
+                cover_info=video_cover_info,
                 subtitle_info=sub_info,
+                layout_segments=resolved_segments,
+                layout_clip_start=seg_clip_offset,
                 closing_fade=closing_fade,
                 use_videotoolbox=False,
             )

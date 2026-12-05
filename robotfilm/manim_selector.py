@@ -738,14 +738,18 @@ def prepare_sky_overlay(
     timeline: dict | None = None,
     storyboard: dict | None = None,
 ) -> dict | None:
-    """Resolve and cache a continuous transparent Manim sky overlay for an episode.
+    """Resolve and cache a continuous transparent sky overlay (dual-engine: ``hyperframes`` | ``manim``).
 
     Resolution order:
-    1. Explicit ``MANIM_SKY_OVERLAY`` in ``robot2/beats.py`` (language-keyed or single dict).
-    2. Automatic below-the-moon frosted-sky generator when ``MANIM_AUTO`` / ``MANIM_SKY_AUTO``
-       is enabled and ``storyboard`` (or shot diagrams) is present, supporting both ``zh`` and ``en``.
+    1. Explicit ``SKY_OVERLAY`` (preferred) or ``MANIM_SKY_OVERLAY`` (legacy-compatible) in ``robot2/beats.py``.
+       Supports ``engine: "hyperframes"`` (HTML5 + CSS Glassmorphism + GSAP Spring Physics + HFKit, ~5x faster)
+       and ``engine: "manim"`` (math curves, geometric topology, custom fable vector animation).
+    2. Automatic sky generator when ``MANIM_AUTO`` / ``MANIM_SKY_AUTO`` / ``SKY_AUTO`` is enabled,
+       routing via ``SKY_ENGINE`` (``"hyperframes"`` | ``"manim"`` | ``"auto"``).
     """
-    raw = getattr(beats, "MANIM_SKY_OVERLAY", None)
+    raw = getattr(beats, "SKY_OVERLAY", None)
+    if raw is None:
+        raw = getattr(beats, "MANIM_SKY_OVERLAY", None)
     spec = None
     explicit_disabled = False
     if isinstance(raw, dict) and raw:
@@ -753,7 +757,7 @@ def prepare_sky_overlay(
             spec = dict(raw[lang])
         elif "default" in raw and isinstance(raw["default"], dict):
             spec = dict(raw["default"])
-        elif "script" in raw or "video" in raw:
+        elif any(k in raw for k in ("script", "video", "html", "engine")):
             spec = dict(raw)
         if spec and spec.get("enabled") is False:
             explicit_disabled = True
@@ -762,8 +766,71 @@ def prepare_sky_overlay(
         return None
 
     target_fps = int((spec or {}).get("fps", fps) or fps)
+    ov_w = int(round(float((spec or {}).get("width", 1000) or 1000)))
+    ov_h = int(round(float((spec or {}).get("height", 600) or 600)))
     cache_dir = folder / "robot2" / "manim" / f"sky_{lang}"
+    hf_cache_dir = folder / "robot2" / "hf_sky" / f"sky_{lang}"
     video_path: Path | None = None
+    resolved_engine = "manim"
+
+    def _spec_engine(sp: dict | None) -> str:
+        if not sp:
+            return ""
+        eng = str(sp.get("engine") or "").strip().lower()
+        if eng in {"hyperframes", "hf", "html", "grace"}:
+            return "hyperframes"
+        if eng in {"manim", "py", "python"}:
+            return "manim"
+        if sp.get("html"):
+            return "hyperframes"
+        scr = str(sp.get("script") or "").strip().lower()
+        if scr.endswith(".html") or scr.endswith(".htm"):
+            return "hyperframes"
+        if scr.endswith(".py"):
+            return "manim"
+        return ""
+
+    def _run_hf_sky(sp: dict | None) -> Path | None:
+        from .hf_sky_stage import build_hf_sky_html, render_hf_sky_overlay
+
+        duration = float((timeline or {}).get("duration") or 0.0)
+        if duration <= 0.5 and timeline and timeline.get("shots"):
+            duration = max(float(s.get("end", 0.0)) for s in timeline["shots"])
+        duration = max(1.0, duration)
+
+        html_ref = (sp or {}).get("html") or (
+            (sp or {}).get("script") if str((sp or {}).get("script") or "").lower().endswith((".html", ".htm")) else None
+        )
+        if html_ref:
+            html_path = Path(str(html_ref))
+            if not html_path.is_absolute():
+                html_path = folder / html_path
+        else:
+            if not timeline or not timeline.get("shots"):
+                return None
+            hf_cache_dir.mkdir(parents=True, exist_ok=True)
+            html_path = hf_cache_dir / f"auto_hf_sky_{lang}.html"
+            t_style = str((sp or {}).get("transitions") or "hybrid")
+            html_src = build_hf_sky_html(
+                timeline,
+                storyboard,
+                lang,
+                width=ov_w,
+                height=ov_h,
+                transition_style=t_style,
+            )
+            html_path.write_text(html_src, encoding="utf-8")
+
+        return render_hf_sky_overlay(
+            html_path=html_path,
+            cache_dir=hf_cache_dir,
+            duration=duration,
+            fps=target_fps,
+            width=ov_w,
+            height=ov_h,
+        )
+
+    explicit_eng = _spec_engine(spec)
 
     if spec and spec.get("video"):
         cand = Path(spec["video"])
@@ -771,7 +838,19 @@ def prepare_sky_overlay(
             cand = folder / cand
         if cand.is_file():
             video_path = cand
+            resolved_engine = explicit_eng or "video"
+    elif explicit_eng == "hyperframes":
+        resolved_engine = "hyperframes"
+        try:
+            video_path = _run_hf_sky(spec)
+        except (OSError, RuntimeError, subprocess.SubprocessError):
+            video_path = None
+        if not video_path and timeline and timeline.get("shots"):
+            # Graceful fallback to Manim AutoSky if Chrome/HFKit fails
+            resolved_engine = "manim"
+            video_path = _render_auto_sky(cache_dir, target_fps, lang, timeline, storyboard)
     elif spec and spec.get("script"):
+        resolved_engine = "manim"
         script_path = Path(spec["script"])
         if not script_path.is_absolute():
             script_path = folder / script_path
@@ -787,11 +866,30 @@ def prepare_sky_overlay(
             storyboard=storyboard,
         )
     elif (
-        bool(getattr(beats, "MANIM_SKY_AUTO", getattr(beats, "MANIM_AUTO", True)))
+        bool(getattr(beats, "SKY_AUTO", getattr(beats, "MANIM_SKY_AUTO", getattr(beats, "MANIM_AUTO", True))))
         and timeline
         and timeline.get("shots")
     ):
-        video_path = _render_auto_sky(cache_dir, target_fps, lang, timeline, storyboard)
+        sky_eng_cfg = str(getattr(beats, "SKY_ENGINE", "") or "").strip().lower()
+        if sky_eng_cfg == "auto":
+            from .hf_sky_stage import recommend_sky_engine
+
+            joined = "\n".join(str(s.get("narration") or "") for s in timeline.get("shots") or [])
+            chosen = recommend_sky_engine(joined)
+        elif sky_eng_cfg in {"hyperframes", "hf", "html"}:
+            chosen = "hyperframes"
+        else:
+            chosen = "manim"
+
+        if chosen == "hyperframes":
+            resolved_engine = "hyperframes"
+            try:
+                video_path = _run_hf_sky(spec)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                video_path = None
+        if not video_path:
+            resolved_engine = "manim"
+            video_path = _render_auto_sky(cache_dir, target_fps, lang, timeline, storyboard)
 
     if not video_path or not video_path.is_file():
         return None
@@ -799,6 +897,7 @@ def prepare_sky_overlay(
     spec = spec or {}
     return {
         "video": video_path,
+        "engine": resolved_engine,
         "x": float(spec.get("x", 40)),
         "y": float(spec.get("y", 385)),
         "width": float(spec["width"]) if spec.get("width") is not None else 1000.0,

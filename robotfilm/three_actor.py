@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 from collections import OrderedDict
 from pathlib import Path
@@ -25,6 +26,47 @@ ENGINE_DIR = REPO_ROOT / "three_robot" / "engine"
 RENDER_SCRIPT = ENGINE_DIR / "render_actor.mjs"
 
 
+def _node_is_healthy(node_bin: str) -> bool:
+    """Return True if *node_bin* executes cleanly (guards against broken Homebrew dylib symlinks)."""
+    try:
+        res = subprocess.run(
+            [node_bin, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        return res.returncode == 0
+    except OSError:
+        return False
+
+
+def resolve_node_bin() -> str:
+    """Locate a working Node.js binary, automatically falling back if PATH's node is broken."""
+    candidates: list[str] = []
+    env_node = os.environ.get("VAGENT_NODE_BIN")
+    if env_node:
+        candidates.append(env_node)
+    path_node = shutil.which("node")
+    if path_node:
+        candidates.append(path_node)
+    candidates.extend([
+        "/opt/homebrew/opt/node@22/bin/node",
+        "/opt/homebrew/opt/node@20/bin/node",
+        "/opt/homebrew/bin/node",
+        "/usr/local/opt/node@22/bin/node",
+        "/usr/local/bin/node",
+    ])
+    seen: set[str] = set()
+    for cand in candidates:
+        if not cand or cand in seen:
+            continue
+        seen.add(cand)
+        if Path(cand).is_file() and _node_is_healthy(cand):
+            return cand
+    return path_node or "node"
+
+
 def engine_fingerprint() -> str:
     """Hash Three.js engine source files so visual upgrades invalidate stale frame caches."""
     h = hashlib.sha256()
@@ -33,6 +75,8 @@ def engine_fingerprint() -> str:
         "glb_loader.js",
         "choreographer.js",
         "stage_world.js",
+        "world_themes.js",
+        "holo_panel.js",
         "index.html",
         "render_actor.mjs",
     ):
@@ -267,7 +311,7 @@ def prepare_three3d_actor(
     )
 
     cmd = [
-        "node",
+        resolve_node_bin(),
         str(RENDER_SCRIPT),
         "--plan", str(plan_path),
         "--out-dir", str(out_dir),
@@ -357,7 +401,7 @@ def prepare_three3d_stage_mp4(
 
     n_frames = int(plan["n_frames"])
     cmd = [
-        "node",
+        resolve_node_bin(),
         str(RENDER_SCRIPT),
         "--plan", str(plan_path),
         "--stage-mp4", str(stage_mp4),
