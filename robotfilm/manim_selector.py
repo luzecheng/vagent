@@ -811,6 +811,14 @@ def prepare_sky_overlay(
             hf_cache_dir.mkdir(parents=True, exist_ok=True)
             html_path = hf_cache_dir / f"auto_hf_sky_{lang}.html"
             t_style = str((sp or {}).get("transitions") or "hybrid")
+            world_theme = str((sp or {}).get("world_theme") or "").strip().lower()
+            if not world_theme:
+                try:
+                    from .speech_driver import resolve_episode_world_theme
+
+                    world_theme = resolve_episode_world_theme(timeline, beats_mod, folder)
+                except Exception:
+                    world_theme = "midnight_forest"
             html_src = build_hf_sky_html(
                 timeline,
                 storyboard,
@@ -818,6 +826,7 @@ def prepare_sky_overlay(
                 width=ov_w,
                 height=ov_h,
                 transition_style=t_style,
+                world_theme=world_theme,
             )
             html_path.write_text(html_src, encoding="utf-8")
 

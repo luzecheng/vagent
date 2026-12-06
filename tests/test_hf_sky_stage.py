@@ -101,3 +101,54 @@ def test_prepare_sky_overlay_routes_hyperframes_engine(tmp_path: Path, monkeypat
     assert res["video"] == fake_mov
     assert captured["size"] == (1000, 600)
     assert captured["fps"] == 30
+
+
+def test_four_new_hf_master_templates_auto_route_and_harmonize_all_eight_themes():
+    from robotfilm.hf_sky_stage import HF_MASTER_TEMPLATES, WORLD_THEME_HF_PALETTES
+    from vagent.orchestrator import WORLD_THEMES
+
+    for tmpl in ("data_dashboard", "timeline_stepper", "dossier_card", "causal_flywheel"):
+        assert tmpl in HF_MASTER_TEMPLATES
+    assert set(WORLD_THEME_HF_PALETTES) == set(WORLD_THEMES)
+
+    tl = {
+        "duration": 24.0,
+        "shots": [
+            {
+                "id": 1, "act": "链上数据", "start": 0.0, "end": 5.0,
+                "narration": "过去12小时监测到P2PK资产累计支出从9000枚增加到11250枚，逐笔链上追踪10300枚。",
+                "diagram_zh": {"kind": "flow", "labels": ["基线", "12h累计", "追踪样本"]},
+            },
+            {
+                "id": 2, "act": "路线演进", "start": 5.0, "end": 10.0,
+                "narration": "2024年理论研究阶段起步，2025年代码实现路线图落地，2026年测试网络演进完成。",
+                "diagram_zh": {"kind": "flow", "labels": ["理论研究", "代码实现", "测试网络"]},
+            },
+            {
+                "id": 3, "act": "机构档案", "start": 10.0, "end": 15.0,
+                "narration": "OpenAI与Anthropic实验室联合发表声明，宣布发现密码学弱点。",
+                "diagram_zh": {"kind": "flow", "labels": ["OpenAI", "AI实验室"]},
+            },
+            {
+                "id": 4, "act": "飞轮闭环", "start": 15.0, "end": 20.0,
+                "narration": "识别风险、组织资源、持续迭代，形成越挫越强的安全正反馈飞轮闭环。",
+                "diagram_zh": {"kind": "flow", "labels": ["识别风险", "组织资源", "持续迭代"]},
+            },
+            {
+                "id": 5, "act": "事实漏斗", "start": 20.0, "end": 24.0,
+                "narration": "通过系统漏斗层层过滤市场噪音，风险传导链条一目了然。",
+                "diagram_zh": {"kind": "funnel", "labels": ["过滤噪音", "核验曲线", "锁定证据"]},
+            },
+        ],
+    }
+    src = build_hf_sky_html(tl, None, "zh", world_theme="editorial_studio")
+    assert '"template": "data_dashboard"' in src
+    assert '"template": "timeline_stepper"' in src
+    assert '"template": "dossier_card"' in src
+    assert '"template": "causal_flywheel"' in src
+    assert "hf-dash-kpi" in src
+    assert "hf-tl-rail-svg" in src
+    assert "hf-dossier-stamp" in src
+    assert "hf-flywheel-stage" in src
+    assert "hf-funnel-tier" in src
+    assert "#F43F5E" in src  # editorial_studio crimson theme accent harmonization

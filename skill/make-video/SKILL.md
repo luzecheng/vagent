@@ -163,7 +163,7 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
      THREE3D_CLOSEUPS = True        # smooth TED-talk waist-up `medium` push-in on 1-2 stationary gold-quote climax shots
      THREE3D_LAYOUT_MODES = True    # 4-mode director layout auto-switching: editorial | sky_stage | ted_closeup | holo_split
      THREE3D_WORLD_THEME = "auto"   # auto | midnight_forest | quantum_vault | rainy_metropolis | warm_atelier | editorial_studio | macro_warroom | zen_ink_pavilion | bio_horizon
-     SKY_ENGINE = "auto"            # dual-engine SKY_OVERLAY: auto ("hyperframes" glassmorphism for lists/cards, "manim" for math)
+     SKY_ENGINE = "auto"            # dual-engine SKY_OVERLAY: auto ("hyperframes" glassmorphism: data_dashboard | timeline_stepper | dossier_card | causal_flywheel | checklist | compare | news_highlight | quote, harmonized to all 8 3D world themes; "manim" for math/fables)
      FAST_HOOK = True               # 0.3s crisp scroll-arresting opening entry (disable only if user requests slow lead-in)
      KINETIC_CAPTIONS = True        # word-synced 1.08x champagne-gold kinetic captions + borderless embossed quotes/numbers
      BROADCAST_VOICE_POLISH = True  # -16.0 LUFS broadcast compression + 7.6kHz De-esser
