@@ -1110,6 +1110,8 @@ def compose_fast3d_mp4(
             from .speech_driver import apply_hero_broll_to_layout_segments
 
             lang = str(getattr(film, "lang", "zh"))
+            if isinstance(hero_specs, dict) and lang in hero_specs:
+                hero_specs = hero_specs[lang]
             script_txt = "\n".join(str(s.get("text") or s.get("narration") or "") for s in getattr(film, "shots", []))
             hero_slots = prepare_hero_broll_slots(
                 ep_folder,
@@ -1134,6 +1136,8 @@ def compose_fast3d_mp4(
             from .speech_driver import apply_hero_broll_to_layout_segments
 
             lang = str(getattr(film, "lang", "zh"))
+            if lang in evidence_specs and isinstance(evidence_specs[lang], dict):
+                evidence_specs = evidence_specs[lang]
             ev_dir = ep_folder / "robot2" / "evidence" / lang
             ev_slots: list[dict[str, Any]] = []
             shots_by_id = {int(s.get("id", idx + 1)): s for idx, s in enumerate(getattr(film, "shots", []))}

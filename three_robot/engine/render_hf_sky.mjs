@@ -331,13 +331,18 @@ async function main() {
     }
   } finally {
     if (cdp) cdp.close();
-    if (chromeProc) chromeProc.kill('SIGTERM');
-    server.close();
+    if (chromeProc) {
+      try { chromeProc.kill('SIGKILL'); } catch {}
+    }
+    try { server.closeAllConnections?.(); } catch {}
+    try { server.close(); } catch {}
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   }
 }
 
-main().catch((err) => {
-  console.error(err?.stack || String(err));
-  process.exit(1);
-});
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error(err?.stack || String(err));
+    process.exit(1);
+  });

@@ -67,7 +67,12 @@ def normalize_layout_mode(raw: Any) -> str | None:
 
 def _extract_holo_card(shot: dict[str, Any], beat: dict[str, Any], idx: int) -> dict[str, Any]:
     """Build structured content for Mode D (3D spatial holographic panel) strictly from shot data."""
+    nar = str(shot.get("narration") or shot.get("text") or shot.get("line") or "").strip()
+    is_en = bool(re.search(r"[A-Za-z]{3,}", nar)) and not bool(re.search(r"[\u4e00-\u9fff]", nar))
     custom = beat.get("holo_card") if isinstance(beat, dict) else None
+    if isinstance(custom, dict) and ("zh" in custom or "en" in custom) and not (custom.get("title") or custom.get("left_label")):
+        lang_key = "en" if is_en else "zh"
+        custom = custom.get(lang_key) or custom.get("zh") or custom.get("en")
     if isinstance(custom, dict) and (custom.get("title") or custom.get("left_label")):
         card = dict(custom)
         card.setdefault("side", 1 if (idx % 2 == 0) else -1)
@@ -75,8 +80,6 @@ def _extract_holo_card(shot: dict[str, Any], beat: dict[str, Any], idx: int) -> 
         card.setdefault("kind", "compare" if card.get("right_label") else "insight")
         return card
 
-    nar = str(shot.get("narration") or shot.get("text") or shot.get("line") or "").strip()
-    is_en = bool(re.search(r"[A-Za-z]{3,}", nar)) and not bool(re.search(r"[\u4e00-\u9fff]", nar))
     diag = (shot.get("diagram_en") if is_en else shot.get("diagram_zh")) or shot.get("diagram_zh") or shot.get("diagram_en") or {}
     labels = [str(x).strip() for x in (diag.get("labels") or []) if str(x).strip()]
     dkind = str(diag.get("kind") or "").strip().lower()
