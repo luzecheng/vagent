@@ -648,9 +648,13 @@ def build_vox_evidence_html(
     inset: 0;
     width: 100%;
     height: 100%;
-    opacity: 0.10;
+    opacity: 0.11;
     pointer-events: none;
     mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='180' height='180' filter='url(%23n)'/></svg>");
+    background-size: 180px 180px;
+    background-repeat: repeat;
+    transform: translateZ(0);
   }}
   .vox-paper-sheen {{
     position: absolute;
@@ -833,13 +837,7 @@ def build_vox_evidence_html(
     <div class="vox-stack" id="vox-stack">
       <div class="vox-sheet-under" id="vox-sheet-under"></div>
       <article class="vox-sheet" id="vox-sheet">
-        <svg class="vox-paper-grain" xmlns="http://www.w3.org/2000/svg">
-          <filter id="voxPaperNoise">
-            <feTurbulence type="fractalNoise" baseFrequency="0.82" numOctaves="3" stitchTiles="stitch" />
-            <feColorMatrix type="saturate" values="0" />
-          </filter>
-          <rect width="100%" height="100%" filter="url(#voxPaperNoise)" />
-        </svg>
+        <div class="vox-paper-grain" aria-hidden="true"></div>
         <div class="vox-paper-sheen"></div>
         <header class="vox-header" id="vox-header">
           <span class="vox-source">{html_lib.escape(str(spec['source_line']))}</span>
