@@ -34,6 +34,10 @@ ROOM_TONE_THEMES: tuple[str, ...] = (
     "rainy_metropolis",
     "warm_atelier",
     "midnight_forest",
+    "editorial_studio",
+    "macro_warroom",
+    "zen_ink_pavilion",
+    "bio_horizon",
 )
 
 
@@ -260,6 +264,32 @@ def synthesize_room_tone(
         air_l = _fft_bandpass(p_l, 85.0, 1100.0, sr) * (0.90 + 0.10 * np.sin(2.0 * np.pi * 0.11 * t))
         air_r = _fft_bandpass(p_r, 90.0, 1150.0, sr) * (0.90 + 0.10 * np.sin(2.0 * np.pi * 0.11 * t + 0.7))
         stereo = np.stack([air_l, air_r], axis=1)
+    elif theme == "editorial_studio":
+        # Ultra-clean acoustically treated broadcast studio air (velvety low-mid floor, zero distractions)
+        air_l = _fft_bandpass(p_l, 70.0, 440.0, sr) * (0.95 + 0.05 * np.sin(2.0 * np.pi * 0.08 * t))
+        air_r = _fft_bandpass(p_r, 74.0, 455.0, sr) * (0.95 + 0.05 * np.sin(2.0 * np.pi * 0.08 * t + 0.6))
+        stereo = np.stack([air_l, air_r], axis=1)
+    elif theme == "macro_warroom":
+        # Deep operations-room air + muted non-pitched shortwave radar telemetry breath
+        low_l = _fft_bandpass(p_l, 80.0, 380.0, sr)
+        low_r = _fft_bandpass(p_r, 85.0, 395.0, sr)
+        pulse_l = _fft_bandpass(p_l, 1100.0, 2600.0, sr) * (0.16 + 0.14 * np.sin(2.0 * np.pi * 0.18 * t))
+        pulse_r = _fft_bandpass(p_r, 1150.0, 2650.0, sr) * (0.16 + 0.14 * np.sin(2.0 * np.pi * 0.18 * t + 1.2))
+        stereo = np.stack([low_l + pulse_l * 0.28, low_r + pulse_r * 0.28], axis=1)
+    elif theme == "zen_ink_pavilion":
+        # Gentle bamboo wind swell + soft distant mountain stream shimmer (melody-free)
+        swell_l = 0.78 + 0.22 * np.sin(2.0 * np.pi * 0.10 * t)
+        swell_r = 0.78 + 0.22 * np.sin(2.0 * np.pi * 0.10 * t + 1.1)
+        bamboo_l = _fft_bandpass(p_l, 180.0, 1450.0, sr) * swell_l
+        bamboo_r = _fft_bandpass(p_r, 190.0, 1500.0, sr) * swell_r
+        brook_l = _fft_bandpass(p_l, 1500.0, 3800.0, sr) * (0.18 + 0.08 * np.sin(2.0 * np.pi * 0.31 * t))
+        brook_r = _fft_bandpass(p_r, 1550.0, 3900.0, sr) * (0.18 + 0.08 * np.sin(2.0 * np.pi * 0.31 * t + 0.9))
+        stereo = np.stack([bamboo_l + brook_l * 0.30, bamboo_r + brook_r * 0.30], axis=1)
+    elif theme == "bio_horizon":
+        # Silky laminar-flow cleanroom laboratory air
+        lam_l = _fft_bandpass(p_l, 110.0, 920.0, sr) * (0.93 + 0.07 * np.sin(2.0 * np.pi * 0.13 * t))
+        lam_r = _fft_bandpass(p_r, 118.0, 960.0, sr) * (0.93 + 0.07 * np.sin(2.0 * np.pi * 0.13 * t + 0.8))
+        stereo = np.stack([lam_l, lam_r], axis=1)
     else:
         # midnight_forest: serene nocturnal cedar breeze gently swelling and receding
         swell_l = 0.76 + 0.24 * np.sin(2.0 * np.pi * 0.09 * t)

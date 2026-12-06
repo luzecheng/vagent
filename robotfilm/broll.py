@@ -150,6 +150,30 @@ def build_hero_broll_prompt(
             "floating crystalline glass monoliths, subtle volumetric light shafts, specular wet-mirror floor "
             "reflections, shallow depth of field, slow authoritative dolly-in, high-contrast filmic grade"
         )
+    elif world_theme == "editorial_studio":
+        visual = (
+            "Ultra-cinematic 9:16 vertical minimalist monochrome architectural film studio, matte graphite walls, "
+            "diffused overhead Keynote softbox light shafts, subtle crimson horizon accent bar, polished dark slate "
+            "floor reflections, fine 35mm film grain, slow authoritative dolly-in, shallow depth of field"
+        )
+    elif world_theme == "macro_warroom":
+        visual = (
+            "Ultra-cinematic 9:16 vertical strategic geopolitical command room bathed in obsidian emerald and "
+            "molten amber light, suspended holographic latitude-longitude wireframe globe slowly rotating above "
+            "a dark radar sandtable floor, drifting telemetry sparks, slow push-in, shallow depth of field"
+        )
+    elif world_theme == "zen_ink_pavilion":
+        visual = (
+            "Ultra-cinematic 9:16 vertical Eastern sumi-e ink-wash mountain sanctuary veiled in luminous Xuan-paper "
+            "morning mist, layered ink mountain silhouettes, distant classical pavilion on a ridge, calm mirror lake "
+            "with gentle concentric ripples, serene slow gliding camera, shallow depth of field"
+        )
+    elif world_theme == "bio_horizon":
+        visual = (
+            "Ultra-cinematic 9:16 vertical luminous Nordic life-sciences glass cleanroom dome, ice-white and bio-mint "
+            "volumetric Tyndall overhead light beams, floating translucent double-helix micro-particles, frosted glass "
+            "floor reflections, calm precision dolly-in, shallow depth of field"
+        )
     elif world_theme == "rainy_metropolis" or any(k in combined for k in ("金融", "周期", "经济", "市场", "finance", "market")):
         visual = (
             "Ultra-cinematic 9:16 vertical rain-drenched midnight metropolis rooftop overlooking distant "
@@ -525,6 +549,42 @@ _PROCEDURAL_PALETTES: dict[str, dict[str, str]] = {
         "beam_b": "#fbbf24",
         "vault_edge": "#6ee7b7",
         "accent": "#fbbf24",
+    },
+    "editorial_studio": {
+        "bg0": "#0b0c10",
+        "bg1": "#181a20",
+        "bg2": "#272a32",
+        "beam_a": "#f8fafc",
+        "beam_b": "#e11d48",
+        "vault_edge": "#cbd5e1",
+        "accent": "#f43f5e",
+    },
+    "macro_warroom": {
+        "bg0": "#020907",
+        "bg1": "#081c16",
+        "bg2": "#103025",
+        "beam_a": "#10b981",
+        "beam_b": "#f59e0b",
+        "vault_edge": "#34d399",
+        "accent": "#fbbf24",
+    },
+    "zen_ink_pavilion": {
+        "bg0": "#12181c",
+        "bg1": "#232e34",
+        "bg2": "#3d4d52",
+        "beam_a": "#e7e5d8",
+        "beam_b": "#a7d7c5",
+        "vault_edge": "#cbd5d1",
+        "accent": "#e2d4b7",
+    },
+    "bio_horizon": {
+        "bg0": "#071620",
+        "bg1": "#102e3e",
+        "bg2": "#1d4f60",
+        "beam_a": "#e0f7ff",
+        "beam_b": "#5eead4",
+        "vault_edge": "#99f6e4",
+        "accent": "#38bdf8",
     },
 }
 

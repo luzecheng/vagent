@@ -210,7 +210,7 @@ def _render_beats_py(shots: list[dict[str, Any]], actor: str) -> str:
         "THREE3D_PACE = True",
         "THREE3D_CLOSEUPS = True",
         "THREE3D_LAYOUT_MODES = True",
-        'THREE3D_WORLD_THEME = "auto"  # auto | midnight_forest | quantum_vault | rainy_metropolis | warm_atelier',
+        'THREE3D_WORLD_THEME = "auto"  # auto | midnight_forest | quantum_vault | rainy_metropolis | warm_atelier | editorial_studio | macro_warroom | zen_ink_pavilion | bio_horizon',
         "# Optional Mode A editorial plugins:",
         '# HERO_BROLL = [{"slot": "opening_hook", "duration": 4.0, "provider": "auto", "headline": "...", "transition_out": "zoom_out"}]',
         '# EVIDENCE_CARDS = {2: {"text": "...", "theme": "vox_cream", "pip_mode": "top_right_circle"}}',

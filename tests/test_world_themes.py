@@ -10,8 +10,17 @@ from robotfilm.three_actor import ENGINE_DIR, engine_fingerprint
 from vagent.orchestrator import WORLD_THEMES, plan_episode, route_script, select_world_theme
 
 
-def test_select_world_theme_matches_all_four_domains():
-    assert set(WORLD_THEMES) == {"midnight_forest", "quantum_vault", "rainy_metropolis", "warm_atelier"}
+def test_select_world_theme_matches_all_eight_domains():
+    assert set(WORLD_THEMES) == {
+        "midnight_forest",
+        "quantum_vault",
+        "rainy_metropolis",
+        "warm_atelier",
+        "editorial_studio",
+        "macro_warroom",
+        "zen_ink_pavilion",
+        "bio_horizon",
+    }
 
     t_tech, _, _ = select_world_theme("比特币开发者加快后量子数字签名升级，不再单独依赖椭圆曲线密码学。")
     assert t_tech == "quantum_vault"
@@ -24,6 +33,33 @@ def test_select_world_theme_matches_all_four_domains():
 
     t_phil, _, _ = select_world_theme("成熟不是从不犯错，而是在自由与习惯之间找到属于自己的人生勇气。")
     assert t_phil == "midnight_forest"
+
+    t_edit, _, _ = select_world_theme("今天做一期商业人物传记与行业复盘：拆解这位创始人从零到独角兽的品牌沉浮。")
+    assert t_edit == "editorial_studio"
+
+    t_war, _, _ = select_world_theme("地缘政治冲突、关税贸易战与全球供应链重组，如何改写美元周期与主权基金资产配置？")
+    assert t_war == "macro_warroom"
+
+    t_zen, _, _ = select_world_theme("读懂王阳明心学与庄子的处世智慧，在东方哲学与国学留白中修心养静气。")
+    assert t_zen == "zen_ink_pavilion"
+
+    t_bio, _, _ = select_world_theme("脑科学、抗衰长寿与具身智能人形机器人前沿：为什么睡眠与代谢决定人类寿命？")
+    assert t_bio == "bio_horizon"
+
+
+def test_new_world_themes_have_room_tones_and_broll_palettes():
+    from robotfilm.broll import _PROCEDURAL_PALETTES, build_hero_broll_prompt
+    from vagent.audio.foley import ROOM_TONE_THEMES, synthesize_room_tone
+
+    for th in ("editorial_studio", "macro_warroom", "zen_ink_pavilion", "bio_horizon"):
+        assert th in ROOM_TONE_THEMES
+        assert th in _PROCEDURAL_PALETTES
+        prompt_info = build_hero_broll_prompt("sample", world_theme=th)
+        assert prompt_info["world_theme"] == th
+        assert prompt_info["prompt"]
+        bed = synthesize_room_tone(1.0, world_theme=th)
+        assert bed.shape[1] == 2
+        assert float(bed.std()) > 0.01
 
 
 def test_route_script_and_manual_theme_override(tmp_path: Path):

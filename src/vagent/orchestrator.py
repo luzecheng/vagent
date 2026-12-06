@@ -41,6 +41,10 @@ WorldTheme = Literal[
     "quantum_vault",
     "rainy_metropolis",
     "warm_atelier",
+    "editorial_studio",
+    "macro_warroom",
+    "zen_ink_pavilion",
+    "bio_horizon",
 ]
 
 WORLD_THEMES: tuple[WorldTheme, ...] = (
@@ -48,6 +52,10 @@ WORLD_THEMES: tuple[WorldTheme, ...] = (
     "quantum_vault",
     "rainy_metropolis",
     "warm_atelier",
+    "editorial_studio",
+    "macro_warroom",
+    "zen_ink_pavilion",
+    "bio_horizon",
 )
 
 _WORLD_THEME_META: dict[WorldTheme, dict[str, Any]] = {
@@ -95,6 +103,50 @@ _WORLD_THEME_META: dict[WorldTheme, dict[str, Any]] = {
             "cognitive", "study", "decision", "framework", "mental model", "attention",
         ),
     },
+    "editorial_studio": {
+        "label_zh": "极简黑白红演播厅（深度评论/传记/复盘）",
+        "desc": "商业深度评论、人物传记、行业复盘、热点事件拆解",
+        "keywords": (
+            "人物传记", "传记", "创始人", "行业复盘", "深度评论", "商业评论", "热点事件", "事件拆解",
+            "品牌沉浮", "发家史", "兴衰史", "深度访谈", "案例拆解", "媒体观察", "财报拆解", "独角兽",
+            "苹果", "乔布斯", "巴菲特", "马斯克", "黄仁勋", "贝索斯", "传奇人物", "商业史",
+            "editorial", "biography", "founder", "case study", "postmortem", "keynote", "vox",
+            "profile", "story behind", "breakdown", "industry review", "interview",
+        ),
+    },
+    "macro_warroom": {
+        "label_zh": "地缘宏观沙盘（地缘/美元/供应链）",
+        "desc": "地缘政治、美元周期、利率与资产配置、供应链博弈",
+        "keywords": (
+            "地缘政治", "地缘", "美元周期", "美元霸权", "石油美元", "资产配置", "供应链", "产业链",
+            "关税", "贸易战", "制裁", "脱钩", "去美元化", "大国博弈", "航运", "能源通道", "主权基金",
+            "全球化", "逆全球化", "黄金储备", "大宗商品", "外储", "地缘冲突", "战略资源", "沙盘",
+            "geopolitics", "geopolitical", "dollar cycle", "supply chain", "tariff", "sanctions",
+            "asset allocation", "sovereign", "commodity", "warroom", "de-dollarization", "trade war",
+        ),
+    },
+    "zen_ink_pavilion": {
+        "label_zh": "东方水墨禅境（国学/历史/东方哲学）",
+        "desc": "国学、历史人物、处世智慧、东方哲学、禅意随笔",
+        "keywords": (
+            "国学", "东方哲学", "禅意", "禅宗", "水墨", "留白", "处世智慧", "历史人物", "古人",
+            "王阳明", "庄子", "老子", "孔子", "苏轼", "曾国藩", "论语", "道德经", "知行合一",
+            "心学", "儒家", "道家", "修心", "静气", "顺势而为", "无为", "山水", "诗词", "典故",
+            "zen", "tao", "taoism", "daoism", "confucius", "chinese philosophy", "ancient china",
+            "ink", "pavilion", "serenity", "eastern wisdom", "calligraphy",
+        ),
+    },
+    "bio_horizon": {
+        "label_zh": "洁净科研实验室（生命科学/脑科学/具身智能）",
+        "desc": "健康长寿、脑科学、医学前沿、具身智能/机器人工程",
+        "keywords": (
+            "健康", "长寿", "抗衰", "衰老", "脑科学", "神经科学", "大脑", "多巴胺", "睡眠", "医学",
+            "临床", "基因", "细胞", "免疫", "代谢", "生物科技", "医药", "靶向", "脑机接口", "寿命",
+            "具身智能", "人形机器人", "机器人工程", "仿生", "传感器", "实验室", "科研前沿", "生物学",
+            "longevity", "neuroscience", "brain", "medicine", "medical", "biotech", "genome", "dna",
+            "aging", "healthspan", "sleep", "dopamine", "clinical", "embodied ai", "humanoid", "robotics",
+        ),
+    },
 }
 
 _WORLD_THEME_ALIASES: dict[str, WorldTheme] = {
@@ -113,6 +165,25 @@ _WORLD_THEME_ALIASES: dict[str, WorldTheme] = {
     "atelier": "warm_atelier",
     "study": "warm_atelier",
     "warm": "warm_atelier",
+    "editorial_studio": "editorial_studio",
+    "editorial": "editorial_studio",
+    "studio": "editorial_studio",
+    "keynote": "editorial_studio",
+    "vox": "editorial_studio",
+    "macro_warroom": "macro_warroom",
+    "warroom": "macro_warroom",
+    "geopolitics": "macro_warroom",
+    "geopolitical": "macro_warroom",
+    "zen_ink_pavilion": "zen_ink_pavilion",
+    "zen": "zen_ink_pavilion",
+    "ink": "zen_ink_pavilion",
+    "pavilion": "zen_ink_pavilion",
+    "guoxue": "zen_ink_pavilion",
+    "bio_horizon": "bio_horizon",
+    "bio": "bio_horizon",
+    "lab": "bio_horizon",
+    "medical": "bio_horizon",
+    "robotics": "bio_horizon",
 }
 
 
@@ -126,7 +197,7 @@ def select_world_theme(
     *,
     override: str | None = None,
 ) -> tuple[WorldTheme, str, str]:
-    """Select one of the 4 topic-adaptive 3D world themes and return ``(theme, label_zh, reason)``."""
+    """Select one of the 8 topic-adaptive 3D world themes and return ``(theme, label_zh, reason)``."""
     if override and str(override).strip().lower() not in {"", "auto", "none"}:
         norm = normalize_world_theme(override)
         if norm is not None:
@@ -153,7 +224,15 @@ def select_world_theme(
     # Prefer specialized theme when it clearly wins; fallback cleanly to midnight_forest
     best_theme: WorldTheme = "midnight_forest"
     best_score = scores["midnight_forest"]
-    for cand in ("quantum_vault", "rainy_metropolis", "warm_atelier"):
+    for cand in (
+        "quantum_vault",
+        "rainy_metropolis",
+        "warm_atelier",
+        "editorial_studio",
+        "macro_warroom",
+        "zen_ink_pavilion",
+        "bio_horizon",
+    ):
         if scores[cand] > best_score and scores[cand] >= 1.5:
             best_theme = cand
             best_score = scores[cand]

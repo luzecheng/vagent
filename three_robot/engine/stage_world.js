@@ -12,9 +12,13 @@
  */
 import * as THREE from '../node_modules/three/build/three.module.js';
 import {
+  createBioHorizonStage3D,
+  createEditorialStudioStage3D,
+  createMacroWarroomStage3D,
   createQuantumVaultStage3D,
   createRainyMetropolisStage3D,
   createWarmAtelierStage3D,
+  createZenInkPavilionStage3D,
 } from './world_themes.js';
 
 function lerp(a, b, t) {
@@ -535,6 +539,18 @@ export function createMidnightStage3D(scene, plan) {
   }
   if (theme === 'warm_atelier') {
     return createWarmAtelierStage3D(scene, plan);
+  }
+  if (theme === 'editorial_studio') {
+    return createEditorialStudioStage3D(scene, plan);
+  }
+  if (theme === 'macro_warroom') {
+    return createMacroWarroomStage3D(scene, plan);
+  }
+  if (theme === 'zen_ink_pavilion') {
+    return createZenInkPavilionStage3D(scene, plan);
+  }
+  if (theme === 'bio_horizon') {
+    return createBioHorizonStage3D(scene, plan);
   }
   const isPortrait = (plan.height || 1920) > (plan.width || 1080);
   const stageGroup = new THREE.Group();

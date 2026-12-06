@@ -173,8 +173,22 @@ def main(argv=None) -> int:
     router.add_argument("target", nargs="?", help="script file or episode folder")
     router.add_argument("--text", help="inline script text")
     router.add_argument("--lang", choices=["zh", "en"], default="zh")
-    router.add_argument("--theme", choices=["auto", "midnight_forest", "quantum_vault", "rainy_metropolis", "warm_atelier"],
-                        default="auto", help="override 3D world theme (default: auto topic detection)")
+    router.add_argument(
+        "--theme",
+        choices=[
+            "auto",
+            "midnight_forest",
+            "quantum_vault",
+            "rainy_metropolis",
+            "warm_atelier",
+            "editorial_studio",
+            "macro_warroom",
+            "zen_ink_pavilion",
+            "bio_horizon",
+        ],
+        default="auto",
+        help="override 3D world theme (default: auto topic detection)",
+    )
     router.add_argument("--llm", action="store_true", help="use local CLI LLM structured routing with offline rule fallback")
     router.add_argument("--check-tools", action="store_true", help="print live ToolRegistry health status")
     router.add_argument("--json", action="store_true", help="machine-readable JSON output")
