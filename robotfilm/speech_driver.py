@@ -65,24 +65,152 @@ def normalize_layout_mode(raw: Any) -> str | None:
     return _LAYOUT_MODE_ALIASES.get(key)
 
 
+_GENERIC_ACT_TITLES = frozenset({
+    "开场引入", "现象剖析", "机制拆解", "反差转折", "深层逻辑",
+    "核心观点", "升华收尾", "总结收尾", "行动建议", "引言", "结尾",
+    "opening", "hook", "intro", "introduction", "conclusion", "outro",
+})
+_ZH_DANGLING_TAIL = frozenset("一个更的了在是和而但很最就把将对从为到向并却被让给")
+_RE_ZH_LEAD_FILLER = re.compile(
+    r"^(?:但如果你把|如果你把|但如果你|如果你|但如果|但是|然而|其实|而且|因此|所以|因为|那么|当然|也就是说|换句话说|不过|但是如果|当你把|当你)"
+)
+_RE_EN_LEAD_FILLER = re.compile(r"^(?:but|and|so|yet|however|actually|still|in fact)\s+", re.I)
+
+
+def _has_cjk(s: str) -> bool:
+    return bool(re.search(r"[\u4e00-\u9fff]", s or ""))
+
+
+def _trim_en_phrase(phrase: str, max_chars: int = 34) -> str:
+    clean = re.sub(r"\s+", " ", (phrase or "").strip(" ,.;:!?\"'—–-"))
+    clean = _RE_EN_LEAD_FILLER.sub("", clean).strip()
+    if not clean:
+        return ""
+    if len(clean) <= max_chars:
+        return clean[0].upper() + clean[1:]
+    words = clean.split()
+    out: list[str] = []
+    cur = 0
+    for w in words:
+        nxt = cur + len(w) + (1 if out else 0)
+        if nxt > max_chars and out:
+            break
+        out.append(w)
+        cur = nxt
+    res = " ".join(out).rstrip(",;:-")
+    return (res[0].upper() + res[1:]) if res else ""
+
+
+def _trim_zh_phrase(phrase: str, max_chars: int = 16) -> str:
+    clean = (phrase or "").strip(" ，,；;：:。！？!?\"'“”")
+    stripped = _RE_ZH_LEAD_FILLER.sub("", clean).strip(" ，,")
+    if len(stripped) >= 4:
+        clean = stripped
+    if len(clean) <= max_chars:
+        return clean
+    cut = clean[:max_chars]
+    while len(cut) > 4 and cut[-1] in _ZH_DANGLING_TAIL:
+        cut = cut[:-1]
+    return cut
+
+
+def _extract_clause_labels(nar: str, *, is_en: bool) -> list[str]:
+    """Derive 1-2 clean, complete semantic labels directly from narration clauses."""
+    text_s = (nar or "").strip()
+    if not text_s:
+        return []
+    if is_en:
+        raw_parts = [p.strip() for p in re.split(r"[,;—–]|\s+(?:when|but|while|instead of|rather than|because|yet)\s+", text_s, flags=re.I) if p.strip()]
+        out: list[str] = []
+        for p in raw_parts:
+            lbl = _trim_en_phrase(p, max_chars=34)
+            if lbl and not _has_cjk(lbl) and lbl not in out:
+                out.append(lbl)
+            if len(out) == 2:
+                break
+        if not out:
+            fallback = _trim_en_phrase(text_s, max_chars=34)
+            if fallback and not _has_cjk(fallback):
+                out.append(fallback)
+        return out
+
+    clauses = [c.strip() for c in re.split(r"[，,；;：:。！？!?]", text_s) if c.strip()]
+    out_zh: list[str] = []
+    for c in clauses:
+        lbl = _trim_zh_phrase(c, max_chars=16)
+        if len(lbl) >= 2 and lbl not in out_zh:
+            out_zh.append(lbl)
+        if len(out_zh) == 2:
+            break
+    if not out_zh:
+        lbl = _trim_zh_phrase(text_s, max_chars=16)
+        if lbl:
+            out_zh.append(lbl)
+    return out_zh
+
+
+def _is_truncated_zh_label(lbl: str, nar: str) -> bool:
+    s = (lbl or "").strip()
+    if not s:
+        return True
+    if s[-1] in _ZH_DANGLING_TAIL:
+        return True
+    if len(s) >= 9:
+        for clause in re.split(r"[，,；;：:。！？!?]", nar or ""):
+            c = clause.strip()
+            if c.startswith(s) and len(c) > len(s):
+                return True
+    return False
+
+
+_EN_STOP_LABELS = frozenset({
+    "but", "and", "or", "so", "yet", "when", "while", "if", "the", "this", "that", "it", "for", "with",
+})
+
+
+def _is_weak_en_label(lbl: str) -> bool:
+    s = (lbl or "").strip(" ,.;:!?\"'—–-")
+    if not s or _has_cjk(s):
+        return True
+    if s.lower() in _EN_STOP_LABELS:
+        return True
+    return len(s) < 5
+
+
 def _extract_holo_card(shot: dict[str, Any], beat: dict[str, Any], idx: int) -> dict[str, Any]:
     """Build structured content for Mode D (3D spatial holographic panel) strictly from shot data."""
     nar = str(shot.get("narration") or shot.get("text") or shot.get("line") or "").strip()
-    is_en = bool(re.search(r"[A-Za-z]{3,}", nar)) and not bool(re.search(r"[\u4e00-\u9fff]", nar))
+    is_en = bool(re.search(r"[A-Za-z]{3,}", nar)) and not _has_cjk(nar)
     custom = beat.get("holo_card") if isinstance(beat, dict) else None
     if isinstance(custom, dict) and ("zh" in custom or "en" in custom) and not (custom.get("title") or custom.get("left_label")):
         lang_key = "en" if is_en else "zh"
-        custom = custom.get(lang_key) or custom.get("zh") or custom.get("en")
+        custom = custom.get(lang_key) or (None if is_en else custom.get("zh")) or custom.get("en")
     if isinstance(custom, dict) and (custom.get("title") or custom.get("left_label")):
         card = dict(custom)
-        card.setdefault("side", 1 if (idx % 2 == 0) else -1)
-        card.setdefault("accent", "#34E8B8")
-        card.setdefault("kind", "compare" if card.get("right_label") else "insight")
-        return card
+        if not (is_en and (_has_cjk(str(card.get("title") or "")) or _has_cjk(str(card.get("left_label") or "")))):
+            card.setdefault("side", 1 if (idx % 2 == 0) else -1)
+            card.setdefault("accent", "#34E8B8")
+            card.setdefault("kind", "compare" if card.get("right_label") else "insight")
+            return card
 
-    diag = (shot.get("diagram_en") if is_en else shot.get("diagram_zh")) or shot.get("diagram_zh") or shot.get("diagram_en") or {}
-    labels = [str(x).strip() for x in (diag.get("labels") or []) if str(x).strip()]
-    dkind = str(diag.get("kind") or "").strip().lower()
+    # Strictly honor target language: English cards MUST NEVER fall back to Chinese diagram_zh labels.
+    diag = (shot.get("diagram_en") if is_en else shot.get("diagram_zh")) or {}
+    raw_labels = [str(x).strip() for x in (diag.get("labels") or []) if str(x).strip()]
+    if is_en:
+        labels = [x for x in raw_labels if not _is_weak_en_label(x)]
+        if len(labels) < 2:
+            derived = _extract_clause_labels(nar, is_en=True)
+            if len(derived) >= len(labels):
+                labels = derived
+    else:
+        if not raw_labels or any(_is_truncated_zh_label(x, nar) for x in raw_labels):
+            labels = _extract_clause_labels(nar, is_en=False) or raw_labels
+        else:
+            labels = raw_labels
+
+    # Still borrow structural diagram kind (e.g. comparison_split) if diagram_en omitted it
+    kind_source = diag or shot.get("diagram_zh") or shot.get("diagram_en") or {}
+    dkind = str(kind_source.get("kind") or "").strip().lower()
     mood = str(beat.get("mood") or "calm").strip().lower() if isinstance(beat, dict) else "calm"
 
     accent_map = {
@@ -103,10 +231,11 @@ def _extract_holo_card(shot: dict[str, Any], beat: dict[str, Any], idx: int) -> 
         kind = "insight"
         kicker = "MECHANISM · LIVE 3D" if is_en else "核心机制 · 空间拆解"
 
-    left_label = labels[0] if len(labels) >= 1 else (nar[:18] if not is_en else " ".join(nar.split()[:3]))
+    left_label = labels[0] if len(labels) >= 1 else (_trim_en_phrase(nar, 30) if is_en else _trim_zh_phrase(nar, 16))
     right_label = labels[1] if len(labels) >= 2 else ""
-    title = str(shot.get("act") or "").strip()
-    if is_en and re.search(r"[\u4e00-\u9fff]", title):
+    raw_act = str(shot.get("act") or "").strip()
+    title = "" if (raw_act in _GENERIC_ACT_TITLES or raw_act.lower() in _GENERIC_ACT_TITLES) else raw_act
+    if is_en and _has_cjk(title):
         title = ""
     if not title:
         title = f"{left_label}  ↔  {right_label}" if (kind == "compare" and right_label) else left_label
@@ -117,6 +246,8 @@ def _extract_holo_card(shot: dict[str, Any], beat: dict[str, Any], idx: int) -> 
     elif isinstance(highlights, str) and highlights.strip():
         badge = highlights.strip()
     else:
+        badge = right_label or left_label
+    if is_en and _has_cjk(badge):
         badge = right_label or left_label
 
     body = nar if len(nar) <= (92 if is_en else 44) else (nar[: (89 if is_en else 42)].rstrip("，,、 ") + "…")

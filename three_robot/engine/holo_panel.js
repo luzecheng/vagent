@@ -177,11 +177,14 @@ function drawHoloCardCanvas(ctx, w, h, card, t, shotProgress) {
 
     ctx.font = `700 22px ${FONT_STACK}`;
     ctx.fillStyle = '#34E8B8';
-    ctx.fillText('01 · REALITY', 92, boxY + 28);
-    ctx.font = `800 40px ${FONT_STACK}`;
+    ctx.fillText('01 · REALITY', 92, boxY + 26);
+    const lStr = String(card.left_label || '');
+    const lSize = lStr.length > 10 ? 31 : 38;
+    const lStep = lStr.length > 10 ? 40 : 50;
+    ctx.font = `800 ${lSize}px ${FONT_STACK}`;
     ctx.fillStyle = '#FFFFFF';
-    const lLines = wrapLines(ctx, card.left_label, boxW - 56, 2);
-    lLines.forEach((ln, idx) => ctx.fillText(ln, 92, boxY + 84 + idx * 54));
+    const lLines = wrapLines(ctx, lStr, boxW - 56, 3);
+    lLines.forEach((ln, idx) => ctx.fillText(ln, 92, boxY + 72 + idx * lStep));
 
     // Right (coral / myth / B)
     const rx = 64 + boxW + 44;
@@ -194,11 +197,14 @@ function drawHoloCardCanvas(ctx, w, h, card, t, shotProgress) {
 
     ctx.font = `700 22px ${FONT_STACK}`;
     ctx.fillStyle = '#FF5A6E';
-    ctx.fillText('02 · CONTRAST', rx + 28, boxY + 28);
-    ctx.font = `800 40px ${FONT_STACK}`;
+    ctx.fillText('02 · CONTRAST', rx + 28, boxY + 26);
+    const rStr = String(card.right_label || '');
+    const rSize = rStr.length > 10 ? 31 : 38;
+    const rStep = rStr.length > 10 ? 40 : 50;
+    ctx.font = `800 ${rSize}px ${FONT_STACK}`;
     ctx.fillStyle = '#FFFFFF';
-    const rLines = wrapLines(ctx, card.right_label, boxW - 56, 2);
-    rLines.forEach((ln, idx) => ctx.fillText(ln, rx + 28, boxY + 84 + idx * 54));
+    const rLines = wrapLines(ctx, rStr, boxW - 56, 3);
+    rLines.forEach((ln, idx) => ctx.fillText(ln, rx + 28, boxY + 72 + idx * rStep));
 
     // Glowing VS badge in center
     ctx.beginPath();

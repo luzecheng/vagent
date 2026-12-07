@@ -2937,7 +2937,16 @@ def _render(folder, args):
                     cover_end=cover_st + cover_dur,
                     clip_start=clip_start,
                     qa_times=[ts for _, _, ts in qa_samples],
+                    fast_hook=use_fast_hook,
                 )
+                if getattr(film.three3d_actor, "plan_path", None) and film.three3d_actor.plan_path.is_file():
+                    try:
+                        _plan_data = json.loads(film.three3d_actor.plan_path.read_text(encoding="utf-8"))
+                        from .fast_compose import _has_opening_editorial
+                        if _has_opening_editorial(_plan_data.get("layout_segments"), 0.0, cover_end=cover_st + cover_dur):
+                            film.show_cover = False
+                    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                        pass
             qa_report = render_qa_frames(
                 film,
                 folder,
@@ -2995,6 +3004,14 @@ def _render(folder, args):
             )
             film.three3d_actor = actor_obj
             three3d_cache_dir = str(actor_obj.cache_dir)
+            if getattr(actor_obj, "plan_path", None) and actor_obj.plan_path.is_file():
+                try:
+                    _plan_data = json.loads(actor_obj.plan_path.read_text(encoding="utf-8"))
+                    from .fast_compose import _has_opening_editorial
+                    if _has_opening_editorial(_plan_data.get("layout_segments"), 0.0, cover_end=cover_st + cover_dur):
+                        film.show_cover = False
+                except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                    pass
         continuity = check_film_continuity(film)
         for warn in continuity["warnings"]:
             print(f"🟡 [{warn['code']}] {warn['message']}", flush=True)
@@ -3038,7 +3055,7 @@ def _render(folder, args):
         if raw_room_tone is True or str(raw_room_tone).strip().lower() == "auto":
             from .speech_driver import resolve_episode_world_theme
 
-            resolved_room_tone: str | None = resolve_episode_world_theme(folder, lang, beats)
+            resolved_room_tone: str | None = resolve_episode_world_theme(tl, beats, folder)
         elif isinstance(raw_room_tone, str) and raw_room_tone.strip():
             resolved_room_tone = raw_room_tone.strip().lower()
         else:

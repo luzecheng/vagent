@@ -107,18 +107,35 @@ def _pack_paragraph_into_shots(paragraph: str, max_chars: int) -> list[str]:
     return packed
 
 
+_RE_LEAD_FILLER = re.compile(
+    r"^(?:但如果你把|如果你把|但如果你|如果你|但如果|但是|然而|其实|而且|因此|所以|因为|那么|当然|也就是说|换句话说|不过|当你把|当你)"
+)
+_DANGLING_LABEL_TAIL = frozenset("一个更的了在是和而但很最就把将对从为到向并却被让给")
+
+
+def _trim_clean_label(raw: str, limit: int = 10) -> str:
+    clean = _STRIP_LABEL_RE.sub("", raw)
+    stripped = _RE_LEAD_FILLER.sub("", clean)
+    if len(stripped) >= 4:
+        clean = stripped
+    if len(clean) <= limit:
+        return clean
+    cut = clean[:limit]
+    while len(cut) > 3 and cut[-1] in _DANGLING_LABEL_TAIL:
+        cut = cut[:-1]
+    return cut
+
+
 def _safe_label(text: str, fallback: str) -> str:
     """Build a valid <=12-char label containing ZERO digits so it never triggers SVG001."""
     clauses = [c.strip() for c in re.split(r"[，,；;：:。！？!?]", text) if c.strip()]
     for clause in clauses:
-        clean = _STRIP_LABEL_RE.sub("", clause)
-        if 2 <= len(clean) <= 10:
-            return clean
-        if len(clean) > 10:
-            return clean[:10]
-    clean_all = _STRIP_LABEL_RE.sub("", text)
-    if len(clean_all) >= 2:
-        return clean_all[:10]
+        lbl = _trim_clean_label(clause, limit=10)
+        if len(lbl) >= 2:
+            return lbl
+    lbl_all = _trim_clean_label(text, limit=10)
+    if len(lbl_all) >= 2:
+        return lbl_all
     return fallback[:12]
 
 

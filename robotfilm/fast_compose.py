@@ -62,6 +62,26 @@ def has_h264_videotoolbox() -> bool:
         return False
 
 
+def _has_opening_editorial(
+    segments: list[dict[str, Any]] | None,
+    clip_offset: float,
+    *,
+    cover_end: float | None = None,
+) -> bool:
+    """An opening editorial layout supplies its own headline, with or without an asset."""
+    window_end = (clip_offset + float(cover_end)) if cover_end is not None else (clip_offset + 0.25)
+    return any(
+        str(seg.get("mode") or "") == "editorial"
+        and (
+            float(seg.get("start", 99.0)) < window_end
+            if cover_end is not None
+            else float(seg.get("start", 99.0)) <= window_end
+        )
+        and float(seg.get("end", 0.0)) > clip_offset
+        for seg in segments or []
+    )
+
+
 def render_cover_overlay(
     film: Any,
     out_png: Path,
@@ -364,12 +384,36 @@ def _split_tokens_into_rows(rows: list[str], tokens: list[dict[str, Any]]) -> li
     return row_buckets
 
 
+def _has_editorial_corner_pip_at(
+    segments: list[dict[str, Any]] | None,
+    t: float,
+    clip_offset: float = 0.0,
+) -> bool:
+    """Return True when time *t* (clip coords) sits inside a Mode A editorial shot with bottom-right PiP."""
+    if not segments:
+        return False
+    seg_t = float(t) + float(clip_offset)
+    for seg in segments:
+        if str(seg.get("mode") or "") != "editorial":
+            continue
+        pip_mode = str(seg.get("pip_mode") or "corner_circle").strip().lower()
+        if pip_mode in {"hidden", "top_right_circle"}:
+            continue
+        st = float(seg.get("start", 0.0))
+        en = float(seg.get("end", 0.0))
+        if st - 0.05 <= seg_t <= en + 0.05:
+            return True
+    return False
+
+
 def draw_kinetic_subtitle_frame(
     cr: cairo.Context,
     film: Any,
     shot_idx: int,
     t: float,
     kinetic_plan: dict[tuple[int, int], dict[str, Any]],
+    *,
+    avoid_bottom_right_pip: bool = False,
 ) -> None:
     """Render word-synced kinetic captions (1.08x gold active word + borderless embossed hero quotes/numbers)."""
     from story.render import PORTRAIT_WORDS as PW, SUB_SIZE, quote_lines
@@ -416,6 +460,10 @@ def draw_kinetic_subtitle_frame(
     base_sub_size = float(getattr(ep, "SUBTITLE_SIZE", default_size)) * u
     width_frac = float(getattr(ep, "SUBTITLE_WIDTH", PW["width"] if portrait else 0.82))
     y_frac = float(getattr(ep, "SUBTITLE_Y", PW["sub"] if portrait else 0.895))
+    if portrait and avoid_bottom_right_pip:
+        # Lift captions cleanly above the bottom-right Mode A circular PiP ring (top ~0.725*H)
+        # while staying comfortably below the upper Editorial subline card (bottom ~0.56*H).
+        y_frac = min(y_frac, 0.675)
     center_x = W * (PW["x"] if portrait else 0.5)
 
     for j in (shot_idx - 1, shot_idx, shot_idx + 1):
@@ -558,6 +606,8 @@ def _collect_word_boundaries(
     fps: int,
     *,
     kinetic_plan: dict[tuple[int, int], dict[str, Any]] | None = None,
+    layout_segments: list[dict[str, Any]] | None = None,
+    layout_clip_start: float = 0.0,
 ) -> list[int]:
     """Collect frame-aligned boundary indices where subtitles, kinetic words, quotes, or corner badges change."""
     n_frames = max(1, int(math.ceil(duration * fps)))
@@ -601,6 +651,11 @@ def _collect_word_boundaries(
                 add_t(t0)
                 add_t(t1)
 
+    for seg in layout_segments or []:
+        if str(seg.get("mode") or "") == "editorial":
+            add_t(float(seg.get("start", 0.0)) - float(layout_clip_start))
+            add_t(float(seg.get("end", 0.0)) - float(layout_clip_start))
+
     return sorted(pts)
 
 
@@ -609,6 +664,7 @@ def _words_signature_at(
     t: float,
     *,
     kinetic_plan: dict[tuple[int, int], dict[str, Any]] | None = None,
+    avoid_bottom_right_pip: bool = False,
 ) -> tuple[Any, ...]:
     """Compute a deterministic key describing active subtitle/kinetic-word/quote/corner text at time t."""
     i = film.shot_at(t)
@@ -645,6 +701,8 @@ def _words_signature_at(
             for k_idx, sub in enumerate(sec.get("subs") or []):
                 if float(sub["start"]) <= sec_t <= float(sub["end"]):
                     items.append(("s2", i, k_idx, str(sub["text"])))
+    if avoid_bottom_right_pip and items:
+        items.append(("pip_lift", True))
     return tuple(items)
 
 
@@ -656,6 +714,8 @@ def render_subtitle_stream(
     fps: int,
     clip_start: float = 0.0,
     kinetic_captions: bool | None = None,
+    layout_segments: list[dict[str, Any]] | None = None,
+    layout_clip_start: float = 0.0,
 ) -> dict[str, Any]:
     """Pre-render unique Cairo subtitle/kinetic-word/quote PNG strips and write a frame-accurate ffconcat script."""
     out_dir = Path(out_dir)
@@ -670,14 +730,26 @@ def render_subtitle_stream(
         (getattr(film, "show_quotes", True) and sh.get("quote")) or sh.get("corner")
         for sh in film.shots
     )
-    sub_y0 = 0 if has_upper_words else max(0, int(H * 0.62) & ~1)
+    has_editorial_pip = any(
+        str(seg.get("mode") or "") == "editorial"
+        and str(seg.get("pip_mode") or "corner_circle").strip().lower() not in {"hidden", "top_right_circle"}
+        for seg in (layout_segments or [])
+    )
+    sub_y0 = 0 if has_upper_words else max(0, int(H * (0.54 if has_editorial_pip else 0.62)) & ~1)
     sub_h = H - sub_y0
 
     blank_png = out_dir / "sub_blank.png"
     blank_surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, sub_h)
     blank_surf.write_to_png(str(blank_png))
 
-    bounds = _collect_word_boundaries(film, duration, fps, kinetic_plan=kinetic_plan)
+    bounds = _collect_word_boundaries(
+        film,
+        duration,
+        fps,
+        kinetic_plan=kinetic_plan,
+        layout_segments=layout_segments,
+        layout_clip_start=layout_clip_start,
+    )
     sig_to_png: dict[tuple[Any, ...], Path] = {(): blank_png}
     segments: list[dict[str, Any]] = []
 
@@ -688,7 +760,13 @@ def render_subtitle_stream(
             if f1 <= f0:
                 continue
             t_mid = ((f0 + f1) * 0.5) / fps
-            sig = _words_signature_at(film, t_mid, kinetic_plan=kinetic_plan)
+            avoid_pip = _has_editorial_corner_pip_at(layout_segments, t_mid, layout_clip_start)
+            sig = _words_signature_at(
+                film,
+                t_mid,
+                kinetic_plan=kinetic_plan,
+                avoid_bottom_right_pip=avoid_pip,
+            )
             png_path = sig_to_png.get(sig)
             if png_path is None:
                 idx = len(sig_to_png)
@@ -699,9 +777,22 @@ def render_subtitle_stream(
                     cr.translate(0, -sub_y0)
                 shot_idx = film.shot_at(t_mid)
                 if kinetic_plan is not None:
-                    draw_kinetic_subtitle_frame(cr, film, shot_idx, t_mid, kinetic_plan)
+                    draw_kinetic_subtitle_frame(
+                        cr,
+                        film,
+                        shot_idx,
+                        t_mid,
+                        kinetic_plan,
+                        avoid_bottom_right_pip=avoid_pip,
+                    )
                 else:
-                    film._words(cr, shot_idx, t_mid)
+                    if avoid_pip and H > W:
+                        cr.save()
+                        cr.translate(0, -H * 0.14)
+                        film._words(cr, shot_idx, t_mid)
+                        cr.restore()
+                    else:
+                        film._words(cr, shot_idx, t_mid)
                 surf.flush()
                 surf.write_to_png(str(png_path))
                 sig_to_png[sig] = png_path
@@ -828,6 +919,11 @@ def build_fast3d_ffmpeg_cmd(
     use_vt = has_h264_videotoolbox() if use_videotoolbox is None else bool(use_videotoolbox)
     codec_name = "h264_videotoolbox" if use_vt else "libx264"
     seg_clip_start = float(clip_start) if layout_clip_start is None else float(layout_clip_start)
+    # Fail closed at the final composition boundary if two title owners overlap.
+    if cover_info and _has_opening_editorial(
+        layout_segments, seg_clip_start, cover_end=float(cover_info.get("end", 0.78))
+    ):
+        raise ValueError("COVER_DUPLICATE: opening editorial headline and cover overlay cannot both be rendered")
 
     cmd: list[str] = ["ffmpeg", "-v", "error", "-y", "-i", str(stage_mp4)]
     next_idx = 1
@@ -1184,18 +1280,9 @@ def compose_fast3d_mp4(
         except Exception as exc:
             print(f"warning: EVIDENCE_CARDS plugin skipped: {exc}", flush=True)
 
-    # Suppress legacy Cairo cover title overlay on frames 0..cover_end if an opening Mode A
-    # Hero B-Roll / editorial asset already owns the opening hook (prevents double-headline overlap)
+    # Opening editorial layouts already draw their own headline, including the native
+    # Three.js card when no external editorial asset is present.
     seg_clip_offset = 0.0 if segments_in_clip_time else float(clip_start)
-    has_opening_editorial = bool(
-        resolved_segments
-        and any(
-            str(seg.get("mode") or "") == "editorial"
-            and seg.get("editorial_asset")
-            and float(seg.get("start", 99.0)) <= seg_clip_offset + 0.25
-            for seg in resolved_segments
-        )
-    )
 
     with tempfile.TemporaryDirectory(prefix="vagent-fast3d-") as tmp:
         tmp_dir = Path(tmp)
@@ -1204,13 +1291,25 @@ def compose_fast3d_mp4(
         )
         t_cov = time.perf_counter()
 
+        has_opening_editorial = _has_opening_editorial(
+            resolved_segments,
+            seg_clip_offset,
+            cover_end=float(cover_info["end"]) if cover_info else None,
+        )
+        video_cover_info = None if has_opening_editorial else cover_info
+
         sub_info = render_subtitle_stream(
-            film, tmp_dir / "subs", duration=duration, fps=fps, clip_start=clip_start
+            film,
+            tmp_dir / "subs",
+            duration=duration,
+            fps=fps,
+            clip_start=clip_start,
+            layout_segments=resolved_segments,
+            layout_clip_start=seg_clip_offset,
         )
         t_sub = time.perf_counter()
 
-        extract_cover_artwork(stage_mp4, cover_info, cover_png)
-        video_cover_info = None if has_opening_editorial else cover_info
+        extract_cover_artwork(stage_mp4, video_cover_info, cover_png)
 
         if fast_hook or has_opening_editorial:
             sky_fade_in = (clip_start + 0.42, 0.34)

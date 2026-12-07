@@ -266,16 +266,73 @@ def cut_highlight_clip(
     return {"path": str(out_mp4), "duration": round(dur, 3), "codec": codec}
 
 
-def _pick_hero_timestamp(timeline: dict[str, Any]) -> float:
-    """Pick a clean standing-and-speaking timestamp after walk-in where the IP protagonist faces camera."""
+def _load_layout_segments(
+    folder: Path,
+    lang: str,
+    stage_mp4: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Load director layout_segments from speech_plan.json when available."""
+    candidates: list[Path] = []
+    if stage_mp4 is not None:
+        candidates.append(Path(stage_mp4).parent / "speech_plan.json")
+    candidates.extend([
+        folder / "robot2" / f"three3d_stage_{lang}" / "speech_plan.json",
+        folder / "robot2" / f"three3d_cache_{lang}" / "speech_plan.json",
+    ])
+    for cand in candidates:
+        if not cand.is_file():
+            continue
+        try:
+            data = json.loads(cand.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        segs = data.get("layout_segments")
+        if isinstance(segs, list) and segs:
+            return segs
+    return []
+
+
+def _pick_hero_timestamp(
+    timeline: dict[str, Any],
+    *,
+    layout_segments: list[dict[str, Any]] | None = None,
+) -> float:
+    """Pick a clean standing-and-speaking timestamp that avoids editorial/holo headlines."""
     dur = float(timeline.get("duration") or 10.0)
+    safe_max = max(0.5, dur - 2.0)
+
+    # 1. Prefer an explicit sky_stage segment (then ted_closeup), strictly skipping editorial & holo_split
+    if layout_segments:
+        for preferred in ("sky_stage", "ted_closeup"):
+            for seg in layout_segments:
+                if str(seg.get("mode") or "").lower() != preferred:
+                    continue
+                st = max(0.0, float(seg.get("start", 0.0)))
+                en = min(safe_max, float(seg.get("end", 0.0)))
+                if en - st >= 1.2:
+                    # Pick a settled moment after the mode transition settles (~0.6s in or 35% through)
+                    cand = min(en - 0.4, max(st + 0.6, st + (en - st) * 0.35))
+                    return round(max(0.0, min(safe_max, cand)), 3)
+
+    # 2. Fallback without speech_plan: skip Shot 0 (default Mode A editorial hook) so CTR covers never overlap headlines
     shots = timeline.get("shots") or []
-    # Prefer middle of Shot 0 after walk-in (~3.5-5.5s) where robot is planted center-stage facing viewer
-    if shots:
-        s0_end = float(shots[0].get("end", min(dur, 6.0)))
-        if s0_end >= 3.6:
-            return round(min(s0_end - 0.6, max(3.2, s0_end * 0.58)), 3)
-    return round(min(max(2.8, dur * 0.28), max(0.5, dur - 1.0)), 3)
+    if len(shots) >= 2:
+        for idx in range(1, len(shots)):
+            sh = shots[idx]
+            mode = str(sh.get("layout_mode") or "").strip().lower()
+            if mode in {"editorial", "mode_a", "fullscreen", "full_screen", "holo_split", "mode_d", "split", "holo"}:
+                continue
+            diag = sh.get("diagram_zh") or sh.get("diagram_en") or {}
+            if idx == 1 and str(diag.get("kind") or "").strip().lower() == "comparison_split" and len(shots) >= 3:
+                continue
+            st = float(sh.get("start", 0.0))
+            en = min(safe_max, float(sh.get("end", st + 3.0)))
+            if en - st >= 1.2:
+                return round(max(0.0, min(safe_max, st + (en - st) * 0.45)), 3)
+
+    s0_end = float(shots[0].get("end", 0.0)) if shots else 0.0
+    fallback = max(s0_end + 0.8, dur * 0.28) if dur > s0_end + 2.5 else dur * 0.5
+    return round(min(fallback, safe_max), 3)
 
 
 def extract_hero_stage_frame(
@@ -630,7 +687,8 @@ def generate_episode_derivatives(
     highlight_meta = pick_best_highlight_window(timeline, min_s=min_clip_s, max_s=max_clip_s)
 
     # 2. Extract clean hero frame (prefer stage_mp4 if present so top area is 100% clutter-free!)
-    hero_ts = _pick_hero_timestamp(timeline)
+    layout_segments = _load_layout_segments(folder, lang, stage_mp4=stage_mp4)
+    hero_ts = _pick_hero_timestamp(timeline, layout_segments=layout_segments)
     has_clean_stage = stage_mp4 is not None and Path(stage_mp4).is_file()
     hero_src = Path(stage_mp4) if has_clean_stage else source_mp4
 

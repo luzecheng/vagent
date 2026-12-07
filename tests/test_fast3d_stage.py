@@ -329,3 +329,154 @@ def test_render_ctr_cover_variants_creates_two_1080x1920_pngs(tmp_path: Path):
         assert p.is_file()
         loaded = cairo.ImageSurface.create_from_png(str(p))
         assert (loaded.get_width(), loaded.get_height()) == (1080, 1920)
+
+
+def test_final_compositor_rejects_duplicate_opening_titles(tmp_path):
+    import pytest
+
+    args = dict(stage_mp4=tmp_path / "stage.mp4", audio_wav=tmp_path / "audio.wav",
+                out_mp4=tmp_path / "out.mp4", width=1080, height=1920, fps=30,
+                expected_frames=90, duration=3.0, use_videotoolbox=False,
+                cover_info={"path": tmp_path / "cover.png", "fade_start": 0.38,
+                            "fade_dur": 0.4, "end": 0.78})
+    editorial = [{"mode": "editorial", "start": 0.0, "end": 3.0}]
+    with pytest.raises(ValueError, match="COVER_DUPLICATE"):
+        build_fast3d_ffmpeg_cmd(**args, layout_segments=editorial)
+    args["cover_info"] = None
+    build_fast3d_ffmpeg_cmd(**args, layout_segments=editorial)
+    args["cover_info"] = {"path": tmp_path / "cover.png", "fade_start": 0.38,
+                          "fade_dur": 0.4, "end": 0.78}
+    build_fast3d_ffmpeg_cmd(**args, layout_segments=[{"mode": "sky_stage", "start": 0, "end": 3}])
+    # Delayed editorial overlapping a longer non-fast-hook cover window must also fail closed
+    args["cover_info"] = {"path": tmp_path / "cover.png", "fade_start": 0.75,
+                          "fade_dur": 0.8, "end": 1.55}
+    with pytest.raises(ValueError, match="COVER_DUPLICATE"):
+        build_fast3d_ffmpeg_cmd(**args, layout_segments=[{"mode": "editorial", "start": 0.6, "end": 3.0}])
+
+
+def test_compose_fast3d_suppresses_embedded_cover_overlay_on_opening_editorial(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    import robotfilm.fast_compose as fc
+
+    stage_mp4 = tmp_path / "stage.mp4"
+    stage_mp4.write_bytes(b"fake")
+    (tmp_path / "speech_plan.json").write_text(
+        json.dumps({
+            "multi_layout_enabled": True,
+            "layout_segments": [{"mode": "editorial", "start": 0.0, "end": 3.5, "pip_mode": "corner_circle"}],
+        }),
+        encoding="utf-8",
+    )
+    audio_wav = tmp_path / "voice.wav"
+    audio_wav.write_bytes(b"fake")
+    out_mp4 = tmp_path / "out.mp4"
+    cover_png = tmp_path / "cover.png"
+
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr(
+        fc,
+        "render_cover_overlay",
+        lambda *a, **kw: {"path": tmp_path / "cov.png", "fade_start": 0.38, "fade_dur": 0.4, "end": 0.78},
+    )
+    monkeypatch.setattr(
+        fc,
+        "render_subtitle_stream",
+        lambda *a, **kw: {"ffconcat": tmp_path / "subs.ffconcat", "sub_y0": 0, "sub_h": 1920, "unique_cues": 0},
+    )
+    monkeypatch.setattr(
+        fc,
+        "extract_cover_artwork",
+        lambda stg, cov, out: captured.setdefault("artwork_cover_info", cov) or out,
+    )
+    monkeypatch.setattr(
+        fc,
+        "build_fast3d_ffmpeg_cmd",
+        lambda **kw: (captured.setdefault("video_cover_info", kw["cover_info"]) or ["true"], "libx264"),
+    )
+    monkeypatch.setattr(fc.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=0, stderr=""))
+
+    film = SimpleNamespace(W=1080, H=1920, shots=[], ep=None, sky_overlay=None, show_cover=True, tl={})
+    fc.compose_fast3d_mp4(film, stage_mp4, audio_wav, out_mp4, cover_png, width=1080, height=1920, fps=30, duration=3.5)
+
+    assert captured["artwork_cover_info"] is None
+    assert captured["video_cover_info"] is None
+
+
+def test_derivatives_hero_timestamp_skips_opening_editorial_and_holo():
+    from robotfilm.derivatives import _pick_hero_timestamp
+
+    tl = {
+        "duration": 85.0,
+        "shots": [
+            {"id": 1, "start": 0.0, "end": 5.91, "diagram_zh": {"kind": "flow"}},
+            {"id": 2, "start": 5.91, "end": 11.84, "diagram_zh": {"kind": "comparison_split"}},
+            {"id": 3, "start": 11.84, "end": 16.74, "diagram_zh": {"kind": "flow"}},
+        ],
+    }
+    segs = [
+        {"mode": "editorial", "start": 0.0, "end": 5.91},
+        {"mode": "holo_split", "start": 5.91, "end": 11.84},
+        {"mode": "sky_stage", "start": 11.84, "end": 30.0},
+    ]
+    ts_with_segs = _pick_hero_timestamp(tl, layout_segments=segs)
+    assert 11.84 <= ts_with_segs <= 30.0
+
+    # Even without speech_plan layout_segments, Shot 0 (default editorial) & Shot 1 (comparison_split) are skipped
+    ts_fallback = _pick_hero_timestamp(tl, layout_segments=None)
+    assert ts_fallback >= 11.84
+
+
+def test_holo_card_blocks_chinese_in_english_and_fixes_truncated_chinese_labels():
+    import re
+    from robotfilm.speech_driver import _extract_holo_card
+
+    en_shot = {
+        "id": 2,
+        "act": "开场引入",
+        "narration": "But investing gets clearer when you see yourself as a long-term provider of capital.",
+        "diagram_zh": {
+            "kind": "comparison_split",
+            "labels": ["但如果你把自己看成一", "投资的逻辑就会变得更"],
+        },
+        "diagram_en": {
+            "kind": "comparison_split",
+            "labels": ["But"],
+        },
+    }
+    en_card = _extract_holo_card(en_shot, {"mood": "clarity"}, 1)
+    for field in ("kicker", "title", "left_label", "right_label", "badge", "body"):
+        assert not re.search(r"[\u4e00-\u9fff]", str(en_card.get(field) or "")), f"CJK leaked into {field}: {en_card}"
+    assert en_card["kind"] == "compare"
+    assert en_card["left_label"] and en_card["right_label"]
+    assert en_card["left_label"].lower() != "but"
+
+    zh_shot = {
+        "id": 2,
+        "act": "开场引入",
+        "narration": "但如果你把自己看成一个长期资本提供者，投资的逻辑就会变得更加清晰。",
+        "diagram_zh": {
+            "kind": "comparison_split",
+            "labels": ["但如果你把自己看成一", "投资的逻辑就会变得更"],
+        },
+    }
+    zh_card = _extract_holo_card(zh_shot, {"mood": "clarity"}, 1)
+    assert zh_card["title"] != "开场引入"
+    assert not zh_card["left_label"].endswith("一")
+    assert not zh_card["right_label"].endswith("更")
+
+
+def test_editorial_corner_pip_subtitle_lift_detection():
+    from robotfilm.fast_compose import _has_editorial_corner_pip_at
+
+    segs = [
+        {"mode": "editorial", "start": 0.0, "end": 4.0, "pip_mode": "corner_circle"},
+        {"mode": "sky_stage", "start": 4.0, "end": 12.0, "pip_mode": "corner_circle"},
+        {"mode": "editorial", "start": 12.0, "end": 16.0, "pip_mode": "hidden"},
+        {"mode": "editorial", "start": 16.0, "end": 20.0, "pip_mode": "top_right_circle"},
+    ]
+    assert _has_editorial_corner_pip_at(segs, 1.5, 0.0)
+    assert not _has_editorial_corner_pip_at(segs, 6.0, 0.0)
+    assert not _has_editorial_corner_pip_at(segs, 14.0, 0.0)
+    assert not _has_editorial_corner_pip_at(segs, 18.0, 0.0)

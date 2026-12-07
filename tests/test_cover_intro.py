@@ -93,3 +93,13 @@ def test_composite_accepts_relative_clip_paths(tmp_path, monkeypatch):
     engine.composite([{"path": "it's here/a.mp4"}], [], Path("a.wav"), Path("out.mp4"), v, 30, Path("work/compose"),
                      duration=1.0)
     assert Path("out.mp4").stat().st_size > 0
+
+
+def test_opening_editorial_owns_its_headline_without_external_asset():
+    from robotfilm.fast_compose import _has_opening_editorial
+
+    assert _has_opening_editorial([{"mode": "editorial", "start": 0, "end": 3}], 0)
+    assert _has_opening_editorial([{"mode": "editorial", "start": 0, "end": 3, "editorial_asset": "hook.mp4"}], 0)
+    assert not _has_opening_editorial([{"mode": "sky_stage", "start": 0, "end": 3}], 0)
+    assert not _has_opening_editorial([{"mode": "editorial", "start": 4, "end": 7}], 0)
+    assert not _has_opening_editorial([{"mode": "editorial", "start": 0, "end": 3}], 4)
