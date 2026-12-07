@@ -95,7 +95,9 @@ def test_fast_compose_sky_enable_hides_during_editorial_and_holo_split(tmp_path:
         {"mode": "ted_closeup", "start": 17.0, "end": 24.0},
     ]
     expr = build_sky_enable_expr(segs)
-    assert expr == "between(t,4.000,10.000)+between(t,17.000,24.000)"
+    # Guard margins (+0.55s after editorial/holo exit, -0.25s before holo entry) prevent 2D/3D crossfade flashes
+    assert expr == "between(t,4.550,9.750)+between(t,17.550,24.000)"
+    assert build_sky_enable_expr(segs, exit_guard_s=0.0, enter_guard_s=0.0) == "between(t,4.000,10.000)+between(t,17.000,24.000)"
 
     # When all segments are sky_stage, enable expr is None (legacy behavior)
     assert build_sky_enable_expr([{"mode": "sky_stage", "start": 0.0, "end": 10.0}]) is None
@@ -125,7 +127,7 @@ def test_fast_compose_sky_enable_hides_during_editorial_and_holo_split(tmp_path:
         use_videotoolbox=False,
     )
     fc = cmd[cmd.index("-filter_complex") + 1]
-    assert "enable='between(t,4.000,10.000)+between(t,17.000,24.000)'" in fc
+    assert "enable='between(t,4.550,9.750)+between(t,17.550,24.000)'" in fc
     assert "[ed_ov_0]" in fc
     assert "[pip_ov_1]" in fc
 

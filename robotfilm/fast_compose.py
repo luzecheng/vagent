@@ -863,6 +863,8 @@ def build_sky_enable_expr(
     layout_segments: list[dict[str, Any]] | None,
     *,
     clip_start: float = 0.0,
+    exit_guard_s: float = 0.55,
+    enter_guard_s: float = 0.25,
 ) -> str | None:
     """Return an FFmpeg ``enable`` expression so the 2D sky overlay hides during Mode A/D segments.
 
@@ -870,23 +872,35 @@ def build_sky_enable_expr(
     - Mode A (``editorial``) and Mode D (``holo_split``): Three.js renders its own full-screen
       editorial canvas or 3D spatial holographic panel, so the flat 2D sky overlay steps aside
       cleanly to prevent visual overlap.
+    - Applies transition guard margins at boundaries adjacent to ``editorial`` / ``holo_split``
+      so Three.js's ~0.45s mode crossfade finishes before the 2D sky overlay reappears (prevents
+      stale Manim tail frames from flashing over fading 3D cards).
     - Returns ``None`` when every segment keeps the sky overlay (preserving legacy filter graphs).
     """
     if not layout_segments:
         return None
+    hide_modes = {"editorial", "holo_split"}
     has_hide_mode = any(
-        str(seg.get("mode") or "") in {"editorial", "holo_split"}
+        str(seg.get("mode") or "") in hide_modes
         for seg in layout_segments
     )
     if not has_hide_mode:
         return None
     terms: list[str] = []
-    for seg in layout_segments:
+    n_segs = len(layout_segments)
+    for idx, seg in enumerate(layout_segments):
         mode = str(seg.get("mode") or "sky_stage")
-        if mode in {"editorial", "holo_split"}:
+        if mode in hide_modes:
             continue
         t0 = max(0.0, float(seg.get("start", 0.0)) - float(clip_start))
         t1 = max(0.0, float(seg.get("end", 0.0)) - float(clip_start))
+        seg_dur = t1 - t0
+        if seg_dur <= 0.05:
+            continue
+        if idx > 0 and str(layout_segments[idx - 1].get("mode") or "") in hide_modes:
+            t0 += min(float(exit_guard_s), max(0.0, seg_dur * 0.35))
+        if idx + 1 < n_segs and str(layout_segments[idx + 1].get("mode") or "") in hide_modes:
+            t1 -= min(float(enter_guard_s), max(0.0, seg_dur * 0.25))
         if t1 > t0 + 0.02:
             terms.append(f"between(t,{t0:.3f},{t1:.3f})")
     if not terms:

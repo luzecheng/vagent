@@ -55,99 +55,92 @@ function wrapLines(ctx, text, maxW, maxLines = 3) {
 
 const FONT_STACK = '"Noto Sans CJK SC", "PingFang SC", "Inter", system-ui, -apple-system, sans-serif';
 
-function drawHoloCardCanvas(ctx, w, h, card, t, shotProgress) {
-  ctx.clearRect(0, 0, w, h);
+function drawHoloCardCanvas(ctx, pixelW, pixelH, card, t, shotProgress) {
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, pixelW, pixelH);
+
+  // Logical coordinate system 1024x600 rendered at high-DPI pixel resolution for razor-sharp typography
+  const w = 1024;
+  const h = 600;
+  ctx.scale(pixelW / w, pixelH / h);
 
   const accent = card.accent || '#34E8B8';
   const kind = card.kind || 'insight';
 
-  // 1. Frosted deep-midnight glass card base
-  const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0.0, 'rgba(11, 20, 42, 0.90)');
-  bg.addColorStop(0.55, 'rgba(8, 15, 34, 0.86)');
-  bg.addColorStop(1.0, 'rgba(14, 26, 52, 0.92)');
-  roundRect(ctx, 18, 18, w - 36, h - 36, 36);
+  // 1. Soft dark drop-shadow halo lifting the card cleanly off bright background windows
+  ctx.save();
+  ctx.shadowColor = 'rgba(2, 5, 14, 0.88)';
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 12;
+  roundRect(ctx, 24, 20, w - 48, h - 44, 30);
+  ctx.fillStyle = '#080E1C';
+  ctx.fill();
+  ctx.restore();
+
+  // Solid deep-obsidian card base (99% opaque so bright city windows NEVER bleed through text)
+  const bg = ctx.createLinearGradient(0, 20, w, h - 24);
+  bg.addColorStop(0.0, 'rgba(9, 15, 30, 0.99)');
+  bg.addColorStop(0.5, 'rgba(13, 21, 42, 0.99)');
+  bg.addColorStop(1.0, 'rgba(8, 13, 26, 0.99)');
+  roundRect(ctx, 24, 20, w - 48, h - 44, 30);
   ctx.fillStyle = bg;
   ctx.fill();
 
-  // Subtle holographic grid + scanlines inside card
+  // Clipped interior refined accents (whisper sheen + soft top aura, zero noisy grid)
   ctx.save();
-  roundRect(ctx, 18, 18, w - 36, h - 36, 36);
+  roundRect(ctx, 24, 20, w - 48, h - 44, 30);
   ctx.clip();
 
-  ctx.strokeStyle = 'rgba(140, 195, 255, 0.055)';
-  ctx.lineWidth = 1;
-  for (let gx = 48; gx < w - 24; gx += 48) {
-    ctx.beginPath();
-    ctx.moveTo(gx, 18);
-    ctx.lineTo(gx, h - 18);
-    ctx.stroke();
-  }
-  for (let gy = 48; gy < h - 24; gy += 48) {
-    ctx.beginPath();
-    ctx.moveTo(18, gy);
-    ctx.lineTo(w - 18, gy);
-    ctx.stroke();
-  }
-
-  // Animated diagonal glass sheen sweep (zero-freeze living motion!)
-  const sweepX = ((t * 0.28) % 1.6) * (w + 320) - 240;
-  const sheen = ctx.createLinearGradient(sweepX - 110, 0, sweepX + 110, h);
-  sheen.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
-  sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0.075)');
-  sheen.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
-  ctx.fillStyle = sheen;
-  ctx.fillRect(18, 18, w - 36, h - 36);
-
-  // Subtle top accent glow aura
-  const topGlow = ctx.createRadialGradient(w * 0.5, 42, 10, w * 0.5, 42, w * 0.52);
-  topGlow.addColorStop(0.0, accent + '36');
+  const topGlow = ctx.createRadialGradient(w * 0.5, 24, 10, w * 0.5, 24, w * 0.52);
+  topGlow.addColorStop(0.0, accent + '22');
   topGlow.addColorStop(1.0, 'rgba(0,0,0,0)');
   ctx.fillStyle = topGlow;
-  ctx.fillRect(18, 18, w - 36, 220);
+  ctx.fillRect(24, 20, w - 48, 220);
+
+  // Subtle top glass rim highlight
+  const topRim = ctx.createLinearGradient(80, 20, w - 80, 20);
+  topRim.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  topRim.addColorStop(0.5, 'rgba(255, 255, 255, 0.22)');
+  topRim.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = topRim;
+  ctx.fillRect(64, 20, w - 128, 2.5);
+
+  // Gentle animated diagonal satin sheen (restrained so text contrast never drops)
+  const sweepX = ((t * 0.24) % 1.8) * (w + 320) - 240;
+  const sheen = ctx.createLinearGradient(sweepX - 100, 0, sweepX + 100, h);
+  sheen.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  sheen.addColorStop(0.5, 'rgba(255, 255, 255, 0.038)');
+  sheen.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(24, 20, w - 48, h - 44);
   ctx.restore();
 
-  // Outer luminous bezel border
-  roundRect(ctx, 18, 18, w - 36, h - 36, 36);
-  ctx.strokeStyle = accent + 'B8';
-  ctx.lineWidth = 3.5;
+  // Crisp outer satin bezel border
+  roundRect(ctx, 24, 20, w - 48, h - 44, 30);
+  ctx.strokeStyle = accent + 'A8';
+  ctx.lineWidth = 2.6;
   ctx.stroke();
 
-  // Corner holographic targeting brackets
-  const bLen = 28;
-  ctx.strokeStyle = '#F2F5FA';
-  ctx.lineWidth = 3;
-  for (const [cx, cy, dx, dy] of [
-    [42, 42, 1, 1],
-    [w - 42, 42, -1, 1],
-    [42, h - 42, 1, -1],
-    [w - 42, h - 42, -1, -1],
-  ]) {
-    ctx.beginPath();
-    ctx.moveTo(cx + dx * bLen, cy);
-    ctx.lineTo(cx, cy);
-    ctx.lineTo(cx, cy + dy * bLen);
-    ctx.stroke();
-  }
-
   // 2. Top Kicker Pill
-  const kicker = String(card.kicker || '3D HOLOGRAPHIC STAGE').toUpperCase();
-  ctx.font = `700 24px ${FONT_STACK}`;
-  const kw = Math.min(w - 140, ctx.measureText(kicker).width + 54);
-  roundRect(ctx, 64, 58, kw, 48, 24);
-  ctx.fillStyle = accent + '26';
+  const kicker = String(card.kicker || 'KEY CONTRAST').toUpperCase();
+  ctx.font = `700 22px ${FONT_STACK}`;
+  const kw = Math.min(w - 160, ctx.measureText(kicker).width + 48);
+  roundRect(ctx, 64, 52, kw, 42, 21);
+  ctx.fillStyle = accent + '1F';
   ctx.fill();
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = accent + 'CC';
+  ctx.lineWidth = 1.8;
   ctx.stroke();
   ctx.fillStyle = accent;
   ctx.textBaseline = 'middle';
-  ctx.fillText(kicker, 91, 82);
+  ctx.fillText(kicker, 88, 73);
 
-  // Live indicator dot top-right
-  const pulse = 0.55 + 0.45 * Math.sin(t * 4.2);
+  // Subtle live accent dot top-right
+  const pulse = 0.62 + 0.38 * Math.sin(t * 3.6);
   ctx.beginPath();
-  ctx.arc(w - 86, 82, 8, 0, Math.PI * 2);
+  ctx.arc(w - 78, 73, 6.5, 0, Math.PI * 2);
   ctx.fillStyle = accent;
   ctx.globalAlpha = pulse;
   ctx.fill();
@@ -155,66 +148,60 @@ function drawHoloCardCanvas(ctx, w, h, card, t, shotProgress) {
 
   // 3. Card Body by kind (`compare` | `timeline` | `insight`)
   if (kind === 'compare' && card.right_label) {
-    // Title
+    // Crisp Header Title
     ctx.font = `800 44px ${FONT_STACK}`;
-    ctx.fillStyle = '#F5F8FF';
+    ctx.fillStyle = '#F8FAFC';
     ctx.textBaseline = 'top';
     const titleLines = wrapLines(ctx, card.title || '', w - 128, 1);
-    ctx.fillText(titleLines[0] || '', 64, 130);
+    ctx.fillText(titleLines[0] || '', 64, 114);
 
-    // Dual Side-by-Side Comparison Panels
-    const boxY = 216;
-    const boxH = 236;
-    const boxW = (w - 128 - 44) * 0.5;
+    // Dual Side-by-Side Keynote Obsidian Comparison Panels (balanced vertical proportion, no redundant body box)
+    const boxY = 190;
+    const boxH = 310;
+    const gap = 42;
+    const boxW = (w - 128 - gap) * 0.5;
 
-    // Left (mint / truth / A)
-    roundRect(ctx, 64, boxY, boxW, boxH, 24);
-    ctx.fillStyle = 'rgba(52, 232, 184, 0.14)';
-    ctx.fill();
-    ctx.strokeStyle = '#34E8B8';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    const drawCompareBox = (bx, tagText, bodyStr, tintFill, strokeCol, accentCol) => {
+      roundRect(ctx, bx, boxY, boxW, boxH, 22);
+      ctx.fillStyle = tintFill;
+      ctx.fill();
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
 
-    ctx.font = `700 22px ${FONT_STACK}`;
-    ctx.fillStyle = '#34E8B8';
-    ctx.fillText('01 · REALITY', 92, boxY + 26);
-    const lStr = String(card.left_label || '');
-    const lSize = lStr.length > 10 ? 31 : 38;
-    const lStep = lStr.length > 10 ? 40 : 50;
-    ctx.font = `800 ${lSize}px ${FONT_STACK}`;
-    ctx.fillStyle = '#FFFFFF';
-    const lLines = wrapLines(ctx, lStr, boxW - 56, 3);
-    lLines.forEach((ln, idx) => ctx.fillText(ln, 92, boxY + 72 + idx * lStep));
+      // Top color accent bar inside panel
+      roundRect(ctx, bx + 28, boxY + 22, 64, 5, 3);
+      ctx.fillStyle = accentCol;
+      ctx.fill();
 
-    // Right (coral / myth / B)
-    const rx = 64 + boxW + 44;
-    roundRect(ctx, rx, boxY, boxW, boxH, 24);
-    ctx.fillStyle = 'rgba(255, 90, 110, 0.14)';
-    ctx.fill();
-    ctx.strokeStyle = '#FF5A6E';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+      ctx.font = `700 22px ${FONT_STACK}`;
+      ctx.fillStyle = accentCol;
+      ctx.textBaseline = 'top';
+      ctx.fillText(tagText, bx + 28, boxY + 42);
 
-    ctx.font = `700 22px ${FONT_STACK}`;
-    ctx.fillStyle = '#FF5A6E';
-    ctx.fillText('02 · CONTRAST', rx + 28, boxY + 26);
-    const rStr = String(card.right_label || '');
-    const rSize = rStr.length > 10 ? 31 : 38;
-    const rStep = rStr.length > 10 ? 40 : 50;
-    ctx.font = `800 ${rSize}px ${FONT_STACK}`;
-    ctx.fillStyle = '#FFFFFF';
-    const rLines = wrapLines(ctx, rStr, boxW - 56, 3);
-    rLines.forEach((ln, idx) => ctx.fillText(ln, rx + 28, boxY + 72 + idx * rStep));
+      const cleanStr = String(bodyStr || '');
+      const fSize = cleanStr.length > 12 ? 32 : cleanStr.length > 8 ? 38 : 44;
+      const fStep = Math.round(fSize * 1.32);
+      ctx.font = `800 ${fSize}px ${FONT_STACK}`;
+      ctx.fillStyle = '#FFFFFF';
+      const lines = wrapLines(ctx, cleanStr, boxW - 56, 3);
+      const totalH = lines.length * fStep - (fStep - fSize);
+      const textStartY = boxY + 94 + Math.max(0, (boxH - 124 - totalH) * 0.45);
+      lines.forEach((ln, idx) => ctx.fillText(ln, bx + 28, textStartY + idx * fStep));
+    };
 
-    // Glowing VS badge in center
+    drawCompareBox(64, '01 · REALITY', card.left_label, '#0D212B', 'rgba(52, 232, 184, 0.72)', '#34E8B8');
+    drawCompareBox(64 + boxW + gap, '02 · CONTRAST', card.right_label, '#261320', 'rgba(255, 90, 110, 0.72)', '#FF5A6E');
+
+    // Crisp VS medallion in center
     ctx.beginPath();
     ctx.arc(w * 0.5, boxY + boxH * 0.5, 34, 0, Math.PI * 2);
-    ctx.fillStyle = '#0D1730';
+    ctx.fillStyle = '#0B1224';
     ctx.fill();
     ctx.strokeStyle = '#FFD166';
-    ctx.lineWidth = 3.5;
+    ctx.lineWidth = 3.2;
     ctx.stroke();
-    ctx.font = `900 26px ${FONT_STACK}`;
+    ctx.font = `900 25px ${FONT_STACK}`;
     ctx.fillStyle = '#FFD166';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -223,15 +210,14 @@ function drawHoloCardCanvas(ctx, w, h, card, t, shotProgress) {
     ctx.textBaseline = 'top';
   } else if (kind === 'timeline') {
     ctx.font = `800 44px ${FONT_STACK}`;
-    ctx.fillStyle = '#F5F8FF';
+    ctx.fillStyle = '#F8FAFC';
     ctx.textBaseline = 'top';
     const titleLines = wrapLines(ctx, card.title || card.left_label || '', w - 128, 1);
-    ctx.fillText(titleLines[0] || '', 64, 134);
+    ctx.fillText(titleLines[0] || '', 64, 118);
 
-    // Animated timeline progress track
-    const trackY = 286;
-    const x0 = 110;
-    const x1 = w - 110;
+    const trackY = 296;
+    const x0 = 114;
+    const x1 = w - 114;
     ctx.strokeStyle = 'rgba(148, 178, 224, 0.28)';
     ctx.lineWidth = 8;
     ctx.lineCap = 'round';
@@ -276,55 +262,44 @@ function drawHoloCardCanvas(ctx, w, h, card, t, shotProgress) {
   } else {
     // High-craft Insight Card
     ctx.fillStyle = accent;
-    roundRect(ctx, 64, 146, 10, 240, 5);
+    roundRect(ctx, 64, 136, 9, 250, 5);
     ctx.fill();
 
-    ctx.font = `800 54px ${FONT_STACK}`;
+    ctx.font = `800 50px ${FONT_STACK}`;
     ctx.fillStyle = '#FFFFFF';
     ctx.textBaseline = 'top';
     const tLines = wrapLines(ctx, card.title || card.left_label || '', w - 168, 2);
-    tLines.forEach((ln, idx) => ctx.fillText(ln, 98, 148 + idx * 72));
+    tLines.forEach((ln, idx) => ctx.fillText(ln, 96, 138 + idx * 68));
 
     if (Array.isArray(card.bullets) && card.bullets.length) {
-      const startY = 148 + Math.max(1, tLines.length) * 72 + 18;
+      const startY = 138 + Math.max(1, tLines.length) * 68 + 20;
       card.bullets.slice(0, 3).forEach((b, bi) => {
         const by = startY + bi * 56;
         ctx.beginPath();
-        ctx.arc(110, by + 18, 7, 0, Math.PI * 2);
+        ctx.arc(108, by + 18, 7, 0, Math.PI * 2);
         ctx.fillStyle = accent;
         ctx.fill();
         ctx.font = `600 32px ${FONT_STACK}`;
         ctx.fillStyle = '#E2E8F0';
         const bLines = wrapLines(ctx, String(b), w - 200, 1);
-        ctx.fillText(bLines[0] || '', 134, by);
+        ctx.fillText(bLines[0] || '', 132, by);
       });
     } else if (card.right_label) {
       ctx.font = `700 34px ${FONT_STACK}`;
       ctx.fillStyle = '#FFD166';
-      ctx.fillText(`→  ${card.right_label}`, 98, 316);
+      ctx.fillText(`→  ${card.right_label}`, 96, 304);
     }
   }
 
-  // 4. Bottom Body Summary Strip + Animated Progress Underline
-  if (card.body) {
-    roundRect(ctx, 64, h - 188, w - 128, 102, 20);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
-    ctx.fill();
-    ctx.font = `600 28px ${FONT_STACK}`;
-    ctx.fillStyle = '#D8E3F6';
-    ctx.textBaseline = 'top';
-    const bLines = wrapLines(ctx, card.body, w - 176, 2);
-    bLines.forEach((ln, idx) => ctx.fillText(ln, 88, h - 172 + idx * 38));
-  }
-
-  // Subtle animated bottom progress bar
+  // 4. Clean Animated Bottom Progress Bar (no duplicate subtitle box)
   const barW = (w - 128) * clamp01(0.12 + 0.88 * shotProgress);
-  roundRect(ctx, 64, h - 54, w - 128, 7, 4);
+  roundRect(ctx, 64, h - 56, w - 128, 6, 3);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
   ctx.fill();
-  roundRect(ctx, 64, h - 54, barW, 7, 4);
+  roundRect(ctx, 64, h - 56, barW, 6, 3);
   ctx.fillStyle = accent;
   ctx.fill();
+  ctx.restore();
 }
 
 function drawFloatingQuoteCanvas(ctx, w, h, quoteText, t) {
@@ -477,34 +452,31 @@ export function createHoloPanelSystem(scene) {
   root.add(holoGroup);
 
   const holoCanvas = document.createElement('canvas');
-  holoCanvas.width = 1024;
-  holoCanvas.height = 720;
+  holoCanvas.width = 1536;
+  holoCanvas.height = 900;
   const holoCtx = holoCanvas.getContext('2d');
   const holoTex = new THREE.CanvasTexture(holoCanvas);
   holoTex.colorSpace = THREE.SRGBColorSpace;
-  holoTex.anisotropy = 4;
+  holoTex.anisotropy = 16;
+  holoTex.minFilter = THREE.LinearMipmapLinearFilter;
+  holoTex.magFilter = THREE.LinearFilter;
 
-  const panelW = 1.46;
-  const panelH = 1.02;
+  const panelW = 1.54;
+  const panelH = 0.90;
 
-  // Physical glass screen receiving real scene streetlamp highlights + clearcoat specular!
-  const panelMat = new THREE.MeshPhysicalMaterial({
+  // Crisp true-color unlit obsidian screen (zero clearcoat glare, zero Bloom haze, zero background bleed-through)
+  const panelMat = new THREE.MeshBasicMaterial({
     map: holoTex,
-    emissiveMap: holoTex,
-    emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.92,
-    roughness: 0.34,
-    metalness: 0.12,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.24,
     transparent: true,
     opacity: 0.0,
+    toneMapped: false,
+    fog: false,
     side: THREE.DoubleSide,
   });
   const panelMesh = new THREE.Mesh(new THREE.PlaneGeometry(panelW, panelH), panelMat);
   holoGroup.add(panelMesh);
 
-  // Subtle holographic projection light beam connecting screen bottom to road
+  // Disabled foggy bottom projection beam (previously washed out card contrast)
   const beamMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -526,14 +498,12 @@ export function createHoloPanelSystem(scene) {
       uniform float uOpacity;
       varying vec2 vUv;
       void main() {
-        float h = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
-        float v = pow(vUv.y, 1.6) * (1.0 - smoothstep(0.88, 1.0, vUv.y));
-        gl_FragColor = vec4(uColor, h * v * uOpacity * 0.24);
+        gl_FragColor = vec4(uColor, 0.0);
       }
     `,
   });
   const beamMesh = new THREE.Mesh(new THREE.PlaneGeometry(panelW * 0.92, 0.92), beamMat);
-  beamMesh.position.set(0, -panelH * 0.5 - 0.44, 0.0);
+  beamMesh.visible = false;
   holoGroup.add(beamMesh);
 
   // Rippled Wet-Asphalt Ground Reflection (flipped UV + wave distortion + fresnel fade)
@@ -630,30 +600,30 @@ export function createHoloPanelSystem(scene) {
       holoTex.needsUpdate = true;
 
       // Elastic entrance scale & gentle living float
-      const scaleIn = 0.84 + 0.16 * holoW;
-      const floatY = Math.sin(t * 1.85) * 0.025;
-      const px = relX + side * 0.42;
-      const py = 1.78 + floatY;
-      const pz = -0.35;
+      const scaleIn = 0.88 + 0.12 * holoW;
+      const floatY = Math.sin(t * 1.6) * 0.018;
+      const px = relX + side * 0.38;
+      const py = 2.02 + floatY;
+      const pz = -0.25;
 
       holoGroup.position.set(px, py, pz);
-      holoGroup.rotation.set(0.015 * Math.sin(t * 1.1), -side * 0.24, 0);
+      holoGroup.rotation.set(0.008 * Math.sin(t * 1.0), -side * 0.075, 0);
       holoGroup.scale.setScalar(scaleIn);
 
-      panelMat.opacity = holoW * 0.96;
+      panelMat.opacity = holoW;
       beamMat.uniforms.uColor.value.copy(accentCol);
-      beamMat.uniforms.uOpacity.value = holoW;
+      beamMat.uniforms.uOpacity.value = 0.0;
 
-      // Ground reflection locked below panel on wet asphalt
+      // Ground reflection locked below panel on wet asphalt (subtle)
       reflMesh.position.set(px, 0.011, pz + 0.58);
-      reflMesh.rotation.z = -side * 0.20;
+      reflMesh.rotation.z = -side * 0.07;
       reflMat.uniforms.uTime.value = t;
-      reflMat.uniforms.uOpacity.value = holoW;
+      reflMat.uniforms.uOpacity.value = holoW * 0.45;
 
-      // Cast real colored light onto robot side & road (offset off-axis so no harsh hotspot on panel face)
+      // Subtle rim bounce light onto robot side
       holoLight.color.copy(accentCol);
-      holoLight.position.set(px - side * 0.65, 1.18, pz + 0.55);
-      holoLight.intensity = 2.4 * holoW;
+      holoLight.position.set(px - side * 0.65, 1.25, pz + 0.55);
+      holoLight.intensity = 1.2 * holoW;
     } else {
       holoGroup.visible = false;
       reflMesh.visible = false;

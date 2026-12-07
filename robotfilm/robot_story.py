@@ -3051,7 +3051,7 @@ def _render(folder, args):
                 sfx_events = [(0.04, "pop", 0.24), *sfx_events]
         ambient_override = getattr(beats, "AMBIENT_MUSIC", None)
         use_music = configmod.music() if ambient_override is None else bool(ambient_override)
-        raw_room_tone = getattr(beats, "ROOM_TONE", "auto" if not use_music else False)
+        raw_room_tone = getattr(beats, "ROOM_TONE", False)
         if raw_room_tone is True or str(raw_room_tone).strip().lower() == "auto":
             from .speech_driver import resolve_episode_world_theme
 

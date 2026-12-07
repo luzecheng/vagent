@@ -217,7 +217,7 @@ def _render_beats_py(shots: list[dict[str, Any]], actor: str) -> str:
         "FAST_HOOK = True",
         "MICRO_SFX = True",
         "BROADCAST_VOICE_POLISH = True",
-        'ROOM_TONE = "auto"  # auto (matches 3D world theme, -30 LUFS, zero melody) | False',
+        "ROOM_TONE = False  # False (studio-clean voice default) | 'auto' | theme name",
         "BREATH_VACUUM = True",
         "KINETIC_CAPTIONS = True",
         'SKY_ENGINE = "auto"  # auto (hyperframes for modern cards/lists, manim for math) | hyperframes | manim',
