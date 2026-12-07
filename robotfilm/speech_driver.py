@@ -288,6 +288,13 @@ def _extract_editorial_card(shot: dict[str, Any], beat: dict[str, Any], title: s
     }
 
 
+_RE_MECHANISM_SKY = re.compile(
+    r"(?:量子叠加|量子纠缠|干涉|密钥分发|窃听|单向函数|正向计算|反向求解|晶格|加密算法|协议升级|资产迁移|公式|曲线|波动|波函数|"
+    r"\bsuperposition\b|\bentanglement\b|\binterference\b|\bkey distribution\b|\beavesdrop\b|\bone-way\b|\blattice\b|\btrapdoor\b|\bwave\b)",
+    re.I,
+)
+
+
 def plan_layout_modes(
     plan_shots: list[dict[str, Any]],
     shots_raw: list[dict[str, Any]],
@@ -300,6 +307,9 @@ def plan_layout_modes(
 ) -> list[dict[str, Any]]:
     """Assign each shot one of the 4 director layout modes and return merged ``layout_segments``."""
     n = len(plan_shots)
+    auto_holo_cap = max(1, min(3, int(round(n * 0.20)))) if has_sky_overlay else max(2, int(round(n * 0.30)))
+    auto_holo_used = 0
+    prev_was_auto_holo = False
     for idx, ps in enumerate(plan_shots):
         raw = shots_raw[idx] if idx < len(shots_raw) else {}
         beat = beats_list[idx] if idx < len(beats_list) else {}
@@ -308,6 +318,7 @@ def plan_layout_modes(
         if pip_mode not in {"corner_circle", "hidden"}:
             pip_mode = "corner_circle"
 
+        is_auto_holo = False
         if explicit_mode:
             mode = explicit_mode
         elif not multi_layout:
@@ -318,6 +329,7 @@ def plan_layout_modes(
             diag = raw.get("diagram_zh") or raw.get("diagram_en") or {}
             dkind = str(diag.get("kind") or "").strip().lower()
             has_quote = bool(str(raw.get("quote") or "").strip())
+            is_mechanism_shot = bool(has_sky_overlay and _RE_MECHANISM_SKY.search(nar))
 
             # Mode A (Full-Screen Editorial): fast-hook opener or explicit evidence/broll shot
             if (idx == 0 and fast_hook) or beat.get("editorial_asset") or beat.get("evidence_card"):
@@ -327,12 +339,15 @@ def plan_layout_modes(
                 has_quote and idx >= max(1, n - 2)
             ):
                 mode = "ted_closeup"
-            # Mode D (Over-the-Shoulder 3D HoloPanel): contrast / timeline progression beats
-            # Keep at most ~30% of shots in Mode D and never on shot 0 (preserves calm walk-in!)
+            # Mode D (Over-the-Shoulder 3D HoloPanel): selective contrast accent (never hijacks
+            # bespoke animated science/algorithm mechanism acts, capped <=20%, non-consecutive).
             elif (
                 idx >= 1
                 and idx < n - 1
                 and dur >= 2.6
+                and not is_mechanism_shot
+                and not prev_was_auto_holo
+                and auto_holo_used < auto_holo_cap
                 and (
                     dkind == "comparison_split"
                     or _RE_COMPARE_AB.search(nar)
@@ -340,8 +355,11 @@ def plan_layout_modes(
                 )
             ):
                 mode = "holo_split"
+                is_auto_holo = True
+                auto_holo_used += 1
             else:
                 mode = "sky_stage"
+        prev_was_auto_holo = is_auto_holo
 
         ps["layout_mode"] = mode
         ps["pip_mode"] = pip_mode

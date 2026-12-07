@@ -98,6 +98,10 @@ def compute_stage_roi(plan: dict[str, Any], width: int, height: int) -> dict[str
     framings = {str(s.get("framing") or default_framing).lower() for s in shots} or {default_framing}
     if "closeup" in framings:
         return None
+    # Mode A (`editorial`) draws a full-screen 1080x1920 editorial canvas whose kicker & giant
+    # headline sit in the top 32% (y=340..620), so ROI cropping would slice the headline off!
+    if any(str(s.get("layout_mode") or "").lower() == "editorial" for s in shots):
+        return None
     g_ratio = float(plan.get("ground_y_ratio", 0.70)) + 0.025
     h_frac = 0.198
     if "medium" in framings:

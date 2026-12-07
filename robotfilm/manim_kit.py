@@ -68,6 +68,11 @@ MOTIFS = (
     "spotlight_quote",
     "breaking_ceiling",
     "flywheel_loop",
+    "one_way_trapdoor",
+    "quantum_interference",
+    "qkd_eavesdrop",
+    "lattice_shield",
+    "pipeline_stages",
 )
 
 # Concrete visual-metaphor & physical-mechanism primitives (domain-native, never generic label-slapping)
@@ -85,6 +90,11 @@ METAPHOR_MOTIFS = (
     "rolling_snowball",
     "dual_curve_data",
     "causal_loop",
+    "one_way_trapdoor",
+    "quantum_interference",
+    "qkd_eavesdrop",
+    "lattice_shield",
+    "pipeline_stages",
 )
 
 import math
@@ -456,9 +466,9 @@ class SkyStageScene(Scene):
         self._t = 0.0
         self._ambient_dust = None
 
-    def go(self, *anims, run_time: float = 0.5):
+    def go(self, *anims, run_time: float = 0.5, **kwargs):
         rt = max(0.05, float(run_time))
-        self.play(*anims, run_time=rt)
+        self.play(*anims, run_time=rt, **kwargs)
         self._t += rt
 
     def sync_to(self, target_t: float):
@@ -1310,6 +1320,7 @@ def build_dual_curve_data(
     early_zone_ratio: float | None = 0.25,
     early_zone_label: str = "",
     disclaimer: str = "*假设本金¥10,000 · 假设年化10%（示例）",
+    x_counter_fmt: str | None = None,
 ) -> dict:
     """Data-driven two-series growth chart with live shaded gap area, early-zone band, and synced counters.
 
@@ -1428,7 +1439,8 @@ def build_dual_curve_data(
 
         yr_pill = yr_cache.get(cur_x)
         if yr_pill is None:
-            yr_pill = pill(f"第 {cur_x} {x_unit}", size=19, color=C_WHITE, fill="#162342", stroke=C_BORDER, px=0.22, py=0.09, max_w=2.45).move_to([cx_card, 1.32, 0])
+            counter_lbl = (x_counter_fmt or f"第 {{x}} {x_unit}").format(x=cur_x)
+            yr_pill = pill(counter_lbl, size=19, color=C_WHITE, fill="#162342", stroke=C_BORDER, px=0.22, py=0.09, max_w=2.45).move_to([cx_card, 1.32, 0])
             yr_cache[cur_x] = yr_pill
 
         sa = _fmt_metric(va, value_prefix, value_suffix, value_decimals)
@@ -4129,6 +4141,457 @@ def build_flywheel_loop(
         "static": static_grp,
         "dynamic": dyn_grp,
         "all": VGroup(static_grp, dyn_grp),
+    }
+
+
+def build_one_way_trapdoor(
+    *,
+    title: str = "单向函数 · 公钥密码基础",
+    input_label: str = "明文 / 私钥",
+    output_label: str = "密文 / 公钥",
+    forward_label: str = "正向计算：极易 ✓",
+    reverse_label: str = "反向求解：极难 ✗",
+    accent_color: str = C_MINT,
+    warn_color: str = C_RED,
+) -> dict:
+    """Animated one-way cryptographic trapdoor: fast green forward lock vs blocked red reverse wall.
+
+    Strictly bounded inside x in [-4.2, +4.2], y in [-1.95, +2.05], zero Pango inside always_redraw.
+    """
+    hdr = pill(title, size=18, color=C_GOLD, fill=C_CARD, stroke=C_GOLD, max_w=5.2).move_to([0.0, 1.82, 0]).set_z_index(8)
+
+    # Left input node & right cryptographic padlock node
+    l_box = RoundedRectangle(
+        width=1.85, height=1.22, corner_radius=0.18,
+        fill_color="#0D2234", fill_opacity=0.94, stroke_color=accent_color, stroke_width=2.4,
+    ).move_to([-3.22, -0.08, 0])
+    l_txt = txt(input_label, size=18, color=C_WHITE, max_w=1.65).move_to([-3.22, -0.08, 0])
+
+    r_box = RoundedRectangle(
+        width=1.85, height=1.22, corner_radius=0.18,
+        fill_color="#1D1934", fill_opacity=0.94, stroke_color=C_GOLD, stroke_width=2.4,
+    ).move_to([3.22, -0.08, 0])
+    # Vector padlock icon inside right node (top half)
+    shackle = Arc(radius=0.15, start_angle=0.0, angle=math.pi, stroke_color=C_GOLD, stroke_width=3.0).move_to([3.22, 0.20, 0])
+    lock_body = RoundedRectangle(
+        width=0.38, height=0.28, corner_radius=0.05,
+        fill_color=C_GOLD, fill_opacity=0.90, stroke_width=0,
+    ).move_to([3.22, 0.03, 0])
+    keyhole = Dot(radius=0.04, color="#0B1328").move_to([3.22, 0.03, 0])
+    r_txt = txt(output_label, size=17, color=C_WHITE, max_w=1.65).move_to([3.22, -0.36, 0])
+
+    # Top forward track (smooth high-speed mint channel)
+    fwd_y = 0.72
+    fwd_line = Line([-2.22, fwd_y, 0], [2.22, fwd_y, 0], stroke_color=accent_color, stroke_width=3.0, stroke_opacity=0.75)
+    fwd_tip = Polygon(
+        np.array([2.28, fwd_y, 0]), np.array([2.08, fwd_y + 0.11, 0]), np.array([2.08, fwd_y - 0.11, 0]),
+        fill_color=accent_color, fill_opacity=0.95, stroke_width=0,
+    )
+    fwd_lbl = txt(forward_label, size=17, color=accent_color, max_w=3.8).move_to([0.0, 1.12, 0])
+
+    # Bottom reverse track (coral dashed line + 3 mathematical barrier walls)
+    rev_y = -0.90
+    rev_line = DashedLine([2.22, rev_y, 0], [-2.22, rev_y, 0], dash_length=0.14, stroke_color=warn_color, stroke_width=2.4, stroke_opacity=0.55)
+    rev_lbl = txt(reverse_label, size=17, color=warn_color, max_w=3.8).move_to([0.0, -1.52, 0])
+
+    walls = VGroup()
+    wall_xs = (0.65, 0.0, -0.65)
+    for wx in wall_xs:
+        w_bar = RoundedRectangle(
+            width=0.14, height=0.74, corner_radius=0.04,
+            fill_color=warn_color, fill_opacity=0.32, stroke_color=warn_color, stroke_width=2.0,
+        ).move_to([wx, rev_y, 0])
+        walls.add(w_bar)
+
+    static_grp = VGroup(hdr, l_box, l_txt, r_box, shackle, lock_body, keyhole, r_txt, fwd_line, fwd_tip, fwd_lbl, rev_line, walls, rev_lbl).set_z_index(4)
+
+    progress = ValueTracker(0.0)
+    clock_mob, clk = _make_clock()
+
+    def _build_dyn() -> VGroup:
+        p = max(0.0, min(1.0, float(progress.get_value())))
+        t = clk["t"]
+        g = VGroup()
+        # Continuous smooth green data packets zipping left -> right
+        for k in range(3):
+            u = (t * 0.65 + k / 3.0) % 1.0
+            fx = -2.15 + 4.25 * u
+            g.add(Circle(radius=0.16, fill_color=accent_color, fill_opacity=0.24, stroke_width=0).move_to([fx, fwd_y, 0]))
+            g.add(Dot(radius=0.07, color=C_WHITE).move_to([fx, fwd_y, 0]))
+
+        # Reverse attempt red probe slamming into the first math barrier and recoiling
+        if p > 0.08:
+            cycle = (t * 0.90) % 1.0
+            if cycle < 0.52:
+                # Approach wall from right (x=2.12 -> x=0.80)
+                k_in = cycle / 0.52
+                rx = 2.12 - (2.12 - 0.82) * (k_in ** 1.3)
+                g.add(Circle(radius=0.16, fill_color=warn_color, fill_opacity=0.28, stroke_width=0).move_to([rx, rev_y, 0]))
+                g.add(Dot(radius=0.07, color=warn_color).move_to([rx, rev_y, 0]))
+            else:
+                # Impact shockwave + bounce back
+                k_out = (cycle - 0.52) / 0.48
+                rx = 0.82 + 0.55 * math.sin(k_out * math.pi * 0.5)
+                ring_r = 0.12 + 0.42 * k_out
+                ring_op = max(0.0, 0.78 * (1.0 - k_out))
+                g.add(Circle(radius=ring_r, stroke_color=warn_color, stroke_width=2.4, stroke_opacity=ring_op).move_to([0.74, rev_y, 0]))
+                g.add(Dot(radius=0.065, color=warn_color, fill_opacity=max(0.2, 1.0 - k_out)).move_to([rx, rev_y, 0]))
+        return g
+
+    dyn = VGroup(clock_mob, always_redraw(_build_dyn).set_z_index(10))
+    return {
+        "progress": progress,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
+
+def build_quantum_interference(
+    *,
+    title: str = "经典穷举  VS  量子叠加干涉",
+    classical_label: str = "经典比特：逐个排队试错",
+    quantum_label: str = "量子叠加 · 纠缠 · 干涉",
+    target_label: str = "正确解放大",
+    accent_color: str = "#38BDF8",
+    gold_color: str = C_GOLD,
+) -> dict:
+    """Classical sequential bit search vs quantum superposition wave interference amplifying the target solution."""
+    hdr = pill(title, size=18, color=gold_color, fill=C_CARD, stroke=gold_color, max_w=5.6).move_to([0.0, 1.92, 0]).set_z_index(8)
+
+    # Upper lane: classical sequential 0/1 cells
+    c_lbl = txt(classical_label, size=16, color=C_MUTED, max_w=4.4).move_to([-1.85, 1.32, 0])
+    n_cells = 8
+    cell_xs = [(-3.15 + i * 0.90) for i in range(n_cells)]
+    cell_y = 0.82
+    cells = VGroup()
+    bits = ("0", "1", "0", "0", "1", "1", "0", "1")
+    for cx, b in zip(cell_xs, bits):
+        box = RoundedRectangle(
+            width=0.68, height=0.52, corner_radius=0.08,
+            fill_color="#0F1C36", fill_opacity=0.92, stroke_color=C_BORDER, stroke_width=1.6,
+        ).move_to([cx, cell_y, 0])
+        bt = txt(b, size=16, color=C_MUTED, max_w=0.4).move_to([cx, cell_y, 0])
+        cells.add(box, bt)
+
+    # Divider line
+    div = DashedLine([-4.05, 0.25, 0], [4.05, 0.25, 0], dash_length=0.14, stroke_color=C_BORDER, stroke_width=1.4, stroke_opacity=0.45)
+
+    # Lower lane: quantum wave baseline + target callout
+    q_lbl = txt(quantum_label, size=16, color=accent_color, max_w=4.8).move_to([-1.75, -0.08, 0])
+    base_y = -1.18
+    q_axis = Line([-3.85, base_y, 0], [3.85, base_y, 0], stroke_color=C_BORDER, stroke_width=1.4, stroke_opacity=0.45)
+    t_badge = pill(target_label, size=15, color=gold_color, fill="#1E180B", stroke=gold_color, max_w=2.3).move_to([0.85, -0.10, 0]).set_z_index(9)
+
+    static_grp = VGroup(hdr, c_lbl, cells, div, q_lbl, q_axis, t_badge).set_z_index(4)
+
+    progress = ValueTracker(0.0)
+    clock_mob, clk = _make_clock()
+
+    def _wave_mob(xs, ys, col, sw, op):
+        pts = [np.array([float(x), float(y), 0.0]) for x, y in zip(xs, ys)]
+        m = VMobject(stroke_color=col, stroke_width=sw, stroke_opacity=op)
+        m.set_points_smoothly(pts)
+        return m
+
+    def _build_dyn() -> VGroup:
+        p = max(0.0, min(1.0, float(progress.get_value())))
+        t = clk["t"]
+        g = VGroup()
+
+        # Classical slow sequential cursor stepping cell by cell
+        cur_idx = int((t * 1.45) % n_cells)
+        cx = cell_xs[cur_idx]
+        g.add(
+            RoundedRectangle(
+                width=0.74, height=0.58, corner_radius=0.09,
+                fill_color=C_RED, fill_opacity=0.22, stroke_color=C_RED, stroke_width=2.6,
+            ).move_to([cx, cell_y, 0])
+        )
+
+        # Quantum superposition: 3 interfering phase waves + constructive interference spike at x=0.85
+        xs = np.linspace(-3.80, 3.80, 72)
+        target_x = 0.85
+        w1 = base_y + (0.28 * (1.0 - 0.55 * p)) * np.sin(2.4 * xs - t * 3.1)
+        w2 = base_y + (0.24 * (1.0 - 0.55 * p)) * np.sin(3.6 * xs + t * 2.5 + 1.1)
+        g.add(_wave_mob(xs, w1, accent_color, 2.0, 0.55))
+        g.add(_wave_mob(xs, w2, "#A78BFA", 1.8, 0.48))
+
+        # Constructive interference envelope: noise cancels while target peak rockets upward
+        gauss = np.exp(-((xs - target_x) ** 2) / (2.0 * (0.42 ** 2)))
+        ripple = (0.26 * (1.0 - 0.72 * p)) * np.sin(2.9 * xs - t * 2.8)
+        peak_h = (0.22 + 0.92 * p) * (1.0 + 0.06 * math.sin(t * 4.5))
+        w_sum = base_y + ripple + peak_h * gauss
+        g.add(_wave_mob(xs, w_sum, gold_color, 3.4, 0.95))
+
+        if p > 0.20:
+            peak_y = base_y + peak_h
+            g.add(Circle(radius=0.18 + 0.08 * p, fill_color=gold_color, fill_opacity=0.26 * p, stroke_width=0).move_to([target_x, peak_y, 0]))
+            g.add(Dot(radius=0.075, color=C_WHITE).move_to([target_x, peak_y, 0]))
+            # Subtle vertical guide beam into target peak
+            g.add(DashedLine([target_x, base_y, 0], [target_x, peak_y, 0], dash_length=0.08, stroke_color=gold_color, stroke_width=1.6, stroke_opacity=0.55 * p))
+        return g
+
+    dyn = VGroup(clock_mob, always_redraw(_build_dyn).set_z_index(10))
+    return {
+        "progress": progress,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
+
+def build_qkd_eavesdrop(
+    *,
+    title: str = "量子密码学 · QKD 窃听检测",
+    sender_label: str = "发送方 Alice",
+    receiver_label: str = "接收方 Bob",
+    eve_label: str = "窃听拦截",
+    alert_label: str = "量子态受扰 · 发现窃听！",
+    channel_color: str = "#38BDF8",
+    warn_color: str = C_RED,
+) -> dict:
+    """Quantum Key Distribution channel showing polarized photons turning red & alarming upon eavesdropping."""
+    hdr = pill(title, size=18, color=C_MINT, fill=C_CARD, stroke=C_MINT, max_w=5.4).move_to([0.0, 1.88, 0]).set_z_index(8)
+
+    ch_y = -0.35
+    s_box = RoundedRectangle(
+        width=1.82, height=1.08, corner_radius=0.18,
+        fill_color="#0D2234", fill_opacity=0.94, stroke_color=channel_color, stroke_width=2.4,
+    ).move_to([-3.26, ch_y, 0])
+    s_txt = txt(sender_label, size=17, color=C_WHITE, max_w=1.62).move_to([-3.26, ch_y, 0])
+
+    r_box = RoundedRectangle(
+        width=1.82, height=1.08, corner_radius=0.18,
+        fill_color="#0D2234", fill_opacity=0.94, stroke_color=C_MINT, stroke_width=2.4,
+    ).move_to([3.26, ch_y, 0])
+    r_txt = txt(receiver_label, size=17, color=C_WHITE, max_w=1.62).move_to([3.26, ch_y, 0])
+
+    fiber_outer = Line([-2.32, ch_y, 0], [2.32, ch_y, 0], stroke_color=channel_color, stroke_width=8.0, stroke_opacity=0.16)
+    fiber_core = Line([-2.32, ch_y, 0], [2.32, ch_y, 0], stroke_color=channel_color, stroke_width=2.2, stroke_opacity=0.72)
+
+    eve_badge = pill(eve_label, size=16, color=warn_color, fill="#2A1018", stroke=warn_color, max_w=2.4).move_to([0.0, 0.92, 0]).set_z_index(8)
+    alert_pill = pill(alert_label, size=16, color=C_GOLD, fill="#24150E", stroke=warn_color, max_w=5.4).move_to([0.0, -1.48, 0]).set_z_index(8)
+
+    static_grp = VGroup(hdr, s_box, s_txt, r_box, r_txt, fiber_outer, fiber_core, eve_badge, alert_pill).set_z_index(4)
+
+    intrude = ValueTracker(0.0)
+    clock_mob, clk = _make_clock()
+
+    def _build_dyn() -> VGroup:
+        k = max(0.0, min(1.0, float(intrude.get_value())))
+        t = clk["t"]
+        g = VGroup()
+
+        # Eavesdropper probe descending toward fiber midpoint as intrude 0 -> 1
+        if k > 0.02:
+            probe_top = 0.62
+            probe_bot = probe_top - (probe_top - (ch_y + 0.06)) * k
+            g.add(Line([0.0, probe_top, 0], [0.0, probe_bot, 0], stroke_color=warn_color, stroke_width=3.2, stroke_opacity=0.92))
+            g.add(Dot(radius=0.08, color=warn_color).move_to([0.0, probe_bot, 0]))
+
+        # Polarized photons flowing left -> right along quantum channel
+        n_photons = 6
+        for i in range(n_photons):
+            u = (t * 0.42 + i / float(n_photons)) % 1.0
+            px = -2.20 + 4.40 * u
+            disturbed = k > 0.65 and px >= 0.0
+            p_col = warn_color if disturbed else channel_color
+            py = ch_y + (0.12 * math.sin(t * 22.0 + i * 2.1) if disturbed else 0.0)
+            g.add(Circle(radius=0.14, fill_color=p_col, fill_opacity=0.25, stroke_width=0).move_to([px, py, 0]))
+            g.add(Dot(radius=0.055, color=C_WHITE if not disturbed else warn_color).move_to([px, py, 0]))
+            # Polarization angle tick
+            ang = (i * 0.785) + (math.sin(t * 16.0 + i) * 1.1 if disturbed else 0.0)
+            dx, dy = 0.13 * math.cos(ang), 0.13 * math.sin(ang)
+            g.add(Line([px - dx, py - dy, 0], [px + dx, py + dy, 0], stroke_color=p_col, stroke_width=2.2))
+
+        # Alarm ripples at midpoint and receiver once eavesdropper touches the fiber
+        if k > 0.68:
+            pulse_u = (t * 1.4) % 1.0
+            r_rad = 0.16 + 0.52 * pulse_u
+            r_op = max(0.0, 0.80 * (1.0 - pulse_u))
+            g.add(Circle(radius=r_rad, stroke_color=warn_color, stroke_width=2.4, stroke_opacity=r_op).move_to([0.0, ch_y, 0]))
+            g.add(Circle(radius=0.55 + 0.35 * pulse_u, stroke_color=warn_color, stroke_width=2.2, stroke_opacity=r_op * 0.85).move_to([3.26, ch_y, 0]))
+
+        return g
+
+    dyn = VGroup(clock_mob, always_redraw(_build_dyn).set_z_index(10))
+    return {
+        "intrude": intrude,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
+
+def build_lattice_shield(
+    *,
+    title: str = "后量子密码学 · 抗量子数学护盾",
+    classic_label: str = "经典算力攻击",
+    quantum_label: str = "量子算法攻击",
+    shield_label: str = "新数学难题晶格护盾",
+    asset_label: str = "BTC · ETH 资产安全",
+    shield_color: str = C_MINT,
+    warn_color: str = C_RED,
+) -> dict:
+    """Post-quantum geometric lattice barrier deflecting both classical and quantum attack beams."""
+    hdr = pill(title, size=18, color=C_GOLD, fill=C_CARD, stroke=C_GOLD, max_w=5.8).move_to([0.0, 1.90, 0]).set_z_index(8)
+
+    # Two attack emitters on the left
+    c_src = pill(classic_label, size=15, color="#38BDF8", fill="#0E1D34", stroke="#38BDF8", max_w=2.4).move_to([-3.05, 0.72, 0])
+    q_src = pill(quantum_label, size=15, color=warn_color, fill="#2A1018", stroke=warn_color, max_w=2.4).move_to([-3.05, -0.72, 0])
+
+    # Central geometric lattice shield (3x4 connected hexagonal/diamond lattice nodes)
+    sx = 0.25
+    lattice = VGroup()
+    node_pts: list[np.ndarray] = []
+    for row in range(4):
+        ny = 0.92 - row * 0.62
+        for col_i in (-1, 0, 1):
+            nx = sx + col_i * 0.34 + (0.14 if row % 2 == 1 else -0.06)
+            node_pts.append(np.array([nx, ny, 0.0]))
+    for i in range(len(node_pts)):
+        for j in range(i + 1, len(node_pts)):
+            if np.linalg.norm(node_pts[i] - node_pts[j]) <= 0.78:
+                lattice.add(Line(node_pts[i], node_pts[j], stroke_color=shield_color, stroke_width=1.8, stroke_opacity=0.58))
+    for pt in node_pts:
+        lattice.add(Dot(radius=0.055, color=shield_color).move_to(pt))
+
+    shield_frame = RoundedRectangle(
+        width=1.32, height=2.32, corner_radius=0.28,
+        fill_color=shield_color, fill_opacity=0.10, stroke_color=shield_color, stroke_width=2.6,
+    ).move_to([sx, 0.0, 0])
+    s_lbl = txt(shield_label, size=15, color=shield_color, max_w=3.2).move_to([sx, -1.52, 0])
+
+    # Protected asset core on the right
+    a_halo = Circle(radius=0.92, fill_color=C_GOLD, fill_opacity=0.12, stroke_width=0).move_to([3.05, 0.0, 0])
+    a_box = RoundedRectangle(
+        width=1.95, height=1.22, corner_radius=0.20,
+        fill_color="#1E180B", fill_opacity=0.95, stroke_color=C_GOLD, stroke_width=2.6,
+    ).move_to([3.05, 0.0, 0])
+    a_txt = txt(asset_label, size=16, color=C_GOLD, max_w=1.75).move_to([3.05, 0.0, 0])
+    living_glow_pulse(a_halo, min_op=0.08, max_op=0.22, freq=2.0)
+
+    static_grp = VGroup(hdr, c_src, q_src, shield_frame, lattice, s_lbl, a_halo, a_box, a_txt).set_z_index(4)
+
+    attack = ValueTracker(0.0)
+    clock_mob, clk = _make_clock()
+
+    def _build_dyn() -> VGroup:
+        k = max(0.0, min(1.0, float(attack.get_value())))
+        t = clk["t"]
+        g = VGroup()
+        if k <= 0.02:
+            return g
+
+        impact_x = sx - 0.66
+        beams = (
+            (0.72, "#38BDF8", 1.0),
+            (-0.72, warn_color, -1.0),
+        )
+        for by, bcol, dir_y in beams:
+            u = (t * 0.95 + (0.0 if dir_y > 0 else 0.45)) % 1.0
+            if u < 0.55:
+                # Incoming beam pulse traveling right toward shield
+                f = u / 0.55
+                px = -1.85 + (impact_x - (-1.85)) * f
+                g.add(Line([max(-1.85, px - 0.42), by, 0], [px, by, 0], stroke_color=bcol, stroke_width=3.6, stroke_opacity=0.92))
+                g.add(Dot(radius=0.07, color=C_WHITE).move_to([px, by, 0]))
+            else:
+                # Deflected spark + shield ripple
+                f = (u - 0.55) / 0.45
+                r_op = max(0.0, 0.85 * (1.0 - f))
+                g.add(Circle(radius=0.10 + 0.36 * f, stroke_color=shield_color, stroke_width=2.4, stroke_opacity=r_op).move_to([impact_x, by, 0]))
+                dx = impact_x - 0.68 * f
+                dy = by + dir_y * 0.52 * f
+                g.add(Line([impact_x, by, 0], [dx, dy, 0], stroke_color=bcol, stroke_width=2.4, stroke_opacity=r_op))
+                g.add(Dot(radius=0.055, color=bcol, fill_opacity=r_op).move_to([dx, dy, 0]))
+        return g
+
+    dyn = VGroup(clock_mob, always_redraw(_build_dyn).set_z_index(10))
+    return {
+        "attack": attack,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
+    }
+
+
+def build_pipeline_stages(
+    *,
+    title: str = "后量子安全升级路线",
+    subtitle: str = "从算法研究到资产迁移，每一步都需要时间",
+    stages: tuple[str, ...] = ("算法研究", "技术验证", "系统兼容", "协议升级", "资产迁移"),
+    accent_color: str = C_GOLD,
+    active_color: str = C_MINT,
+) -> dict:
+    """Multi-stage horizontal engineering pipeline with animated glowing progress pulse lighting each milestone."""
+    items = list(stages[:5]) if stages else ["Stage 1", "Stage 2", "Stage 3"]
+    n = len(items)
+    hdr = pill(title, size=18, color=accent_color, fill=C_CARD, stroke=accent_color, max_w=5.6).move_to([0.0, 1.72, 0]).set_z_index(8)
+    sub = txt(subtitle, size=16, color=C_MUTED, max_w=7.6).move_to([0.0, -1.48, 0]).set_z_index(8)
+
+    y_rail = -0.15
+    y_track = y_rail + 0.62
+    xs = np.linspace(-3.45, 3.45, n) if n > 1 else [0.0]
+    card_w = min(1.55, 7.6 / max(1, n) - 0.22)
+
+    base_rail = Line([float(xs[0]), y_track, 0], [float(xs[-1]), y_track, 0], stroke_color=C_BORDER, stroke_width=4.0, stroke_opacity=0.45)
+
+    nodes_grp = VGroup()
+    for idx, (nx, lbl) in enumerate(zip(xs, items)):
+        nx_f = float(nx)
+        box = RoundedRectangle(
+            width=card_w, height=1.18, corner_radius=0.16,
+            fill_color=C_CARD, fill_opacity=0.94, stroke_color=C_BORDER, stroke_width=2.0,
+        ).move_to([nx_f, y_rail, 0])
+        num_dot = Circle(radius=0.19, fill_color="#0D1D36", fill_opacity=0.98, stroke_color=accent_color, stroke_width=2.0).move_to([nx_f, y_track, 0])
+        num_txt = txt(f"{idx + 1}", size=14, color=accent_color, max_w=0.3).move_to([nx_f, y_track, 0])
+        lbl_txt = txt(lbl, size=16, color=C_WHITE, max_w=card_w - 0.16).move_to([nx_f, y_rail - 0.08, 0])
+        nodes_grp.add(box, num_dot, num_txt, lbl_txt)
+
+    static_grp = VGroup(hdr, base_rail, nodes_grp, sub).set_z_index(4)
+
+    progress = ValueTracker(0.0)
+    clock_mob, clk = _make_clock()
+
+    def _build_dyn() -> VGroup:
+        p = max(0.0, min(1.0, float(progress.get_value())))
+        t = clk["t"]
+        g = VGroup()
+        x0, x1 = float(xs[0]), float(xs[-1])
+        cur_x = x0 + (x1 - x0) * p
+
+        if cur_x > x0 + 0.02:
+            g.add(Line([x0, y_track, 0], [cur_x, y_track, 0], stroke_color=active_color, stroke_width=4.6, stroke_opacity=0.92))
+
+        for idx, nx in enumerate(xs):
+            nx_f = float(nx)
+            thresh = idx / max(1, n - 1)
+            if p + 0.02 >= thresh:
+                is_head = abs(p - thresh) <= (0.55 / max(1, n - 1))
+                col = accent_color if is_head else active_color
+                g.add(
+                    RoundedRectangle(
+                        width=card_w + 0.04, height=1.22, corner_radius=0.17,
+                        fill_opacity=0.0, stroke_color=col, stroke_width=2.8 if is_head else 2.2,
+                    ).move_to([nx_f, y_rail, 0])
+                )
+                if is_head:
+                    pulse_r = 0.24 + 0.06 * math.sin(t * 4.8)
+                    g.add(Circle(radius=pulse_r, stroke_color=accent_color, stroke_width=2.0, stroke_opacity=0.72).move_to([nx_f, y_track, 0]))
+
+        # Leading glowing comet gliding cleanly along the upper milestone track
+        g.add(Circle(radius=0.18, fill_color=accent_color, fill_opacity=0.28, stroke_width=0).move_to([cur_x, y_track, 0]))
+        g.add(Dot(radius=0.075, color=C_WHITE).move_to([cur_x, y_track, 0]))
+        return g
+
+    dyn = VGroup(clock_mob, always_redraw(_build_dyn).set_z_index(10))
+    return {
+        "progress": progress,
+        "static": static_grp,
+        "dynamic": dyn,
+        "all": VGroup(static_grp, dyn),
     }
 
 
