@@ -13,12 +13,15 @@
 import * as THREE from '../node_modules/three/build/three.module.js';
 import {
   createBioHorizonStage3D,
+  createDepthHazeCurtains,
   createEditorialStudioStage3D,
   createMacroWarroomStage3D,
   createQuantumVaultStage3D,
   createRainyMetropolisStage3D,
   createWarmAtelierStage3D,
+  createWorldLightingDriver,
   createZenInkPavilionStage3D,
+  lerpColorOklch,
 } from './world_themes.js';
 
 function lerp(a, b, t) {
@@ -529,6 +532,105 @@ const MOOD_PRESETS = {
   },
 };
 
+const FOREST_WORLD_PRESETS = {
+  establish_cool: {
+    skyTop: new THREE.Color(0x0b102c),
+    skyMid: new THREE.Color(0x1d2552),
+    skyLow: new THREE.Color(0x3c4373),
+    fog: new THREE.Color(0x1c2548),
+    fogDensity: 0.020,
+    primary: new THREE.Color(0xffdda0),
+    secondary: new THREE.Color(0xa6c4ff),
+    accent: new THREE.Color(0x9fb4dc),
+    cloudLight: new THREE.Color(0xdbe0f4),
+    cloudShade: new THREE.Color(0x4c5884),
+    hemiSky: new THREE.Color(0xc2d4ff),
+    hemiGround: new THREE.Color(0x131932),
+    hemiInt: 1.08,
+    keyColor: new THREE.Color(0xf0f4ff),
+    keyInt: 2.15,
+    keyPos: new THREE.Vector3(-2.4, 4.2, 3.8),
+    rimColor: new THREE.Color(0xa8c8ff),
+    rimInt: 3.15,
+    rimPos: new THREE.Vector3(2.8, 4.4, -3.2),
+    fillColor: new THREE.Color(0xffd28a),
+    fillInt: 0.65,
+    exposure: 1.08,
+  },
+  revelation_gold: {
+    skyTop: new THREE.Color(0x131336),
+    skyMid: new THREE.Color(0x2f295c),
+    skyLow: new THREE.Color(0x5b4973),
+    fog: new THREE.Color(0x2d2854),
+    fogDensity: 0.019,
+    primary: new THREE.Color(0xffe094),
+    secondary: new THREE.Color(0xd4ccff),
+    accent: new THREE.Color(0xc8a4c2),
+    cloudLight: new THREE.Color(0xf2e4df),
+    cloudShade: new THREE.Color(0x635084),
+    hemiSky: new THREE.Color(0xffe9c2),
+    hemiGround: new THREE.Color(0x1f1b38),
+    hemiInt: 1.22,
+    keyColor: new THREE.Color(0xfff5de),
+    keyInt: 2.45,
+    keyPos: new THREE.Vector3(-1.8, 4.6, 4.0),
+    rimColor: new THREE.Color(0xffd88a),
+    rimInt: 3.45,
+    rimPos: new THREE.Vector3(2.4, 4.6, -2.9),
+    fillColor: new THREE.Color(0xffc978),
+    fillInt: 0.82,
+    exposure: 1.15,
+  },
+  tension_amber: {
+    skyTop: new THREE.Color(0x140f2c),
+    skyMid: new THREE.Color(0x2f214c),
+    skyLow: new THREE.Color(0x573b62),
+    fog: new THREE.Color(0x2a1f45),
+    fogDensity: 0.022,
+    primary: new THREE.Color(0xffb86c),
+    secondary: new THREE.Color(0x8fa8f0),
+    accent: new THREE.Color(0xb88ea8),
+    cloudLight: new THREE.Color(0xe6d2da),
+    cloudShade: new THREE.Color(0x5a406e),
+    hemiSky: new THREE.Color(0xf0ceb8),
+    hemiGround: new THREE.Color(0x1e1633),
+    hemiInt: 1.06,
+    keyColor: new THREE.Color(0xffe8d6),
+    keyInt: 2.20,
+    keyPos: new THREE.Vector3(-3.0, 3.8, 3.4),
+    rimColor: new THREE.Color(0xffa960),
+    rimInt: 3.55,
+    rimPos: new THREE.Vector3(3.1, 3.9, -2.5),
+    fillColor: new THREE.Color(0xff9c58),
+    fillInt: 0.78,
+    exposure: 1.09,
+  },
+  resolve_calm: {
+    skyTop: new THREE.Color(0x0a1430),
+    skyMid: new THREE.Color(0x1a315d),
+    skyLow: new THREE.Color(0x36527e),
+    fog: new THREE.Color(0x192d54),
+    fogDensity: 0.018,
+    primary: new THREE.Color(0xffdfa6),
+    secondary: new THREE.Color(0x93d4ff),
+    accent: new THREE.Color(0x98bee6),
+    cloudLight: new THREE.Color(0xdde8f8),
+    cloudShade: new THREE.Color(0x44608c),
+    hemiSky: new THREE.Color(0xc8e4ff),
+    hemiGround: new THREE.Color(0x12223d),
+    hemiInt: 1.16,
+    keyColor: new THREE.Color(0xf2f8ff),
+    keyInt: 2.22,
+    keyPos: new THREE.Vector3(-2.1, 4.2, 4.0),
+    rimColor: new THREE.Color(0x93c5fd),
+    rimInt: 3.05,
+    rimPos: new THREE.Vector3(2.5, 4.3, -3.1),
+    fillColor: new THREE.Color(0xffd690),
+    fillInt: 0.62,
+    exposure: 1.11,
+  },
+};
+
 export function createMidnightStage3D(scene, plan) {
   const theme = String((plan && plan.world_theme) || 'midnight_forest').toLowerCase();
   if (theme === 'quantum_vault') {
@@ -557,14 +659,20 @@ export function createMidnightStage3D(scene, plan) {
   stageGroup.name = 'VagentMidnightStage3D';
   scene.add(stageGroup);
 
+  const farGroup = new THREE.Group();
+  const midGroup = new THREE.Group();
+  const nearGroup = new THREE.Group();
+  stageGroup.add(farGroup, midGroup, nearGroup);
+
   // Subtle atmospheric depth fog matching the midnight horizon
   scene.fog = new THREE.FogExp2(0x1d2546, 0.022);
 
-  // 1. Sky Backdrop Plane (shader gradient with smooth mood tinting)
+  // 1. Sky Backdrop Plane (shader gradient with smooth mood tinting + sky-stage readability veil)
   const skyUniforms = {
     uTop: { value: MOOD_PRESETS.calm.skyTop.clone() },
     uMid: { value: MOOD_PRESETS.calm.skyMid.clone() },
     uLow: { value: MOOD_PRESETS.calm.skyLow.clone() },
+    uSkySafeDim: { value: 0.0 },
   };
   const skyMat = new THREE.ShaderMaterial({
     depthWrite: false,
@@ -581,6 +689,7 @@ export function createMidnightStage3D(scene, plan) {
       uniform vec3 uTop;
       uniform vec3 uMid;
       uniform vec3 uLow;
+      uniform float uSkySafeDim;
       varying vec2 vUv;
       void main() {
         // Horizon sits near vUv.y ~ 0.42; top of portrait screen near vUv.y ~ 0.92
@@ -591,6 +700,9 @@ export function createMidnightStage3D(scene, plan) {
         // Subtle horizon twilight glow right behind the mountain silhouette
         float horizonGlow = exp(-pow((h - 0.06) / 0.14, 2.0)) * 0.14;
         col += uLow * horizonGlow;
+        // Portrait sky-stage readability guard (keeps y=385..985 cards & captions crisp)
+        float safeBand = smoothstep(0.24, 0.44, h) * (1.0 - smoothstep(0.68, 0.88, h));
+        col *= (1.0 - clamp(uSkySafeDim, 0.0, 1.0) * 0.24 * safeBand);
         // Subtle 1-LSB deterministic dithering prevents 8-bit sky gradient banding
         float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
         gl_FragColor = vec4(col + vec3(dither), 1.0);
@@ -600,7 +712,8 @@ export function createMidnightStage3D(scene, plan) {
   });
   const skyPlane = new THREE.Mesh(new THREE.PlaneGeometry(90, 34), skyMat);
   skyPlane.position.set(0, 3.0, -34);
-  stageGroup.add(skyPlane);
+  farGroup.add(skyPlane);
+  const skyHandle = { mesh: skyPlane, uniforms: skyUniforms };
 
   // 2. Twinkling Starfield (soft circular star orbs, zero blocky square pixels)
   const starRng = mulberry32(101);
@@ -637,7 +750,7 @@ export function createMidnightStage3D(scene, plan) {
     depthWrite: false,
   });
   const stars = new THREE.Points(starGeo, starMat);
-  stageGroup.add(stars);
+  farGroup.add(stars);
 
   // 3. Full Moon + Soft Multi-Layer Lunar Halo (upper-right matching world.py)
   const moonHaloTex = makeRadialSpriteTexture([
@@ -665,7 +778,7 @@ export function createMidnightStage3D(scene, plan) {
   moonHalo.scale.set(5.4, 5.4, 1);
   moonHalo.position.z = -0.1;
   moonGroup.add(moonDisc, moonHalo);
-  stageGroup.add(moonGroup);
+  farGroup.add(moonGroup);
 
   // 4. Crisp 6-Octave Procedural fBm Moonlit Nocturnal Clouds (GPU shader, zero blur/banding)
   const cloudUniforms = {
@@ -730,7 +843,12 @@ export function createMidnightStage3D(scene, plan) {
   });
   const cloudPlane = new THREE.Mesh(new THREE.PlaneGeometry(56, 15.5), cloudMat);
   cloudPlane.position.set(0, isPortrait ? 9.2 : 7.8, -27.5);
-  stageGroup.add(cloudPlane);
+  farGroup.add(cloudPlane);
+
+  const hazeLayers = createDepthHazeCurtains(farGroup, [
+    { z: -24.5, y: 2.3, w: 38, h: 7.2, color: 0x26315e, baseAlpha: 0.22 },
+    { z: -14.8, y: 1.5, w: 28, h: 4.8, color: 0x202c54, baseAlpha: 0.16 },
+  ]);
 
   // 5. Three-Layer Atmospheric Mountain Ranges + Valley Mist + Dense Layered Pine Forest
   const farMtn = buildMountainRibbon({
@@ -748,7 +866,7 @@ export function createMidnightStage3D(scene, plan) {
     rimStrength: 0.30,
   });
   farMtn.group.position.set(0, 0, -23.0);
-  stageGroup.add(farMtn.group);
+  farGroup.add(farMtn.group);
 
   // Mid-distance mountain ridge for clear 3-layer alpine depth
   const midMtn = buildMountainRibbon({
@@ -766,7 +884,7 @@ export function createMidnightStage3D(scene, plan) {
     rimStrength: 0.26,
   });
   midMtn.group.position.set(0, 0, -16.2);
-  stageGroup.add(midMtn.group);
+  midGroup.add(midMtn.group);
 
   // Luminous atmospheric valley mist separating mountains from the near pine hills
   const mistMat = new THREE.ShaderMaterial({
@@ -795,7 +913,7 @@ export function createMidnightStage3D(scene, plan) {
   });
   const mistBand = new THREE.Mesh(new THREE.PlaneGeometry(60, 5.2), mistMat);
   mistBand.position.set(0, 1.35, -13.2);
-  stageGroup.add(mistBand);
+  midGroup.add(mistBand);
 
   const nearHills = buildMountainRibbon({
     width: 68,
@@ -812,7 +930,7 @@ export function createMidnightStage3D(scene, plan) {
     rimStrength: 0.28,
   });
   nearHills.group.position.set(0, 0, -10.5);
-  stageGroup.add(nearHills.group);
+  midGroup.add(nearHills.group);
 
   const pineForest = buildPineForest(nearHills.pts, 0.15, 91);
   nearHills.group.add(pineForest);
@@ -825,11 +943,13 @@ export function createMidnightStage3D(scene, plan) {
     roughness: 0.68,
     metalness: 0.24,
     envMapIntensity: 0.55,
+    emissive: 0x10172b,
+    emissiveIntensity: 0.25,
   });
   const road = new THREE.Mesh(new THREE.PlaneGeometry(80, 28), roadMat);
   road.rotation.x = -Math.PI * 0.5;
   road.position.set(0, 0, 2.5);
-  stageGroup.add(road);
+  midGroup.add(road);
 
   // Subtle horizon curb line separating road & pine hills
   const curb = new THREE.Mesh(
@@ -838,7 +958,7 @@ export function createMidnightStage3D(scene, plan) {
   );
   curb.rotation.x = -Math.PI * 0.5;
   curb.position.set(0, 0.003, -2.55);
-  stageGroup.add(curb);
+  midGroup.add(curb);
 
   // Soft cyan wet-road reflection glow right underneath the robot's feet (moves 1:1 with robot!)
   const robotReflectTex = makeRadialSpriteTexture([
@@ -858,7 +978,7 @@ export function createMidnightStage3D(scene, plan) {
   );
   robotFloorGlow.rotation.x = -Math.PI * 0.5;
   robotFloorGlow.position.set(0, 0.005, 0.42);
-  stageGroup.add(robotFloorGlow);
+  midGroup.add(robotFloorGlow);
 
   // 7. True 3D Roadside Streetlamps + 2 Live Moving PointLights that bathe the robot in warm light!
   const lampHaloTex = makeRadialSpriteTexture([
@@ -878,7 +998,7 @@ export function createMidnightStage3D(scene, plan) {
   const lamps = lampSlots.map(() => {
     const l = buildStreetLamp(lampHaloTex, lampPoolTex);
     l.group.position.z = -1.65;
-    stageGroup.add(l.group);
+    midGroup.add(l.group);
     return l;
   });
 
@@ -919,7 +1039,7 @@ export function createMidnightStage3D(scene, plan) {
     depthWrite: false,
   });
   const fireflies = new THREE.Points(ffGeo, ffMat);
-  stageGroup.add(fireflies);
+  nearGroup.add(fireflies);
 
   // 9. Mode C (`ted_closeup`) Shallow-DOF Cinematic Bokeh Orbs + Background Softening Veil
   const bokehGroup = new THREE.Group();
@@ -970,13 +1090,21 @@ export function createMidnightStage3D(scene, plan) {
   bokehGroup.add(dofVeil);
   stageGroup.add(bokehGroup);
 
-  // Smooth mood color state
+  // Smooth mood color state (legacy fallback) + 4-state world lighting driver
   const curTop = MOOD_PRESETS.calm.skyTop.clone();
   const curMid = MOOD_PRESETS.calm.skyMid.clone();
   const curLow = MOOD_PRESETS.calm.skyLow.clone();
   const curFog = MOOD_PRESETS.calm.fog.clone();
   const curMist = MOOD_PRESETS.calm.mist.clone();
   const curLamp = MOOD_PRESETS.calm.lampTint.clone();
+  const cCloudLight = new THREE.Color();
+  const cCloudShade = new THREE.Color();
+  const lightingDriver = createWorldLightingDriver(FOREST_WORLD_PRESETS, {
+    scene,
+    sky: skyHandle,
+    hazeLayers,
+    floorMat: roadMat,
+  });
 
   // Deterministic lamp placement helper: guarantees no vertical lamp pole ever lands behind
   // the robot's head/shoulders at ANY speaking stop mark (`plan.stop_marks`)!
@@ -1004,26 +1132,68 @@ export function createMidnightStage3D(scene, plan) {
     return bestX;
   }
 
-  function update({ t, cx = 0, rx = 0, mouth = 0, prevMood = 'calm', curMood = 'calm', moodMix = 1.0, bokehStrength = 0.0 }) {
-    // 1. Mood-reactive sky & atmospheric lighting
-    const mA = MOOD_PRESETS[prevMood] || MOOD_PRESETS.calm;
-    const mB = MOOD_PRESETS[curMood] || MOOD_PRESETS.calm;
-    const k = clamp01(moodMix);
-    curTop.copy(mA.skyTop).lerp(mB.skyTop, k);
-    curMid.copy(mA.skyMid).lerp(mB.skyMid, k);
-    curLow.copy(mA.skyLow).lerp(mB.skyLow, k);
-    curFog.copy(mA.fog).lerp(mB.fog, k);
-    curMist.copy(mA.mist).lerp(mB.mist, k);
-    curLamp.copy(mA.lampTint).lerp(mB.lampTint, k);
+  function update({
+    t,
+    cx = 0,
+    rx = 0,
+    mouth = 0,
+    prevMood = 'calm',
+    curMood = 'calm',
+    moodMix = 1.0,
+    bokehStrength = 0.0,
+    worldState = null,
+    worldSpec = null,
+    showActor = true,
+    lights = null,
+    renderer = null,
+  }) {
+    // 1. World-state 4-act Oklch lighting (when world_timeline active) OR legacy mood presets
+    let depthM = 1.0;
+    let lampGain = 1.0;
+    let nearInt = 1.0;
+    if (worldState && worldState.active) {
+      const st = lightingDriver.apply({ worldState, worldSpec, showActor, lights, renderer });
+      nearGroup.visible = st.nearInt > 0.02;
+      midGroup.visible = st.midInt > 0.02;
+      farGroup.visible = st.farInt > 0.02;
+      depthM = st.depthM;
+      nearInt = st.nearInt;
+      lampGain = 0.86 + 0.14 * st.atm;
 
-    skyUniforms.uTop.value.copy(curTop);
-    skyUniforms.uMid.value.copy(curMid);
-    skyUniforms.uLow.value.copy(curLow);
-    scene.fog.color.copy(curFog);
-    mistMat.uniforms.uColor.value.copy(curMist);
+      curMist.copy(st.cAccent);
+      curLamp.copy(st.cPrimary);
+      mistMat.uniforms.uColor.value.copy(curMist);
+      lerpColorOklch(cCloudLight, st.pA.cloudLight, st.pB.cloudLight, st.k);
+      lerpColorOklch(cCloudShade, st.pA.cloudShade, st.pB.cloudShade, st.k);
+      cloudUniforms.uLight.value.copy(cCloudLight);
+      cloudUniforms.uShade.value.copy(cCloudShade);
+      roadMat.roughness = Math.max(0.46, Math.min(0.80, 0.68 - (st.floorReflGain - 1.0) * 0.14));
+      moonHalo.material.opacity = clamp01(0.92 - st.skyDim * 0.22);
+    } else {
+      const mA = MOOD_PRESETS[prevMood] || MOOD_PRESETS.calm;
+      const mB = MOOD_PRESETS[curMood] || MOOD_PRESETS.calm;
+      const k = clamp01(moodMix);
+      curTop.copy(mA.skyTop).lerp(mB.skyTop, k);
+      curMid.copy(mA.skyMid).lerp(mB.skyMid, k);
+      curLow.copy(mA.skyLow).lerp(mB.skyLow, k);
+      curFog.copy(mA.fog).lerp(mB.fog, k);
+      curMist.copy(mA.mist).lerp(mB.mist, k);
+      curLamp.copy(mA.lampTint).lerp(mB.lampTint, k);
+
+      skyUniforms.uTop.value.copy(curTop);
+      skyUniforms.uMid.value.copy(curMid);
+      skyUniforms.uLow.value.copy(curLow);
+      skyUniforms.uSkySafeDim.value = 0.0;
+      scene.fog.color.copy(curFog);
+      mistMat.uniforms.uColor.value.copy(curMist);
+      for (const hl of hazeLayers) {
+        hl.mat.color.copy(curFog);
+        hl.mat.opacity = hl.baseAlpha * 0.45;
+      }
+    }
 
     // 2. Parallax scrolling locked 1:1 to Steadicam `cx`!
-    cloudUniforms.uShift.value = cx * 0.008 + t * 0.0032;
+    cloudUniforms.uShift.value = cx * 0.008 + t * 0.0032 * depthM;
     farMtn.group.position.x = -((cx * 0.14) % 28);
     midMtn.group.position.x = -((cx * 0.26) % 24);
     nearHills.group.position.x = -((cx * 0.42) % 20);
@@ -1039,7 +1209,7 @@ export function createMidnightStage3D(scene, plan) {
       lamps[i].group.position.x = screenX;
       lamps[i].halo.material.color.copy(curLamp);
       lamps[i].coneMat.uniforms.uColor.value.copy(curLamp);
-      const pulse = 0.94 + 0.06 * Math.sin(t * 2.1 + i * 1.7);
+      const pulse = 0.94 + 0.06 * Math.sin(t * 2.1 * depthM + i * 1.7);
       lamps[i].halo.scale.set(1.05 * pulse, 1.05 * pulse, 1);
       lampWorldPositions.push({
         dist: Math.abs(screenX - (rx - cx)),
@@ -1053,20 +1223,22 @@ export function createMidnightStage3D(scene, plan) {
       const target = lampWorldPositions[li];
       lampLights[li].position.set(target.x, target.y, target.z + 0.35);
       lampLights[li].color.copy(curLamp);
-      lampLights[li].intensity = 3.5 + 0.35 * Math.sin(t * 2.4 + li);
+      lampLights[li].intensity = (3.3 + 0.32 * Math.sin(t * 2.4 * depthM + li)) * lampGain;
     }
 
     // 4. Wet-asphalt cyan glow reflection tracks right under the robot's feet!
+    robotFloorGlow.visible = Boolean(showActor);
     robotFloorGlow.position.x = rx - cx;
     robotFloorGlow.material.opacity = 0.56 + 0.24 * mouth;
 
     // 5. Gentle fireflies drift
+    ffMat.opacity = clamp01(0.82 * nearInt);
     const posArr = ffGeo.attributes.position.array;
     for (let i = 0; i < ffCount; i++) {
       const f = ffBase[i];
       const rel = (((f.bx - cx * 0.72 + 8.0) % 16.0) + 16.0) % 16.0 - 8.0;
-      posArr[i * 3 + 0] = rel + Math.sin(t * f.sp + f.ph) * 0.22;
-      posArr[i * 3 + 1] = f.by + Math.cos(t * f.sp * 0.8 + f.ph) * 0.14;
+      posArr[i * 3 + 0] = rel + Math.sin(t * f.sp * depthM + f.ph) * 0.22;
+      posArr[i * 3 + 1] = f.by + Math.cos(t * f.sp * 0.8 * depthM + f.ph) * 0.14;
       posArr[i * 3 + 2] = f.bz;
     }
     ffGeo.attributes.position.needsUpdate = true;

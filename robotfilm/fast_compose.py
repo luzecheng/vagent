@@ -1120,6 +1120,88 @@ def build_sky_enable_expr(
     return "+".join(terms)
 
 
+def _append_actor_overlay_chain(
+    cmd: list[str],
+    chains: list[str],
+    cur_v: str,
+    next_idx: int,
+    actor_overlay: dict[str, Any],
+    *,
+    width: int,
+    height: int,
+    fps: int,
+    duration: float,
+    ref_size: tuple[int, int],
+    clip_start: float,
+    closing_fade: bool,
+) -> tuple[str, int]:
+    """Append a decoupled transparent RGBA foreground actor overlay (video or PNG sequence) onto *cur_v*."""
+    video_raw = actor_overlay.get("video")
+    frames_dir_raw = actor_overlay.get("frames_dir")
+    has_video = bool(video_raw and Path(str(video_raw)).is_file())
+    has_frames = bool(frames_dir_raw and Path(str(frames_dir_raw)).is_dir())
+    if not has_video and not has_frames:
+        return cur_v, next_idx
+
+    if has_video:
+        ov_seek = max(0.0, clip_start + float(actor_overlay.get("start_offset", 0.0)))
+        if ov_seek > 0.0:
+            cmd.extend(["-ss", f"{ov_seek:.3f}"])
+        cmd.extend(["-i", str(video_raw)])
+    else:
+        pattern = str(actor_overlay.get("pattern") or "frame_%05d.png")
+        start_num = int(actor_overlay.get("start_number", 0))
+        seq_fps = int(actor_overlay.get("fps", fps))
+        cmd.extend([
+            "-framerate", str(seq_fps),
+            "-start_number", str(start_num),
+            "-i", str(Path(str(frames_dir_raw)) / pattern),
+        ])
+
+    act_idx = next_idx
+    next_idx += 1
+
+    roi = actor_overlay.get("roi") if isinstance(actor_overlay.get("roi"), dict) else None
+    ref_w, ref_h = ref_size
+    if roi:
+        full_w = max(1, int(roi.get("full_w", ref_w)))
+        full_h = max(1, int(roi.get("full_h", ref_h)))
+        sx = width / float(full_w)
+        sy = height / float(full_h)
+        ox = int(round(float(roi.get("x", 0)) * sx))
+        oy = int(round(float(roi.get("y", 0)) * sy))
+        tw = int(round(float(roi.get("w", full_w)) * sx))
+        th = int(round(float(roi.get("h", full_h)) * sy))
+    else:
+        sx = width / max(1, ref_w)
+        sy = height / max(1, ref_h)
+        raw_x = actor_overlay.get("x", 0)
+        raw_y = actor_overlay.get("y", 0)
+        ox = int(round(raw_x * width)) if (isinstance(raw_x, float) and 0.0 <= raw_x <= 1.0) else int(round(float(raw_x) * sx))
+        oy = int(round(raw_y * height)) if (isinstance(raw_y, float) and 0.0 <= raw_y <= 1.0) else int(round(float(raw_y) * sy))
+        tw = int(round(float(actor_overlay["width"]) * sx)) if actor_overlay.get("width") is not None else None
+        th = int(round(float(actor_overlay["height"]) * sy)) if actor_overlay.get("height") is not None else None
+
+    act_filters: list[str] = ["format=rgba"]
+    if tw is not None and th is not None and (roi is None or abs(sx - 1.0) > 1e-3 or abs(sy - 1.0) > 1e-3):
+        act_filters.append(f"scale={max(2, tw & ~1)}:{max(2, th & ~1)}")
+    elif roi is None and (abs(sx - 1.0) > 1e-3 or abs(sy - 1.0) > 1e-3):
+        act_filters.append(f"scale=iw*{sx:.6f}:ih*{sy:.6f}")
+
+    alpha = float(actor_overlay.get("alpha", 1.0))
+    if alpha < 0.999:
+        act_filters.append(f"colorchannelmixer=aa={alpha:.3f}")
+    if closing_fade and duration >= 4.0:
+        out_st = max(0.0, duration - 0.65)
+        act_filters.append(f"fade=t=out:st={out_st:.3f}:d=0.650:alpha=1")
+
+    chains.append(f"[{act_idx}:v]{','.join(act_filters)}[act_ov]")
+    enable_raw = actor_overlay.get("enable")
+    enable_opt = f":enable='{enable_raw}'" if enable_raw else ""
+    chains.append(f"[{cur_v}][act_ov]overlay={ox}:{oy}:eof_action=pass:format=auto{enable_opt}[v_act]")
+    return "v_act", next_idx
+
+
 def build_fast3d_ffmpeg_cmd(
     *,
     stage_mp4: Path,
@@ -1131,6 +1213,7 @@ def build_fast3d_ffmpeg_cmd(
     expected_frames: int,
     duration: float,
     sky_overlay: dict[str, Any] | None = None,
+    actor_overlay: dict[str, Any] | None = None,
     ref_size: tuple[int, int] = (1080, 1920),
     sky_fade_in: tuple[float, float] = (0.0, 0.0),
     clip_start: float = 0.0,
@@ -1156,7 +1239,16 @@ def build_fast3d_ffmpeg_cmd(
     chains: list[str] = []
     cur_v = "0:v"
 
-    # 1. Optional transparent Manim sky stage overlay
+    # 0b. Optional decoupled transparent foreground actor overlay (below sky stage by default)
+    actor_z = str((actor_overlay or {}).get("z_order") or "below_sky").strip().lower()
+    if actor_overlay and actor_z != "above_sky":
+        cur_v, next_idx = _append_actor_overlay_chain(
+            cmd, chains, cur_v, next_idx, actor_overlay,
+            width=width, height=height, fps=fps, duration=duration,
+            ref_size=ref_size, clip_start=clip_start, closing_fade=closing_fade,
+        )
+
+    # 1. Optional transparent Manim / HTML5 sky stage overlay
     if sky_overlay and Path(sky_overlay["video"]).is_file():
         ov = sky_overlay
         ov_seek = max(0.0, clip_start + float(ov.get("start_offset", 0.0)))
@@ -1198,6 +1290,13 @@ def build_fast3d_ffmpeg_cmd(
         enable_opt = f":enable='{sky_enable}'" if sky_enable is not None else ""
         chains.append(f"[{cur_v}][sky_ov]overlay={ox}:{oy}:eof_action=pass:format=auto{enable_opt}[v_sky]")
         cur_v = "v_sky"
+
+    if actor_overlay and actor_z == "above_sky":
+        cur_v, next_idx = _append_actor_overlay_chain(
+            cmd, chains, cur_v, next_idx, actor_overlay,
+            width=width, height=height, fps=fps, duration=duration,
+            ref_size=ref_size, clip_start=clip_start, closing_fade=closing_fade,
+        )
 
     # 1b. Optional Mode A external full-screen editorial assets (HyperFrames / Vox evidence card / 4s GenAI Hero B-Roll)
     if layout_segments:
@@ -1399,6 +1498,7 @@ def compose_fast3d_mp4(
     closing_fade: bool = True,
     fast_hook: bool = False,
     layout_segments: list[dict[str, Any]] | None = None,
+    actor_overlay: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run the full Fast3D compositing stage (Cairo cover + Cairo subtitles + single FFmpeg HW mux)."""
     t0 = time.perf_counter()
@@ -1412,6 +1512,10 @@ def compose_fast3d_mp4(
     segments_in_clip_time = False
     if resolved_segments is None:
         plan_json = Path(stage_mp4).parent / "speech_plan.json"
+        if not plan_json.is_file():
+            alt_plan = Path(stage_mp4).with_suffix(".plan.json")
+            if alt_plan.is_file():
+                plan_json = alt_plan
         if plan_json.is_file():
             try:
                 plan_data = json.loads(plan_json.read_text(encoding="utf-8"))
@@ -1551,6 +1655,7 @@ def compose_fast3d_mp4(
             expected_frames=expected_frames,
             duration=duration,
             sky_overlay=getattr(film, "sky_overlay", None),
+            actor_overlay=actor_overlay,
             ref_size=ref_size,
             sky_fade_in=sky_fade_in,
             clip_start=clip_start,
@@ -1573,6 +1678,7 @@ def compose_fast3d_mp4(
                 expected_frames=expected_frames,
                 duration=duration,
                 sky_overlay=getattr(film, "sky_overlay", None),
+                actor_overlay=actor_overlay,
                 ref_size=ref_size,
                 sky_fade_in=sky_fade_in,
                 clip_start=clip_start,
@@ -1594,6 +1700,7 @@ def compose_fast3d_mp4(
         "unique_sub_cues": sub_info["unique_cues"],
         "has_cover": cover_info is not None,
         "has_sky_overlay": bool(getattr(film, "sky_overlay", None)),
+        "has_actor_overlay": bool(actor_overlay),
         "cover_s": round(t_cov - t0, 3),
         "subs_s": round(t_sub - t_cov, 3),
         "ffmpeg_s": round(t_end - t_sub, 3),

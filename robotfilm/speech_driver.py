@@ -39,6 +39,235 @@ LAYOUT_MODES = (
     "holo_split",    # Mode D: Over-the-Shoulder 3D Holographic Panel inside Three.js space
 )
 
+WORLD_LIGHTING_STATES = (
+    "establish_cool",   # Deep-space cool establishing key + crisp low haze
+    "tension_amber",    # Dramatic amber/coral conflict lighting + denser atmospheric fog
+    "revelation_gold",  # Breakthrough gold-cyan energy + elevated volumetric glow
+    "resolve_calm",     # Balanced soft blue-gold closing calm + light haze
+)
+
+_WORLD_LIGHTING_ALIASES: dict[str, str] = {
+    "establish_cool": "establish_cool",
+    "establish": "establish_cool",
+    "cool": "establish_cool",
+    "calm": "establish_cool",
+    "intro": "establish_cool",
+    "tension_amber": "tension_amber",
+    "tension": "tension_amber",
+    "amber": "tension_amber",
+    "warning": "tension_amber",
+    "alert": "tension_amber",
+    "risk": "tension_amber",
+    "revelation_gold": "revelation_gold",
+    "revelation": "revelation_gold",
+    "gold": "revelation_gold",
+    "clarity": "revelation_gold",
+    "climax": "revelation_gold",
+    "solution": "revelation_gold",
+    "resolve_calm": "resolve_calm",
+    "resolve": "resolve_calm",
+    "warm": "resolve_calm",
+    "outro": "resolve_calm",
+    "closing": "resolve_calm",
+}
+
+WORLD_CAMERA_RIGS = (
+    "wide_establish",  # Broad establishing framing + gentle drift
+    "orbit_drift",     # Subtle 3D orbital parallax arc revealing spatial depth
+    "dolly_focus",     # Smooth forward push-in focusing on mechanism / host
+    "low_hero",        # Subtle low-angle heroic framing for punchlines / closing
+)
+
+_WORLD_CAMERA_RIG_ALIASES: dict[str, str] = {
+    "wide_establish": "wide_establish",
+    "wide": "wide_establish",
+    "establish": "wide_establish",
+    "orbit_drift": "orbit_drift",
+    "orbit": "orbit_drift",
+    "drift": "orbit_drift",
+    "arc": "orbit_drift",
+    "dolly_focus": "dolly_focus",
+    "dolly": "dolly_focus",
+    "push": "dolly_focus",
+    "focus": "dolly_focus",
+    "low_hero": "low_hero",
+    "low": "low_hero",
+    "hero": "low_hero",
+    "closing": "low_hero",
+}
+
+WORLD_STATE_DEFAULTS: dict[str, dict[str, float]] = {
+    "establish_cool": {"atmosphere": 0.90, "depth_motion": 0.95},
+    "tension_amber": {"atmosphere": 1.22, "depth_motion": 1.18},
+    "revelation_gold": {"atmosphere": 1.05, "depth_motion": 1.12},
+    "resolve_calm": {"atmosphere": 0.78, "depth_motion": 0.82},
+}
+
+WORLD_CAMERA_CURVES = (
+    "ease_in_out",  # Smooth quintic ease-in-out transitions & camera travel
+    "linear",       # Constant-velocity linear drift
+    "sine",         # Gentle sinusoidal breathing & wave motion
+)
+
+_WORLD_CAMERA_CURVE_ALIASES: dict[str, str] = {
+    "ease_in_out": "ease_in_out",
+    "ease": "ease_in_out",
+    "smooth": "ease_in_out",
+    "smootherstep": "ease_in_out",
+    "linear": "linear",
+    "uniform": "linear",
+    "constant": "linear",
+    "sine": "sine",
+    "breath": "sine",
+    "breathing": "sine",
+}
+
+DEFAULT_WORLD_SPEC: dict[str, Any] = {
+    "background_only": False,
+    "show_actor": True,
+    "depth": {
+        "near_intensity": 1.0,
+        "mid_intensity": 1.0,
+        "far_intensity": 1.0,
+        "fog_strength": 1.0,
+        "rim_highlight": 1.0,
+        "floor_reflection": 1.0,
+        "shadow_lift": 0.08,
+    },
+    "camera": {
+        "curve": "ease_in_out",
+        "lock_framing": False,
+        "motion_scale": 1.0,
+        "breath_amp": 0.04,
+        "transition_s": 1.35,
+    },
+    "lighting": {
+        "transition_s": 1.35,
+        "pillar_smooth_s": 1.2,
+    },
+}
+
+
+def normalize_camera_curve(raw: Any) -> str | None:
+    key = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return _WORLD_CAMERA_CURVE_ALIASES.get(key)
+
+
+def build_world_spec(
+    world_theme: str,
+    beats_mod: Any = None,
+    *,
+    background_only: bool | None = None,
+    world_spec_override: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build normalized, parameter-driven ``world_spec`` dict controlling actor visibility, depth, lighting & camera."""
+    raw_beats_spec = None
+    if beats_mod is not None:
+        raw_beats_spec = getattr(beats_mod, "THREE3D_WORLD_SPEC", None)
+        if raw_beats_spec is None:
+            raw_beats_spec = getattr(beats_mod, "WORLD_SPEC", None)
+
+    merged_raw: dict[str, Any] = {}
+    if isinstance(raw_beats_spec, dict):
+        merged_raw.update(raw_beats_spec)
+    if isinstance(world_spec_override, dict):
+        for k, v in world_spec_override.items():
+            if isinstance(v, dict) and isinstance(merged_raw.get(k), dict):
+                sub = dict(merged_raw[k])
+                sub.update(v)
+                merged_raw[k] = sub
+            else:
+                merged_raw[k] = v
+
+    # Resolve foreground actor decoupling (`background_only` / `show_actor`)
+    if background_only is not None:
+        bg_only = bool(background_only)
+    elif "background_only" in merged_raw and merged_raw["background_only"] is not None:
+        bg_only = bool(merged_raw["background_only"])
+    elif "show_actor" in merged_raw and merged_raw["show_actor"] is not None:
+        bg_only = not bool(merged_raw["show_actor"])
+    elif beats_mod is not None and getattr(beats_mod, "THREE3D_BACKGROUND_ONLY", None) is not None:
+        bg_only = bool(getattr(beats_mod, "THREE3D_BACKGROUND_ONLY"))
+    elif beats_mod is not None and getattr(beats_mod, "THREE3D_SHOW_ACTOR", None) is not None:
+        bg_only = not bool(getattr(beats_mod, "THREE3D_SHOW_ACTOR"))
+    else:
+        bg_only = False
+
+    depth_in = merged_raw.get("depth") if isinstance(merged_raw.get("depth"), dict) else {}
+    d_def = DEFAULT_WORLD_SPEC["depth"]
+    depth = {
+        "near_intensity": round(_clamp_float(depth_in.get("near_intensity"), 0.0, 2.0, d_def["near_intensity"]), 3),
+        "mid_intensity": round(_clamp_float(depth_in.get("mid_intensity"), 0.0, 2.0, d_def["mid_intensity"]), 3),
+        "far_intensity": round(_clamp_float(depth_in.get("far_intensity"), 0.0, 2.0, d_def["far_intensity"]), 3),
+        "fog_strength": round(_clamp_float(depth_in.get("fog_strength"), 0.2, 2.0, d_def["fog_strength"]), 3),
+        "rim_highlight": round(_clamp_float(depth_in.get("rim_highlight"), 0.0, 2.0, d_def["rim_highlight"]), 3),
+        "floor_reflection": round(_clamp_float(depth_in.get("floor_reflection"), 0.0, 2.0, d_def["floor_reflection"]), 3),
+        "shadow_lift": round(_clamp_float(depth_in.get("shadow_lift"), 0.0, 0.28, d_def["shadow_lift"]), 3),
+    }
+
+    cam_in = merged_raw.get("camera") if isinstance(merged_raw.get("camera"), dict) else {}
+    c_def = DEFAULT_WORLD_SPEC["camera"]
+    curve = normalize_camera_curve(cam_in.get("curve")) or c_def["curve"]
+    lock_framing = (
+        bool(cam_in["lock_framing"])
+        if ("lock_framing" in cam_in and cam_in["lock_framing"] is not None)
+        else bg_only
+    )
+    camera = {
+        "curve": curve,
+        "lock_framing": lock_framing,
+        "motion_scale": round(_clamp_float(cam_in.get("motion_scale"), 0.0, 1.8, c_def["motion_scale"]), 3),
+        "breath_amp": round(_clamp_float(cam_in.get("breath_amp"), 0.0, 0.25, c_def["breath_amp"]), 3),
+        "transition_s": round(_clamp_float(cam_in.get("transition_s"), 0.2, 3.0, c_def["transition_s"]), 3),
+    }
+
+    light_in = merged_raw.get("lighting") if isinstance(merged_raw.get("lighting"), dict) else {}
+    l_def = DEFAULT_WORLD_SPEC["lighting"]
+    lighting = {
+        "transition_s": round(_clamp_float(light_in.get("transition_s"), 0.2, 3.0, l_def["transition_s"]), 3),
+        "pillar_smooth_s": round(_clamp_float(light_in.get("pillar_smooth_s"), 0.2, 3.0, l_def["pillar_smooth_s"]), 3),
+    }
+
+    return {
+        "theme": world_theme,
+        "background_only": bg_only,
+        "show_actor": not bg_only,
+        "depth": depth,
+        "camera": camera,
+        "lighting": lighting,
+    }
+
+_RE_WORLD_TENSION_CUES = re.compile(
+    r"(?:万一|撬开|摧毁|风险|危机|破译|威胁|担心|漏洞|攻破|失效|脆弱|担忧|冲击|"
+    r"\b(?:threat|risk|destroy|break|crisis|worry|worried|vulnerable|attack|compromise|crack|fail)\b)",
+    re.I,
+)
+_RE_WORLD_REVELATION_CUES = re.compile(
+    r"(?:逃生舱|后量子|双锁|安全锁|椭圆曲线|数字签名|方案|升级|聪明|通道|防御|保护|机制|突破|关键在于|"
+    r"\b(?:solution|escape|post[- ]quantum|upgrade|protect|defense|clever|channel|mechanism|lock|dual|breakthrough)\b)",
+    re.I,
+)
+
+
+def normalize_lighting_state(raw: Any) -> str | None:
+    key = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return _WORLD_LIGHTING_ALIASES.get(key)
+
+
+def normalize_camera_rig(raw: Any) -> str | None:
+    key = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return _WORLD_CAMERA_RIG_ALIASES.get(key)
+
+
+def _clamp_float(val: Any, lo: float, hi: float, default: float) -> float:
+    try:
+        v = float(val)
+        if not math.isfinite(v):
+            return default
+        return max(lo, min(hi, v))
+    except (TypeError, ValueError):
+        return default
+
 _LAYOUT_MODE_ALIASES: dict[str, str] = {
     "editorial": "editorial",
     "mode_a": "editorial",
@@ -415,6 +644,258 @@ def plan_layout_modes(
                 seg["transition_dur"] = ps["transition_dur"]
             segments.append(seg)
     return segments
+
+
+def _derive_default_world_state(
+    idx: int,
+    n_shots: int,
+    plan_shot: dict[str, Any],
+    raw_shot: dict[str, Any],
+    beat: dict[str, Any],
+    *,
+    has_sky_overlay: bool,
+) -> dict[str, Any]:
+    """Deterministically derive a coherent lighting/camera/depth state for one shot."""
+    layout_mode = str(plan_shot.get("layout_mode") or "sky_stage")
+    framing = str(plan_shot.get("framing") or "stage")
+    archetype = str(plan_shot.get("archetype") or "")
+    beat_mood = str(beat.get("mood") or "").strip().lower()
+    text = " ".join(
+        str(raw_shot.get(k) or "")
+        for k in ("act", "narration", "narration_en", "text", "line", "quote")
+    )
+
+    # 1. Lighting state arc: establish -> tension / revelation -> resolve
+    if idx == 0 and beat_mood != "tension":
+        lighting = "establish_cool"
+    elif idx == n_shots - 1 and n_shots >= 2 and beat_mood != "tension":
+        lighting = "resolve_calm"
+    elif beat_mood == "tension" or archetype == "empathy_shrug" or _RE_WORLD_TENSION_CUES.search(text):
+        lighting = "tension_amber"
+    elif beat_mood == "clarity" or _RE_WORLD_REVELATION_CUES.search(text):
+        lighting = "revelation_gold"
+    elif beat_mood == "warm" or archetype == "chest_sincere":
+        lighting = "resolve_calm"
+    else:
+        frac = idx / max(1, n_shots - 1)
+        if frac < 0.28:
+            lighting = "establish_cool"
+        elif frac < 0.78:
+            lighting = "revelation_gold"
+        else:
+            lighting = "resolve_calm"
+
+    # 2. Camera rig arc matching framing & layout safety
+    if layout_mode == "editorial":
+        camera_rig = "wide_establish"
+    elif idx == n_shots - 1 and n_shots >= 2:
+        camera_rig = "low_hero"
+    elif idx == 0:
+        camera_rig = "wide_establish"
+    elif framing in {"medium", "closeup"} or layout_mode == "ted_closeup":
+        camera_rig = "dolly_focus"
+    elif lighting == "tension_amber":
+        camera_rig = "dolly_focus"
+    else:
+        camera_rig = "orbit_drift" if (idx % 2 == 1) else "dolly_focus"
+
+    # 3. Atmosphere, depth motion & sky-zone legibility protection
+    base = WORLD_STATE_DEFAULTS[lighting]
+    if layout_mode == "editorial":
+        sky_safe_dim = 0.0
+    elif has_sky_overlay and layout_mode in {"sky_stage", "ted_closeup"}:
+        sky_safe_dim = 0.72
+    else:
+        sky_safe_dim = 0.25
+
+    return {
+        "lighting_state": lighting,
+        "camera_rig": camera_rig,
+        "atmosphere": base["atmosphere"],
+        "depth_motion": base["depth_motion"],
+        "sky_safe_dim": sky_safe_dim,
+        "transition_s": 0.0 if idx == 0 else 0.85,
+    }
+
+
+def _lookup_episode_world_override(
+    world_overrides: Any,
+    sid: int,
+    idx: int,
+) -> Any:
+    if isinstance(world_overrides, dict):
+        if sid in world_overrides:
+            return world_overrides[sid]
+        if str(sid) in world_overrides:
+            return world_overrides[str(sid)]
+    elif isinstance(world_overrides, (list, tuple)) and idx < len(world_overrides):
+        return world_overrides[idx]
+    return None
+
+
+def _merge_world_override(base: dict[str, Any], raw: Any) -> tuple[dict[str, Any], bool]:
+    """Apply an explicit string or dict world-state override onto *base*; return (merged, explicit_transition)."""
+    out = dict(base)
+    explicit_transition = False
+    if raw is None:
+        return out, explicit_transition
+    if isinstance(raw, str):
+        norm_light = normalize_lighting_state(raw)
+        if norm_light is not None:
+            out["lighting_state"] = norm_light
+            d = WORLD_STATE_DEFAULTS[norm_light]
+            out["atmosphere"] = d["atmosphere"]
+            out["depth_motion"] = d["depth_motion"]
+        return out, explicit_transition
+    if not isinstance(raw, dict):
+        return out, explicit_transition
+
+    if raw.get("lighting_state") is not None or raw.get("lighting") is not None:
+        norm_light = normalize_lighting_state(raw.get("lighting_state") or raw.get("lighting"))
+        if norm_light is not None:
+            out["lighting_state"] = norm_light
+            d = WORLD_STATE_DEFAULTS[norm_light]
+            if raw.get("atmosphere") is None:
+                out["atmosphere"] = d["atmosphere"]
+            if raw.get("depth_motion") is None:
+                out["depth_motion"] = d["depth_motion"]
+    if raw.get("camera_rig") is not None or raw.get("camera") is not None:
+        norm_cam = normalize_camera_rig(raw.get("camera_rig") or raw.get("camera"))
+        if norm_cam is not None:
+            out["camera_rig"] = norm_cam
+    if raw.get("atmosphere") is not None:
+        out["atmosphere"] = _clamp_float(raw["atmosphere"], 0.2, 1.6, out["atmosphere"])
+    if raw.get("depth_motion") is not None:
+        out["depth_motion"] = _clamp_float(raw["depth_motion"], 0.4, 1.6, out["depth_motion"])
+    if raw.get("sky_safe_dim") is not None:
+        out["sky_safe_dim"] = _clamp_float(raw["sky_safe_dim"], 0.0, 1.0, out["sky_safe_dim"])
+    trans_raw = raw.get("transition_s") if raw.get("transition_s") is not None else raw.get("world_transition_s")
+    if trans_raw is not None:
+        out["transition_s"] = _clamp_float(trans_raw, 0.0, 2.5, out["transition_s"])
+        explicit_transition = True
+    return out, explicit_transition
+
+
+def build_world_timeline(
+    plan_shots: list[dict[str, Any]],
+    shots_raw: list[dict[str, Any]],
+    beats_list: list[dict[str, Any]],
+    *,
+    duration: float,
+    beats_mod: Any = None,
+    has_sky_overlay: bool = True,
+    default_transition_s: float = 1.35,
+) -> list[dict[str, Any]]:
+    """Build contiguous structured 3D background world-state timeline & annotate each shot.
+
+    Priority per shot:
+      1. Explicit per-beat ``world_state`` dict/str or flat beat keys (``lighting_state``, ``camera_rig``, ...)
+      2. Episode-level ``THREE3D_WORLD_STATES`` / ``WORLD_STATES`` in ``beats.py``
+      3. Deterministic narrative/layout-aware defaults (zero config needed for existing episodes)
+    """
+    n_shots = max(1, len(plan_shots))
+    ep_overrides = None
+    if beats_mod is not None:
+        ep_overrides = getattr(beats_mod, "THREE3D_WORLD_STATES", None)
+        if ep_overrides is None:
+            ep_overrides = getattr(beats_mod, "WORLD_STATES", None)
+
+    raw_segments: list[dict[str, Any]] = []
+    for idx, ps in enumerate(plan_shots):
+        raw = shots_raw[idx] if idx < len(shots_raw) else {}
+        beat = beats_list[idx] if idx < len(beats_list) else {}
+        sid = int(ps.get("id", idx + 1))
+
+        state = _derive_default_world_state(
+            idx, n_shots, ps, raw, beat, has_sky_overlay=has_sky_overlay
+        )
+        ep_ov = _lookup_episode_world_override(ep_overrides, sid, idx)
+        state, exp_tr_ep = _merge_world_override(state, ep_ov)
+        state, exp_tr_ws = _merge_world_override(state, beat.get("world_state"))
+        flat_keys = {
+            k: beat[k]
+            for k in (
+                "lighting_state",
+                "camera_rig",
+                "atmosphere",
+                "depth_motion",
+                "sky_safe_dim",
+                "world_transition_s",
+            )
+            if k in beat and beat[k] is not None
+        }
+        state, exp_tr_flat = _merge_world_override(state, flat_keys if flat_keys else None)
+        explicit_tr = exp_tr_ep or exp_tr_ws or exp_tr_flat
+
+        st = max(0.0, float(ps.get("start", 0.0)))
+        en = max(st, float(ps.get("end", duration)))
+        seg_dur = max(0.05, en - st)
+        if idx == 0 and not explicit_tr:
+            tr_s = 0.0
+        else:
+            raw_tr = state["transition_s"] if explicit_tr else float(default_transition_s)
+            tr_s = _clamp_float(
+                raw_tr,
+                0.0 if idx == 0 else 0.2,
+                min(3.0, max(0.2, seg_dur * 0.65)),
+                float(default_transition_s),
+            )
+
+        clean_state = {
+            "lighting_state": state["lighting_state"],
+            "camera_rig": state["camera_rig"],
+            "atmosphere": round(float(state["atmosphere"]), 3),
+            "depth_motion": round(float(state["depth_motion"]), 3),
+            "sky_safe_dim": round(float(state["sky_safe_dim"]), 3),
+            "transition_s": round(float(tr_s), 3),
+        }
+        ps["world_state"] = dict(clean_state)
+        raw_segments.append({
+            "start": round(st, 4),
+            "end": round(en, 4),
+            "shot_ids": [sid],
+            **clean_state,
+        })
+
+    if not raw_segments:
+        d = WORLD_STATE_DEFAULTS["establish_cool"]
+        return [{
+            "start": 0.0,
+            "end": round(float(duration), 4),
+            "shot_ids": [1],
+            "lighting_state": "establish_cool",
+            "camera_rig": "wide_establish",
+            "atmosphere": d["atmosphere"],
+            "depth_motion": d["depth_motion"],
+            "sky_safe_dim": 0.72 if has_sky_overlay else 0.25,
+            "transition_s": 0.0,
+        }]
+
+    # Enforce strict temporal contiguity [0.0 .. duration] with zero gaps/overlaps
+    raw_segments[0]["start"] = 0.0
+    for i in range(1, len(raw_segments)):
+        prev_end = raw_segments[i - 1]["end"]
+        cur_start = raw_segments[i]["start"]
+        if abs(cur_start - prev_end) > 1e-4:
+            raw_segments[i]["start"] = prev_end
+        if raw_segments[i]["end"] < raw_segments[i]["start"]:
+            raw_segments[i]["end"] = raw_segments[i]["start"]
+    dur_r = round(float(duration), 4)
+    if raw_segments[-1]["end"] < dur_r:
+        raw_segments[-1]["end"] = dur_r
+    elif raw_segments[-1]["end"] > dur_r and dur_r > raw_segments[-1]["start"]:
+        raw_segments[-1]["end"] = dur_r
+
+    # Merge contiguous segments that share identical visual state
+    merged: list[dict[str, Any]] = []
+    state_keys = ("lighting_state", "camera_rig", "atmosphere", "depth_motion", "sky_safe_dim")
+    for seg in raw_segments:
+        if merged and all(merged[-1][k] == seg[k] for k in state_keys):
+            merged[-1]["end"] = seg["end"]
+            merged[-1]["shot_ids"].extend(seg["shot_ids"])
+        else:
+            merged.append(seg)
+    return merged
 
 
 def apply_hero_broll_to_layout_segments(
@@ -1103,6 +1584,8 @@ def build_speech_plan(
     clip_start: float = 0.0,
     episode_folder: Path | None = None,
     fast_hook: bool = False,
+    background_only: bool | None = None,
+    world_spec: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build a complete deterministic 3D storytelling plan JSON dict for Three.js."""
     duration = float(timeline.get("duration") or 0.0)
@@ -1118,14 +1601,29 @@ def build_speech_plan(
     if default_framing not in {"stage", "medium", "closeup"}:
         default_framing = "stage" if has_sky_overlay else "closeup"
 
+    world_theme = resolve_episode_world_theme(timeline, beats_mod, episode_folder)
+    resolved_world_spec = build_world_spec(
+        world_theme,
+        beats_mod,
+        background_only=background_only,
+        world_spec_override=world_spec,
+    )
+    bg_only_on = bool(resolved_world_spec["background_only"])
+    lock_framing_on = bool(resolved_world_spec["camera"]["lock_framing"])
+
     fast_hook_on = bool(fast_hook or getattr(beats_mod, "FAST_HOOK", False))
     walk_in_enabled = (
         (not fast_hook_on)
+        and (not bg_only_on)
         and bool(getattr(beats_mod, "THREE3D_WALK_IN", default_framing == "stage"))
         and clip_start <= 0.05
     )
-    pace_enabled = bool(getattr(beats_mod, "THREE3D_PACE", default_framing == "stage"))
-    auto_closeups = bool(getattr(beats_mod, "THREE3D_CLOSEUPS", default_framing == "stage"))
+    pace_enabled = (not bg_only_on) and bool(getattr(beats_mod, "THREE3D_PACE", default_framing == "stage"))
+    auto_closeups = (
+        (not bg_only_on)
+        and (not lock_framing_on)
+        and bool(getattr(beats_mod, "THREE3D_CLOSEUPS", default_framing == "stage"))
+    )
     multi_layout = bool(getattr(beats_mod, "THREE3D_LAYOUT_MODES", getattr(beats_mod, "MULTI_LAYOUT", False)))
     # Also auto-enable multi-layout if any shot explicitly specifies `layout_mode`
     if isinstance(beats_raw, dict) and any(
@@ -1226,7 +1724,6 @@ def build_speech_plan(
         })
 
     cover_title = str((timeline.get("cover") or {}).get("title") or timeline.get("title") or "").strip()
-    world_theme = resolve_episode_world_theme(timeline, beats_mod, episode_folder)
     layout_segments = plan_layout_modes(
         plan_shots,
         shots_raw,
@@ -1235,6 +1732,15 @@ def build_speech_plan(
         multi_layout=multi_layout,
         fast_hook=fast_hook_on,
         cover_title=cover_title,
+    )
+    world_timeline = build_world_timeline(
+        plan_shots,
+        shots_raw,
+        beats_list,
+        duration=duration,
+        beats_mod=beats_mod,
+        has_sky_overlay=bool(has_sky_overlay),
+        default_transition_s=float(resolved_world_spec["lighting"]["transition_s"]),
     )
 
     rel_cover_end = (0.78 if fast_hook_on else max(0.0, float(cover_end) - float(clip_start)))
@@ -1269,6 +1775,8 @@ def build_speech_plan(
         "fast_hook": bool(fast_hook_on),
         "default_framing": default_framing,
         "world_theme": world_theme,
+        "world_spec": resolved_world_spec,
+        "world_timeline": world_timeline,
         "multi_layout_enabled": bool(multi_layout),
         "layout_segments": layout_segments,
         "walk_in_enabled": bool(walk_in_enabled),

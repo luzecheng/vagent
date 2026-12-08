@@ -54,6 +54,7 @@ function parseArgs(argv) {
     outDir: null,
     stageMp4: null,
     stageWorld: false,
+    backgroundOnly: null,
     jpegQuality: 92,
     width: 1080,
     height: 1920,
@@ -77,6 +78,12 @@ function parseArgs(argv) {
     } else if (a === '--stage-world') {
       opts.stageWorld = true;
       opts.transparent = false;
+    } else if (a === '--background-only') {
+      opts.backgroundOnly = true;
+      opts.stageWorld = true;
+      opts.transparent = false;
+    } else if (a === '--show-actor') {
+      opts.backgroundOnly = false;
     } else if (a === '--jpeg-quality') {
       opts.jpegQuality = Math.max(75, Math.min(98, Number(argv[++i]) || 92));
     } else if (a === '--width') opts.width = Number(argv[++i]);
@@ -299,9 +306,10 @@ async function runWorker(workerIdx, jobs, opts, port, progress, shardConfig = nu
       });
     }
 
+    const bgFlag = opts.backgroundOnly === true ? '&bg_only=1' : (opts.backgroundOnly === false ? '&show_actor=1' : '');
     const url =
       `http://127.0.0.1:${port}/engine/index.html?w=${opts.width}&h=${opts.height}` +
-      `&transparent=${opts.transparent ? 1 : 0}&stage=${opts.stageWorld ? 1 : 0}&plan=/__plan.json`;
+      `&transparent=${opts.transparent ? 1 : 0}&stage=${opts.stageWorld ? 1 : 0}${bgFlag}&plan=/__plan.json`;
     await cdp.send('Page.navigate', { url });
 
     let ready = false;

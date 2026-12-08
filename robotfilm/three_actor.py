@@ -420,3 +420,230 @@ def prepare_three3d_stage_mp4(
     if not stage_mp4.is_file() or stage_mp4.stat().st_size < 10_000:
         raise RuntimeError(f"Three3D stage MP4 was not created: {stage_mp4}")
     return stage_mp4
+
+
+def adjust_world_spec_for_stability(
+    plan: dict[str, Any],
+    stability_report: dict[str, Any],
+) -> tuple[dict[str, Any], list[str]]:
+    """Return a deep-copied plan with bounded World Spec adjustments addressing stability QA issues."""
+    updated = json.loads(json.dumps(plan))
+    ws = updated.setdefault("world_spec", {})
+    depth = ws.setdefault("depth", {})
+    camera = ws.setdefault("camera", {})
+    lighting = ws.setdefault("lighting", {})
+    adj = dict(stability_report.get("recommended_adjustments") or {})
+    notes: list[str] = []
+
+    if adj.get("camera_lock_framing"):
+        camera["lock_framing"] = True
+        camera["curve"] = "ease_in_out"
+        notes.append("camera.lock_framing=True, curve=ease_in_out")
+    if adj.get("camera_motion_scale_mult"):
+        cur = float(camera.get("motion_scale", 1.0))
+        nxt = round(max(0.35, min(1.8, cur * float(adj["camera_motion_scale_mult"]))), 3)
+        camera["motion_scale"] = nxt
+        notes.append(f"camera.motion_scale {cur:.2f}->{nxt:.2f}")
+    if adj.get("transition_s_mult"):
+        mult = float(adj["transition_s_mult"])
+        cur_ct = float(camera.get("transition_s", 1.35))
+        cur_lt = float(lighting.get("transition_s", 1.35))
+        cur_pt = float(lighting.get("pillar_smooth_s", 1.2))
+        camera["transition_s"] = round(min(2.6, max(0.4, cur_ct * mult)), 3)
+        lighting["transition_s"] = round(min(2.6, max(0.4, cur_lt * mult)), 3)
+        lighting["pillar_smooth_s"] = round(min(2.6, max(0.4, cur_pt * mult)), 3)
+        for seg in updated.get("world_timeline") or []:
+            if float(seg.get("start", 0.0)) > 0.0:
+                seg_dur = max(0.2, float(seg.get("end", 1.0)) - float(seg.get("start", 0.0)))
+                seg_tr = float(seg.get("transition_s", cur_lt))
+                seg["transition_s"] = round(min(2.6, seg_dur * 0.75, max(0.4, seg_tr * mult)), 3)
+        notes.append(f"transition_s {cur_lt:.2f}->{lighting['transition_s']:.2f}")
+    if adj.get("shadow_lift_delta"):
+        cur = float(depth.get("shadow_lift", 0.08))
+        nxt = round(min(0.26, cur + float(adj["shadow_lift_delta"])), 3)
+        depth["shadow_lift"] = nxt
+        notes.append(f"depth.shadow_lift {cur:.3f}->{nxt:.3f}")
+    if adj.get("floor_reflection_mult"):
+        cur = float(depth.get("floor_reflection", 1.0))
+        nxt = round(min(1.8, cur * float(adj["floor_reflection_mult"])), 3)
+        depth["floor_reflection"] = nxt
+        notes.append(f"depth.floor_reflection {cur:.2f}->{nxt:.2f}")
+    if adj.get("sky_safe_dim_delta"):
+        delta = float(adj["sky_safe_dim_delta"])
+        for seg in updated.get("world_timeline") or []:
+            cur_d = float(seg.get("sky_safe_dim", 0.72))
+            seg["sky_safe_dim"] = round(min(0.96, cur_d + delta), 3)
+        notes.append(f"sky_safe_dim +{delta:.2f}")
+    if adj.get("rim_highlight_mult"):
+        cur = float(depth.get("rim_highlight", 1.0))
+        nxt = round(max(0.45, cur * float(adj["rim_highlight_mult"])), 3)
+        depth["rim_highlight"] = nxt
+        notes.append(f"depth.rim_highlight {cur:.2f}->{nxt:.2f}")
+
+    return updated, notes
+
+
+def render_world_background_mp4(
+    plan: dict[str, Any],
+    out_mp4: Path,
+    *,
+    width: int = 1080,
+    height: int = 1920,
+    fps: int = 30,
+    jpeg_quality: int = 92,
+    show_actor: bool = False,
+    max_stability_retries: int = 1,
+    stability_thresholds: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Render a decoupled 3D background MP4 (actor hidden by default) with temporal stability QA & bounded auto-retry."""
+    from vagent.qa.look_metrics import evaluate_video_stability
+
+    if not RENDER_SCRIPT.is_file():
+        raise FileNotFoundError(f"Missing Three.js renderer: {RENDER_SCRIPT}")
+
+    out_mp4 = Path(out_mp4).resolve()
+    out_mp4.parent.mkdir(parents=True, exist_ok=True)
+    cur_plan = json.loads(json.dumps(plan))
+    ws = cur_plan.setdefault("world_spec", {})
+    ws["show_actor"] = bool(show_actor)
+    ws["background_only"] = not bool(show_actor)
+    if not show_actor:
+        ws.setdefault("camera", {})["lock_framing"] = True
+
+    thresholds = dict(stability_thresholds or {})
+    attempts: list[dict[str, Any]] = []
+    repaired = False
+    plan_path = out_mp4.with_suffix(".plan.json")
+
+    for attempt_idx in range(max(0, int(max_stability_retries)) + 1):
+        write_speech_plan(cur_plan, plan_path)
+        n_frames = int(cur_plan["n_frames"])
+        cmd = [
+            resolve_node_bin(),
+            str(RENDER_SCRIPT),
+            "--plan", str(plan_path),
+            "--stage-mp4", str(out_mp4),
+            "--background-only" if not show_actor else "--show-actor",
+            "--width", str(int(width)),
+            "--height", str(int(height)),
+            "--fps", str(int(fps)),
+            "--jpeg-quality", str(int(jpeg_quality)),
+            "--start-frame", "0",
+            "--end-frame", str(n_frames),
+        ]
+        subprocess.run(cmd, check=True)
+        if not out_mp4.is_file() or out_mp4.stat().st_size < 10_000:
+            raise RuntimeError(f"Three3D world background MP4 was not created: {out_mp4}")
+
+        stability = evaluate_video_stability(
+            out_mp4,
+            world_timeline=cur_plan.get("world_timeline"),
+            **thresholds,
+        )
+        rec = {
+            "attempt": attempt_idx + 1,
+            "ok": bool(stability["ok"]),
+            "metrics": stability["metrics"],
+            "issues": stability["issues"],
+            "adjustments": [],
+        }
+        attempts.append(rec)
+        if stability["ok"] or attempt_idx >= int(max_stability_retries):
+            return {
+                "mp4": out_mp4,
+                "plan_path": plan_path,
+                "stability": stability,
+                "attempts": attempts,
+                "repaired": repaired,
+                "world_spec": cur_plan.get("world_spec"),
+            }
+        # Save failed attempt snapshot for A/B inspection before retrying with adjusted parameters
+        fail_copy = out_mp4.with_name(f"{out_mp4.stem}_attempt{attempt_idx + 1}_failed{out_mp4.suffix}")
+        shutil.copy2(out_mp4, fail_copy)
+        cur_plan, notes = adjust_world_spec_for_stability(cur_plan, stability)
+        rec["adjustments"] = notes
+        repaired = True
+
+    raise RuntimeError("Unreachable retry loop termination")
+
+
+def prepare_world_background_mp4(
+    folder: Path,
+    timeline: dict[str, Any],
+    beats_mod: Any,
+    lang: str,
+    width: int,
+    height: int,
+    voice_wav: Path | None,
+    *,
+    fps: int = 30,
+    ground_y_ratio: float = 0.71,
+    has_sky_overlay: bool = True,
+    cover_end: float = 1.55,
+    clip_start: float = 0.0,
+    jpeg_quality: int = 92,
+    fast_hook: bool = False,
+    world_spec: dict[str, Any] | None = None,
+    max_stability_retries: int = 1,
+) -> dict[str, Any]:
+    """Cached episode-level pure 3D background renderer (actor hidden, stability QA + bounded auto-retry)."""
+    plan = build_speech_plan(
+        voice_wav,
+        timeline,
+        beats_mod,
+        fps=fps,
+        width=width,
+        height=height,
+        ground_y_ratio=ground_y_ratio,
+        has_sky_overlay=has_sky_overlay,
+        cover_end=cover_end,
+        clip_start=clip_start,
+        episode_folder=Path(folder),
+        fast_hook=fast_hook,
+        background_only=True,
+        world_spec=world_spec,
+    )
+    key = compute_cache_key(
+        plan,
+        width,
+        height,
+        fps,
+        roi={"x": 0, "y": 0, "w": int(width), "h": int(height)},
+    )
+    cache_root = Path(folder) / "robot2" / f"three3d_bg_cache_{lang}" / f"{key}_q{int(jpeg_quality)}"
+    cache_root.mkdir(parents=True, exist_ok=True)
+    bg_mp4 = cache_root / "world_bg_3d.mp4"
+    plan_path = bg_mp4.with_suffix(".plan.json")
+    report_path = cache_root / "stability_report.json"
+
+    if bg_mp4.is_file() and bg_mp4.stat().st_size > 10_000 and plan_path.is_file():
+        print(f"Three3D world_bg cache hit: {bg_mp4}", flush=True)
+        stability = None
+        if report_path.is_file():
+            try:
+                stability = json.loads(report_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                stability = None
+        return {
+            "mp4": bg_mp4,
+            "plan_path": plan_path,
+            "stability": stability,
+            "attempts": [],
+            "repaired": False,
+            "cache_hit": True,
+        }
+
+    res = render_world_background_mp4(
+        plan,
+        bg_mp4,
+        width=width,
+        height=height,
+        fps=fps,
+        jpeg_quality=jpeg_quality,
+        show_actor=False,
+        max_stability_retries=max_stability_retries,
+    )
+    if res.get("stability") is not None:
+        report_path.write_text(json.dumps(res["stability"], ensure_ascii=False, indent=2), encoding="utf-8")
+    res["cache_hit"] = False
+    return res

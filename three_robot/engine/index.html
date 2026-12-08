@@ -82,8 +82,19 @@
     scene.add(warmFill);
 
     const plan = await fetch(planUrl).then((r) => r.json());
+    const bgOnlyParam = params.get('bg_only');
+    const showActorParam = params.get('show_actor');
+    let showActor = true;
+    if (bgOnlyParam === '1' || showActorParam === '0') {
+      showActor = false;
+    } else if (showActorParam === '1' || bgOnlyParam === '0') {
+      showActor = true;
+    } else if (plan?.world_spec?.background_only === true || plan?.world_spec?.show_actor === false) {
+      showActor = false;
+    }
+
     let robotObj;
-    if (plan.glb_model) {
+    if (showActor && plan.glb_model) {
       try {
         robotObj = await loadCustomRobotGlb('/__custom_robot.glb');
       } catch (err) {
@@ -93,6 +104,7 @@
     } else {
       robotObj = createVagentRobotV2();
     }
+    robotObj.root.visible = showActor;
     scene.add(robotObj.root);
     const stageWorld = stageWorldMode ? createMidnightStage3D(scene, plan) : null;
     if (stageWorld) {
@@ -100,7 +112,7 @@
     }
     const holoPanel = createHoloPanelSystem(scene);
 
-    const lights = { keyLight, moonRim, warmFill };
+    const lights = { hemi, keyLight, moonRim, warmFill };
 
     function renderAt(t) {
       const state = applyEpisodeChoreography({
@@ -110,19 +122,27 @@
         camera,
         lights,
         transparent,
+        showActor,
       });
+      robotObj.root.visible = showActor;
       if (stageWorld && state) {
         const edW = state.modeWeights?.editorial || 0;
         stageWorld.group.visible = edW < 0.85;
         stageWorld.update({
           t: Number(t),
-          cx: state.st.cx,
-          rx: state.st.rx,
-          mouth: state.sp.mouth,
+          cx: showActor ? state.st.cx : 0.0,
+          rx: showActor ? state.st.rx : 0.0,
+          mouth: showActor ? state.sp.mouth : 0.0,
+          showActor,
           prevMood: state.prevMood,
           curMood: state.curMood,
           moodMix: state.moodMix,
-          bokehStrength: state.bokehStrength || 0.0,
+          bokehStrength: showActor ? (state.bokehStrength || 0.0) : 0.0,
+          worldState: state.worldState || null,
+          worldSpec: plan.world_spec || null,
+          lights,
+          camera,
+          renderer,
         });
       }
       if (holoPanel && state) {

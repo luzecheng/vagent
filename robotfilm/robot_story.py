@@ -46,7 +46,12 @@ from .puppet import ICE, _surface
 from .poses import resolve
 from .series_assets import validate as validate_series_assets
 from .walker import STAND, Walker, blend, blend_elastic, cutout, load_side_parts, walk_pose
-from .three_actor import Three3DActor, prepare_three3d_actor, prepare_three3d_stage_mp4
+from .three_actor import (
+    Three3DActor,
+    prepare_three3d_actor,
+    prepare_three3d_stage_mp4,
+    prepare_world_background_mp4,
+)
 from .fast_compose import compose_fast3d_mp4
 from .derivatives import generate_episode_derivatives
 from .world import HORIZON, WIDE, StoryWorld, World, layer_camera, soft_ellipse
@@ -2379,8 +2384,45 @@ def run_visual_preflight_gates(
                     "frame": slug,
                     "message": f"[{w_item['metric']}={w_item['value']}] {w_item['hint']}（{label}）",
                 })
+            # Sky-stage background readability guard (median luma is robust against bright foreground text)
+            if getattr(film, "sky_overlay", None) and float(m.get("skyZoneLumaP50", 0.0)) > 0.45:
+                warnings.append({
+                    "code": "BG_SKY_WASHED_OUT",
+                    "frame": slug,
+                    "message": (
+                        f"天空舞台区(y=385..985)背景中位亮度偏高 "
+                        f"(skyZoneLumaP50={m['skyZoneLumaP50']:.3f} > 0.45)，建议提高 sky_safe_dim（{label}）"
+                    ),
+                })
     except Exception:
         pass
+
+    # Gate 7: 3D World Background temporal stability & cross-act evolution summary (when cached)
+    world_bg_stability: dict | None = None
+    bg_cache_dir = Path(folder) / "robot2" / f"three3d_bg_cache_{lang}"
+    if bg_cache_dir.is_dir():
+        stab_files = sorted(
+            bg_cache_dir.glob("*/stability_report.json"),
+            key=lambda p: p.stat().st_mtime_ns,
+            reverse=True,
+        )
+        if stab_files:
+            try:
+                world_bg_stability = json.loads(stab_files[0].read_text(encoding="utf-8"))
+                hard_codes = {"adjacent_jump", "static_dead_screen", "overexposure", "black_crush"}
+                for iss in world_bg_stability.get("issues") or []:
+                    code = str(iss.get("code") or "unknown")
+                    entry = {
+                        "code": f"BG_STABILITY_{code.upper()}",
+                        "frame": "world_bg_3d",
+                        "message": f"@{iss.get('at_sec', 0)}s {iss.get('message', '')}",
+                    }
+                    if code in hard_codes:
+                        errors.append(entry)
+                    else:
+                        warnings.append(entry)
+            except (OSError, json.JSONDecodeError):
+                world_bg_stability = None
 
     return {
         "lang": lang,
@@ -2389,6 +2431,7 @@ def run_visual_preflight_gates(
         "warnings": warnings,
         "continuity": continuity,
         "look_metrics": look_metrics,
+        "world_bg_stability": world_bg_stability,
     }
 
 
@@ -2791,6 +2834,10 @@ def main(argv=None):
                     help="compositing pipeline: auto (uses fast3d for three3d unless beats.THREE3D_FULL_STAGE=False), "
                          "fast3d (unified Three.js 3D midnight stage + FFmpeg hardware fast compose), "
                          "or cairo (classic per-frame Cairo background compositor)")
+    ap.add_argument("--bg-layer-mode", choices=["auto", "unified", "bg_only", "decoupled"], default="auto",
+                    help="3D background composition mode: auto (respects beats.THREE3D_BACKGROUND_ONLY / THREE3D_DECOUPLED_BG), "
+                         "unified (default single-pass 3D stage+actor), bg_only (pure 3D background + sky/subtitles), "
+                         "or decoupled (pure 3D background + transparent RGBA foreground actor overlay)")
     ap.add_argument("--out-name", type=str, default=None,
                     help="optional custom output filename under <episode>/robot2/ (useful for A/B comparison clips)")
     ap.add_argument("--fast-hook", action=argparse.BooleanOptionalAction, default=None,
@@ -3096,16 +3143,57 @@ def _render(folder, args):
         if use_fast3d:
             ground_ratio = float(getattr(film, "ground", H * 0.71)) / max(1.0, float(getattr(film, "H", H)))
             cover_st, cover_dur = film._sky_overlay_cover_window()
-            print(f"rendering unified Three.js 3D Midnight Stage ({lang}, {W}x{H}@{fps}fps)...", flush=True)
-            stage_mp4 = prepare_three3d_stage_mp4(
-                folder, tl, beats, lang, W, H, source_voice,
-                fps=fps,
-                ground_y_ratio=ground_ratio,
-                has_sky_overlay=bool(getattr(film, "sky_overlay", None)),
-                cover_end=cover_st + cover_dur,
-                clip_start=clip_start,
-                fast_hook=use_fast_hook,
-            )
+            bg_mode = str(getattr(args, "bg_layer_mode", "auto") or "auto").lower()
+            if bg_mode == "auto":
+                if bool(getattr(beats, "THREE3D_DECOUPLED_BG", False)):
+                    bg_mode = "decoupled"
+                elif bool(getattr(beats, "THREE3D_BACKGROUND_ONLY", False)):
+                    bg_mode = "bg_only"
+                else:
+                    bg_mode = "unified"
+
+            actor_overlay_spec: dict[str, Any] | None = None
+            if bg_mode in {"bg_only", "decoupled"}:
+                print(f"rendering decoupled pure 3D World Background ({lang}, {W}x{H}@{fps}fps, mode={bg_mode})...", flush=True)
+                bg_res = prepare_world_background_mp4(
+                    folder, tl, beats, lang, W, H, source_voice,
+                    fps=fps,
+                    ground_y_ratio=ground_ratio,
+                    has_sky_overlay=bool(getattr(film, "sky_overlay", None)),
+                    cover_end=cover_st + cover_dur,
+                    clip_start=clip_start,
+                    fast_hook=use_fast_hook,
+                )
+                stage_mp4 = bg_res["mp4"]
+                if bg_mode == "decoupled":
+                    print(f"rendering transparent 3D foreground actor overlay ({lang}, {W}x{H}@{fps}fps)...", flush=True)
+                    fg_actor = prepare_three3d_actor(
+                        folder, tl, beats, lang, W, H, source_voice,
+                        fps=fps,
+                        ground_y_ratio=ground_ratio,
+                        has_sky_overlay=bool(getattr(film, "sky_overlay", None)),
+                        cover_end=cover_st + cover_dur,
+                        clip_start=clip_start,
+                        fast_hook=use_fast_hook,
+                    )
+                    actor_overlay_spec = {
+                        "frames_dir": str(fg_actor.cache_dir),
+                        "pattern": "frame_%05d.png",
+                        "fps": fps,
+                        "roi": fg_actor.roi,
+                        "z_order": "below_sky",
+                    }
+            else:
+                print(f"rendering unified Three.js 3D Midnight Stage ({lang}, {W}x{H}@{fps}fps)...", flush=True)
+                stage_mp4 = prepare_three3d_stage_mp4(
+                    folder, tl, beats, lang, W, H, source_voice,
+                    fps=fps,
+                    ground_y_ratio=ground_ratio,
+                    has_sky_overlay=bool(getattr(film, "sky_overlay", None)),
+                    cover_end=cover_st + cover_dur,
+                    clip_start=clip_start,
+                    fast_hook=use_fast_hook,
+                )
             compose_film = (
                 Film(folder, tl, W, H, beats, lang, args.world, args.svg_diagrams,
                      director_plan_path, args.director_strategy_dispatch,
@@ -3128,6 +3216,7 @@ def _render(folder, args):
                 clip_start=clip_start,
                 closing_fade=bool(getattr(beats, "CLOSING_FADE", True)),
                 fast_hook=use_fast_hook,
+                actor_overlay=actor_overlay_spec,
             )
             print(
                 f"fast3d compose {lang}: codec={fast_stats['codec']}, subs={fast_stats['unique_sub_cues']} cues, "

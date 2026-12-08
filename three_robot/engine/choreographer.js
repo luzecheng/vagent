@@ -9,8 +9,137 @@ function smoothstep(e0, e1, x) {
   return t * t * (3 - 2 * t);
 }
 
+function smootherstep(e0, e1, x) {
+  const u = clamp01((x - e0) / Math.max(1e-6, e1 - e0));
+  return u * u * u * (u * (u * 6 - 15) + 10);
+}
+
+function evalCameraCurve(curve, u) {
+  const c = clamp01(u);
+  if (curve === 'linear') return c;
+  if (curve === 'sine') return 0.5 - 0.5 * Math.cos(Math.PI * c);
+  return c * c * c * (c * (c * 6 - 15) + 10);
+}
+
 function lerp(a, b, t) {
   return a + (b - a) * t;
+}
+
+const DEFAULT_WORLD_SEG = {
+  start: 0,
+  end: 9999,
+  lighting_state: 'establish_cool',
+  camera_rig: 'wide_establish',
+  atmosphere: 0.9,
+  depth_motion: 0.95,
+  sky_safe_dim: 0.72,
+  transition_s: 0.0,
+};
+
+function sampleWorldState(plan, t) {
+  const hasTimeline = Array.isArray(plan?.world_timeline) && plan.world_timeline.length > 0;
+  const timeline = hasTimeline ? plan.world_timeline : [DEFAULT_WORLD_SEG];
+  const spec = plan?.world_spec || {};
+  const camSpec = spec.camera || {};
+  const lightSpec = spec.lighting || {};
+  const curve = String(camSpec.curve || 'ease_in_out');
+
+  let idx = 0;
+  for (let i = 0; i < timeline.length; i++) {
+    if (t >= Number(timeline[i].start || 0)) idx = i;
+    else break;
+  }
+  const cur = timeline[idx] || DEFAULT_WORLD_SEG;
+  const prev = idx > 0 ? timeline[idx - 1] : cur;
+  const segStart = Number(cur.start || 0);
+  const segEnd = Math.max(segStart + 0.1, Number(cur.end || (plan?.duration || 10)));
+  const segDur = Math.max(0.1, segEnd - segStart);
+
+  const rawTr = Number(cur.transition_s ?? lightSpec.transition_s ?? 1.35);
+  const lightTr = Math.min(segDur * 0.85, Math.max(0.0, rawTr));
+  const camTr = Math.min(segDur * 0.85, Math.max(0.0, Number(camSpec.transition_s ?? rawTr)));
+  const pillarTr = Math.min(segDur * 0.90, Math.max(0.0, Number(lightSpec.pillar_smooth_s ?? rawTr)));
+
+  const blend = (idx === 0 || lightTr <= 0.001) ? 1.0 : evalCameraCurve(curve, (t - segStart) / lightTr);
+  const camBlend = (idx === 0 || camTr <= 0.001) ? 1.0 : evalCameraCurve(curve, (t - segStart) / camTr);
+  const pillarBlend = (idx === 0 || pillarTr <= 0.001) ? 1.0 : evalCameraCurve(curve, (t - segStart) / pillarTr);
+
+  const prevAtm = Number(prev.atmosphere ?? 0.9);
+  const curAtm = Number(cur.atmosphere ?? 0.9);
+  const prevDepth = Number(prev.depth_motion ?? 0.95);
+  const curDepth = Number(cur.depth_motion ?? 0.95);
+  const prevDim = Number(prev.sky_safe_dim ?? 0.72);
+  const curDim = Number(cur.sky_safe_dim ?? 0.72);
+  const totalDur = Math.max(0.5, Number(plan?.duration || 12.0));
+
+  return {
+    active: hasTimeline,
+    prevLighting: String(prev.lighting_state || 'establish_cool'),
+    curLighting: String(cur.lighting_state || 'establish_cool'),
+    prevRig: String(prev.camera_rig || 'wide_establish'),
+    curRig: String(cur.camera_rig || 'wide_establish'),
+    curve,
+    blend,
+    camBlend,
+    pillarBlend,
+    atmosphere: lerp(prevAtm, curAtm, blend),
+    depthMotion: lerp(prevDepth, curDepth, blend),
+    skySafeDim: lerp(prevDim, curDim, blend),
+    segElapsed: Math.max(0, t - segStart),
+    segProgress: clamp01((t - segStart) / segDur),
+    globalProgress: clamp01(t / totalDur),
+  };
+}
+
+function evalCameraRigOffset(rig, t, segProgress, globalProgress, isPortrait, curve, breathAmp) {
+  const s = isPortrait ? 1.0 : 0.75;
+  const gPush = evalCameraCurve(curve, globalProgress);
+  const segEased = evalCameraCurve(curve, segProgress);
+  const breathY = Math.sin(t * 0.65) * breathAmp * s;
+  const breathZ = Math.cos(t * 0.48) * breathAmp * 1.4 * s;
+  // Smooth global slow dolly-in across the whole clip (avoids sudden step zooms between shots)
+  const baseGlobalDz = lerp(0.32, -0.34, gPush) * s;
+
+  switch (rig) {
+    case 'orbit_drift': {
+      const ph = t * 0.36;
+      return {
+        dx: Math.sin(ph) * 0.56 * s,
+        dy: (0.03 + Math.sin(t * 0.28) * 0.04) * s + breathY,
+        dz: baseGlobalDz + (-0.08 + Math.cos(ph) * 0.10) * s + breathZ,
+        lookX: Math.sin(ph) * 0.08 * s,
+        lookY: 0.02 * s,
+      };
+    }
+    case 'dolly_focus': {
+      return {
+        dx: Math.sin(t * 0.28) * 0.14 * s,
+        dy: lerp(0.01, -0.04, segEased) * s + breathY,
+        dz: baseGlobalDz + lerp(0.02, -0.26, segEased) * s + breathZ,
+        lookX: Math.sin(t * 0.28) * 0.03 * s,
+        lookY: lerp(0.01, 0.05, segEased) * s,
+      };
+    }
+    case 'low_hero': {
+      return {
+        dx: Math.sin(t * 0.26) * 0.16 * s,
+        dy: lerp(-0.10, -0.18, segEased) * s + breathY,
+        dz: baseGlobalDz + lerp(-0.08, -0.22, segEased) * s + breathZ,
+        lookX: Math.sin(t * 0.26) * 0.04 * s,
+        lookY: lerp(0.08, 0.14, segEased) * s,
+      };
+    }
+    case 'wide_establish':
+    default: {
+      return {
+        dx: Math.sin(t * 0.24) * 0.12 * s,
+        dy: lerp(0.08, 0.02, segEased) * s + breathY,
+        dz: baseGlobalDz + lerp(0.20, 0.02, segEased) * s + breathZ,
+        lookX: 0.0,
+        lookY: lerp(0.03, 0.01, segEased) * s,
+      };
+    }
+  }
 }
 
 function sampleSpeech(plan, t) {
@@ -485,7 +614,7 @@ function evalSemanticCue(plan, t, sp, peak) {
  * - Layers subtitle/keyframe semantic gestures (`compare_ab`, `think_temple`, `sky_guide`, etc.)
  *   with expressive Pixar eyebrows, articulated index finger, and springy crown antenna bounce!
  */
-export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) {
+export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights, showActor = true }) {
   const sp = sampleSpeech(plan, t);
   const peak = computePeakPulse(plan, t);
   const st = sampleStageTrack(plan, t);
@@ -704,13 +833,18 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
 
   // 6. Camera Framing (4-Mode Director: editorial | sky_stage | ted_closeup | holo_split)
   // Always smoothly pulls back to stage whenever walking (`prof > 0`) so foot-ground parallax stays 1:1!
+  // In `background_only` or `lock_framing` mode, lock framing cleanly to stage distance (zero sudden zoom-in!).
+  const camSpec = plan?.world_spec?.camera || {};
+  const lockFraming = (!showActor) || Boolean(camSpec.lock_framing);
   const framingScale = (f) => (f === 'closeup' ? 1.0 : f === 'medium' ? 0.52 : 0.0);
   const dollyMix = mix;
-  const rawZoom = Math.max(
-    lerp(framingScale(prev.framing), framingScale(cur.framing), dollyMix),
-    tedW * 0.58,
-    holoW * 0.28
-  );
+  const rawZoom = lockFraming
+    ? 0.0
+    : Math.max(
+        lerp(framingScale(prev.framing), framingScale(cur.framing), dollyMix),
+        tedW * 0.58,
+        holoW * 0.28
+      );
   const zoom = rawZoom * standFactor;
 
   const isPortrait = (plan.height || 1920) > (plan.width || 1080);
@@ -779,9 +913,28 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
     });
   }
 
-  if (fx.contactShadow) fx.contactShadow.visible = zoom < 0.35 && edW < 0.25;
-  camera.position.set(holoOrbitX, camY, camZ + microDolly);
-  camera.lookAt(holoLookX, targetY, 0);
+  const worldState = sampleWorldState(plan, t);
+  const motionScale = Math.max(0.0, Math.min(1.8, Number(camSpec.motion_scale ?? 1.0)));
+  const breathAmp = Math.max(0.0, Math.min(0.25, Number(camSpec.breath_amp ?? 0.04)));
+  const rigA = evalCameraRigOffset(
+    worldState.prevRig, t, 1.0, worldState.globalProgress, isPortrait, worldState.curve, breathAmp
+  );
+  const rigB = evalCameraRigOffset(
+    worldState.curRig, t, worldState.segProgress, worldState.globalProgress, isPortrait, worldState.curve, breathAmp
+  );
+  const rigWeight = (worldState.active ? 1.0 : 0.0) * (1.0 - edW) * (1.0 - holoW * 0.65) * motionScale;
+  const orbitWalkDamp = showActor ? lerp(1.0, 0.38, prof) : 1.0;
+  const rigDx = lerp(rigA.dx, rigB.dx, worldState.camBlend) * rigWeight * orbitWalkDamp;
+  const rigDy = lerp(rigA.dy, rigB.dy, worldState.camBlend) * rigWeight;
+  const rigDz = lerp(rigA.dz, rigB.dz, worldState.camBlend) * rigWeight;
+  const rigLookX = lerp(rigA.lookX, rigB.lookX, worldState.camBlend) * rigWeight * orbitWalkDamp;
+  const rigLookY = lerp(rigA.lookY, rigB.lookY, worldState.camBlend) * rigWeight;
+
+  if (fx.contactShadow) fx.contactShadow.visible = showActor && zoom < 0.35 && edW < 0.25;
+  const baseOrbitX = showActor ? holoOrbitX : 0.0;
+  const baseLookX = showActor ? holoLookX : 0.0;
+  camera.position.set(baseOrbitX + rigDx, camY + rigDy, camZ + microDolly + rigDz);
+  camera.lookAt(baseLookX + rigLookX, targetY + rigLookY, 0);
 
   return {
     st,
@@ -795,5 +948,6 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights }) 
     activeHoloCard,
     activeEditorialCard,
     curShot: cur,
+    worldState,
   };
 }
