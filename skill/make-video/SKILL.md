@@ -156,7 +156,7 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
        1. **Broadcast Voice (`-16 LUFS`, `BROADCAST_VOICE_POLISH = True`)**: gentle high-pass (`75Hz`) + broadcast compressor + De-esser (`7.6kHz` sibilance control) before exact 2-pass `-16.0 LUFS` loudnorm.
        2. **Semantic Foley SFX (`MICRO_SFX = True`, `robotfilm/sfx/`)**: studio Foley library (`paper_turn`, `highlighter_sweep`, `key_tap`, `glass_tap`, `sub_drop`, plus `pop`, `click`, `chime`, `whoosh-short`, `impact-bass-1`) auto-mapped from `HERO_BROLL`, `EVIDENCE_CARDS`, Mode D `holo_split`, `manim_sky_<lang>.py`, or explicit `SFX_EVENTS`, with automatic `-3 dB` voice-aware ducking and **`0.25s` pre-quote breath vacuum (`BREATH_VACUUM = True`, `-18 dB`)** before golden soul quotes.
        3. **Optional Spatial Room Tone (`ROOM_TONE = False` default; opt-in `"auto"|theme`, `-30 LUFS`, zero melody)**: disabled by default for studio-clean spoken narration (avoids synthetic rain/hiss noise); opt in per episode with `ROOM_TONE = "auto"` or a specific theme when desired. **Never enable background music (`audio.music: false`, never set `AMBIENT_MUSIC = True`)**.
-     - **Word-Synced Kinetic Captions (`KINETIC_CAPTIONS = True`, default when Whisper `units` exist in `timeline*.json`)**: `robotfilm/fast_compose.py` aligns every spoken word/phrase to Whisper millisecond `units`, highlighting the active word with a restrained `1.08×` champagne-gold elastic scale-up + glow inside the frosted-glass capsule, and automatically switching to **borderless high-contrast embossed display type** for `quote` lines and numeric/date punches.
+     - **Clean Static Borderless Subtitles (`KINETIC_CAPTIONS = False`, `SUBTITLE_PANEL = False`, locked default)**: Render crisp, static white-with-gold-highlight outlined subtitles directly over the scene with **no dark capsule/panel box** and **no kinetic word-pop / moving-pill / slide animation**. (Only enable `KINETIC_CAPTIONS = True` or `SUBTITLE_PANEL = True` if the user explicitly asks for them.)
 3. **Locked Voice, Global Sentence Cache & Fast Draft Channel.**
    - Always synthesize through `story.render <folder> --stills` using the machine's `config/local.yaml` (Chinese final: `CosyVoice 2`, `cv2:me`, `speed: 1.05`, fixed `seed: 42`, `keepalive_s: 3600` resident warm worker with cached prompt acoustic features, `instruct: "请用沉稳且富有感染力的语调表达"` with automatic Whisper ASR self-healing retry on nearby seeds; English: Kokoro `am_michael`, `speed: 1.0`).
    - **Global per-sentence audio cache (`<vagent>/.cache/tts/`)**: Every synthesized sentence is cached globally by `(provider, model, voice, speed, instruct, text)`. Re-rendering animations or editing 1 line hits the cache in **~0.1s** for all unchanged lines (never invalidated by `clean_output.py`, auto-invalidated only if `engines/prompts/me.wav` itself is replaced). Manage with `.venv/bin/vagent tts status | warmup | stop | cache`.
@@ -169,14 +169,14 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
      ACTOR = "three3d"              # locked default: Fast3D Full 3D Stage + Ceramic-White Commercial IP Robot
      THREE3D_FULL_STAGE = True      # locked default: unified WebGL 3D world + VideoToolbox pipe
      THREE3D_STYLE = "stage"        # "stage" (default) | "medium" | "closeup"
-     THREE3D_WALK_IN = True         # smooth forward road walk-in looking warmly at the audience
-     THREE3D_PACE = True            # always-forward zero-neck-twist strolling + subtitle-driven semantic gestures
+     THREE3D_WALK_IN = True         # smooth forward road walk-in (automatically disabled in `quantum_vault`, where robot stays standing stationary)
+     THREE3D_PACE = True            # always-forward strolling (automatically disabled in `quantum_vault`, where robot stays calmly standing in place)
      THREE3D_CLOSEUPS = True        # smooth TED-talk waist-up `medium` push-in on 1-2 stationary gold-quote climax shots
      THREE3D_LAYOUT_MODES = True    # 4-mode director layout auto-switching: editorial | sky_stage | ted_closeup | holo_split
-     THREE3D_WORLD_THEME = "auto"   # auto | midnight_forest | quantum_vault | rainy_metropolis | warm_atelier | editorial_studio | macro_warroom | zen_ink_pavilion | bio_horizon
-     SKY_ENGINE = "auto"            # dual-engine SKY_OVERLAY: auto ("hyperframes" glassmorphism: data_dashboard | timeline_stepper | dossier_card | causal_flywheel | checklist | compare | news_highlight | quote, harmonized to all 8 3D world themes; "manim" for math/fables)
+     THREE3D_WORLD_THEME = "auto"   # auto | midnight_forest | quantum_vault | rainy_metropolis | morning_metropolis | warm_atelier | editorial_studio | macro_warroom | zen_ink_pavilion | bio_horizon
+     SKY_ENGINE = "auto"            # dual-engine SKY_OVERLAY: auto ("hyperframes" glassmorphism harmonized to all 9 3D world themes; "manim" for math/fables)
      FAST_HOOK = True               # 0.3s crisp scroll-arresting opening entry (disable only if user requests slow lead-in)
-     KINETIC_CAPTIONS = True        # Remotion-style Moving Pill + Spring Popping Word + Opening 3s high-contrast gold hook punch (`KINETIC_CAPTION_STYLE = "moving_pill"`, `KINETIC_HOOK_PUNCH_S = 3.0`)
+     KINETIC_CAPTIONS = False       # locked default: static clean subtitles (NO kinetic word-pop / moving-pill animation)
      BROADCAST_VOICE_POLISH = True  # -16.0 LUFS broadcast compression + 7.6kHz De-esser
      ROOM_TONE = False              # default off for studio-clean voice (opt-in "auto" or theme name if ambient air desired)
      BREATH_VACUUM = True           # 0.25s -18 dB acoustic breath vacuum right before golden soul quotes
@@ -193,7 +193,7 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
      STEADY_CAMERA = True
      COVER_TITLE = True
      BILINGUAL_SUBTITLES = False
-     SUBTITLE_PANEL = True
+     SUBTITLE_PANEL = False         # locked default: NO dark capsule/panel box behind subtitles
      SKY_WORDS = False
      QUOTES = False
      ```

@@ -391,15 +391,14 @@ class Film:
             keys = self.shots[j].get("highlight", [])
             for sub in self.shots[j]["subs"]:
                 if sub["start"] <= t <= sub["end"]:
-                    p_in = ramp(t, sub["start"], sub["start"] + 0.16)
-                    a = ramp(t, sub["start"], sub["start"] + 0.12) * (1 - ramp(t, sub["end"] - 0.12, sub["end"]))
-                    micro_lift = ((1.0 - p_in) ** 2) * 7.0 * u
+                    # Clean static subtitle display: no bounce/slide micro-lift animation
+                    a = 1.0
                     default_size = SUB_SIZE["portrait" if portrait else "landscape"]
                     size = float(getattr(self.ep, "SUBTITLE_SIZE", default_size if portrait else default_size)) * u
                     width = float(getattr(self.ep, "SUBTITLE_WIDTH", PW["width"] if portrait else 0.82))
                     y_frac = float(getattr(self.ep, "SUBTITLE_Y", PW["sub"] if portrait else 0.895))
                     rows, size = smart_fit_rows(cr, sub["text"], size, W * width, keep=keys)
-                    base = H * y_frac - (len(rows) - 1) * size * 1.3 + micro_lift
+                    base = H * y_frac - (len(rows) - 1) * size * 1.3
                     if self.subtitle_panel:
                         # Midnight frosted-glass subtitle capsule with subtle 1px glass rim matching sky stage.
                         cr.save()
@@ -433,7 +432,7 @@ class Film:
                     for n, row in enumerate(rows):
                         parts = [(s, GOLD if gold else WHITE) for s, gold in runs(row, keys)]
                         text_runs(cr, parts, size, W * PW["x"] if portrait else W / 2, base + n * size * 1.3, a=a,
-                                  outline=0.14)
+                                  outline=0.16)
         # Optional bilingual mode for the unified portrait series: the
         # primary subtitle remains large, while the other language is a
         # smaller companion line below it. Both tracks are mapped by shot id

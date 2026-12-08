@@ -124,6 +124,41 @@ def test_speech_driver_world_theme_priority_order(tmp_path: Path):
     assert plan_mode["world_spec"]["city_mode"] == "morning_clear"
 
 
+def test_quantum_vault_keeps_robot_stationary():
+    tl = {
+        "duration": 16.0,
+        "lang": "zh",
+        "shots": [
+            {"id": 1, "start": 0.0, "end": 4.0, "narration": "比特币抗量子密码学防御迎来进展。"},
+            {"id": 2, "start": 4.0, "end": 8.0, "narration": "已有393笔实验性交易在主网确认。"},
+            {"id": 3, "start": 8.0, "end": 12.0, "narration": "签名搜索次数减少了7到20倍。"},
+            {"id": 4, "start": 12.0, "end": 16.0, "narration": "工程师正在把安全落到实处。"},
+        ],
+    }
+    # Even when THREE3D_PACE and THREE3D_WALK_IN are True, quantum_vault locks robot stationary!
+    beats_qv = types.SimpleNamespace(
+        THREE3D_WORLD_THEME="quantum_vault",
+        THREE3D_PACE=True,
+        THREE3D_WALK_IN=True,
+        BEATS={1: {"walk": 2.0}, 2: {"walk": 1.8}, 3: {"walk": 1.6}, 4: {"walk": 0.0}},
+    )
+    plan_qv = build_speech_plan(None, tl, beats_qv)
+    assert plan_qv["world_theme"] == "quantum_vault"
+    assert plan_qv["walk_in_enabled"] is False
+    assert plan_qv["pace_enabled"] is False
+    assert all(pt["rx"] == 0.0 and pt["walk"] == 0.0 for pt in plan_qv["stage_track"])
+
+    # Other outdoor/terrace themes (e.g. morning_metropolis) still allow pacing normally
+    beats_mm = types.SimpleNamespace(
+        THREE3D_WORLD_THEME="morning_metropolis",
+        THREE3D_PACE=True,
+        THREE3D_WALK_IN=False,
+    )
+    plan_mm = build_speech_plan(None, tl, beats_mm)
+    assert plan_mm["world_theme"] == "morning_metropolis"
+    assert plan_mm["pace_enabled"] is True
+
+
 def test_world_themes_js_present_and_fingerprinted():
     assert (ENGINE_DIR / "world_themes.js").is_file()
     fp = engine_fingerprint()

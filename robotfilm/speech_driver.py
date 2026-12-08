@@ -1621,13 +1621,20 @@ def build_speech_plan(
     lock_framing_on = bool(resolved_world_spec["camera"]["lock_framing"])
 
     fast_hook_on = bool(fast_hook or getattr(beats_mod, "FAST_HOOK", False))
+    # In `quantum_vault` (深空量子晶格世界), keep the robot calmly standing in place (no walking around)
+    stationary_world_on = (world_theme == "quantum_vault")
     walk_in_enabled = (
         (not fast_hook_on)
         and (not bg_only_on)
+        and (not stationary_world_on)
         and bool(getattr(beats_mod, "THREE3D_WALK_IN", default_framing == "stage"))
         and clip_start <= 0.05
     )
-    pace_enabled = (not bg_only_on) and bool(getattr(beats_mod, "THREE3D_PACE", default_framing == "stage"))
+    pace_enabled = (
+        (not bg_only_on)
+        and (not stationary_world_on)
+        and bool(getattr(beats_mod, "THREE3D_PACE", default_framing == "stage"))
+    )
     auto_closeups = (
         (not bg_only_on)
         and (not lock_framing_on)

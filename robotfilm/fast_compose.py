@@ -315,8 +315,8 @@ def _kinetic_captions_enabled(film: Any, kinetic_captions: bool | None) -> bool:
     ep = getattr(film, "ep", None)
     if ep is not None and getattr(ep, "KINETIC_CAPTIONS", None) is not None:
         return bool(getattr(ep, "KINETIC_CAPTIONS"))
-    tl = getattr(film, "tl", None) or {}
-    return bool(tl.get("sentences"))
+    # Default off: clean static borderless subtitles (no kinetic pop/moving-pill animation)
+    return False
 
 
 def _build_kinetic_plan(film: Any, *, clip_start: float = 0.0) -> dict[tuple[int, int], dict[str, Any]]:
@@ -592,8 +592,8 @@ def draw_kinetic_subtitle_frame(
             line_h = size * (1.36 if (is_hero or is_hook) else 1.32)
             base_y = H * y_frac - (len(rows) - 1) * line_h
 
-            # Frosted-glass midnight capsule for standard/hook cues; quote/numeric hero stays borderless embossed
-            if not is_hero and getattr(film, "subtitle_panel", True):
+            # Frosted-glass midnight capsule only when explicitly enabled via SUBTITLE_PANEL = True (default off)
+            if not is_hero and getattr(film, "subtitle_panel", False):
                 cr.save()
                 cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
                 cr.set_font_size(size)

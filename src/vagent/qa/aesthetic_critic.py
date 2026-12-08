@@ -263,8 +263,8 @@ def evaluate_deterministic_aesthetic(
         })
         suggestions.append({
             "metric": "typography_hygiene",
-            "action": "enable_kinetic_captions_and_wrap",
-            "detail": "启用 KINETIC_CAPTIONS = True 并将超过 22 字(中)/12 词(英)的字幕拆分为短句。",
+            "action": "tighten_caption_wrap",
+            "detail": "将超过 22 字(中)/12 词(英)的字幕拆分为短句，保持无底框静态清晰排版。",
         })
 
     # Pixel-level edge clipping & caption-band contrast check across rendered frames
@@ -761,13 +761,15 @@ def apply_targeted_aesthetic_repairs(
             new_src = _ensure_flag(new_src, "FAST_HOOK", "True", "hook_punch < 85: enable 0.3s fast-hook scroll arrest")
 
         if scores.get("typography_hygiene", 100) < threshold:
-            new_src = _ensure_flag(new_src, "KINETIC_CAPTIONS", "True", "typography_hygiene < 85: enable word-synced kinetic captions")
+            new_src = _ensure_flag(new_src, "SUBTITLE_PANEL", "False", "typography_hygiene < 85: keep clean borderless static subtitles")
+            new_src = _ensure_flag(new_src, "KINETIC_CAPTIONS", "False", "typography_hygiene < 85: keep clean static subtitles without kinetic pop")
             if any("安全区" in str(it.get("message", "")) or "裁切" in str(it.get("message", "")) for it in report.get("issues", [])):
                 new_src = _ensure_flag(new_src, "SUBTITLE_WIDTH", "0.78", "typography_hygiene < 85: tighten subtitle width inside safe zone")
 
         if scores.get("visual_entropy", 100) < threshold:
             new_src = _ensure_flag(new_src, "THREE3D_LAYOUT_MODES", "True", "visual_entropy < 85: enable 4-mode director layout switching")
-            new_src = _ensure_flag(new_src, "THREE3D_PACE", "True", "visual_entropy < 85: enable forward pacing to break static holds")
+            if "quantum_vault" not in new_src:
+                new_src = _ensure_flag(new_src, "THREE3D_PACE", "True", "visual_entropy < 85: enable forward pacing to break static holds")
 
         if scores.get("layer_harmony", 100) < threshold:
             new_src = _ensure_flag(new_src, "SUBTITLE_Y", "0.845", "layer_harmony < 85: optimize lower caption clearance")

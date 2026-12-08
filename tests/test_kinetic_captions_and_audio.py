@@ -123,6 +123,15 @@ class TestKineticCaptions:
             == "quote_hero"
         )
 
+    def test_static_borderless_subtitles_are_default(self, tmp_path: Path):
+        film = _MockKineticFilm()
+        film.subtitle_panel = False
+        film._words = lambda cr, shot_idx, t_mid: None
+        info = render_subtitle_stream(film, tmp_path / "static_subs", duration=6.0, fps=30)
+        assert info["kinetic"] is False
+        assert info["unique_cues"] == 2
+        assert info["ffconcat"].is_file()
+
     def test_aligns_whisper_units_and_renders_kinetic_png_stream(self, tmp_path: Path):
         film = _MockKineticFilm()
         toks = align_caption_tokens(film, 0, film.shots[0]["subs"][0], clip_start=0.0)

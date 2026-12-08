@@ -121,7 +121,8 @@ class TestAestheticCriticEngine:
         # Verify targeted repairs were actually written to beats.py & storyboard.json + backups created
         repaired_beats = (beats_dir / "beats.py").read_text(encoding="utf-8")
         assert "FAST_HOOK = True" in repaired_beats
-        assert "KINETIC_CAPTIONS = True" in repaired_beats
+        assert "SUBTITLE_PANEL = False" in repaired_beats
+        assert "KINETIC_CAPTIONS = False" in repaired_beats
         assert "THREE3D_LAYOUT_MODES = True" in repaired_beats
         assert "quantum_vault" in repaired_beats
         assert (beats_dir / "beats.py.pre_aesthetic_repair.bak").is_file()

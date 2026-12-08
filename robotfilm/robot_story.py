@@ -485,7 +485,7 @@ class Film(WordsFilm):
             )
             for i, s in enumerate(timeline.get("shots", []))
         }
-        self.subtitle_panel = getattr(beats, "SUBTITLE_PANEL", True)
+        self.subtitle_panel = getattr(beats, "SUBTITLE_PANEL", False)
         # Optional Manim overlays: pre-rendered transparent PNG sequences keyed
         # by shot id.  Manim owns the technical diagram; Cairo still owns the
         # robot, world, subtitles, and final compositing.
