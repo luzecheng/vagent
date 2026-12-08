@@ -16,6 +16,7 @@ import {
   createDepthHazeCurtains,
   createEditorialStudioStage3D,
   createMacroWarroomStage3D,
+  createMorningMetropolisStage3D,
   createQuantumVaultStage3D,
   createRainyMetropolisStage3D,
   createWarmAtelierStage3D,
@@ -638,6 +639,9 @@ export function createMidnightStage3D(scene, plan) {
   }
   if (theme === 'rainy_metropolis') {
     return createRainyMetropolisStage3D(scene, plan);
+  }
+  if (theme === 'morning_metropolis') {
+    return createMorningMetropolisStage3D(scene, plan);
   }
   if (theme === 'warm_atelier') {
     return createWarmAtelierStage3D(scene, plan);

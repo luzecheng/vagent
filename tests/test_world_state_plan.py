@@ -525,11 +525,11 @@ def test_preflight_gate7_surfaces_world_bg_stability_and_sky_washed_out(tmp_path
     assert "BG_SKY_WASHED_OUT" in warn_codes
 
 
-def test_all_eight_world_themes_support_3d_world_spec_and_js_presets():
+def test_all_nine_world_themes_support_3d_world_spec_and_js_presets():
     from robotfilm.speech_driver import WORLD_LIGHTING_STATES
     from vagent.orchestrator import WORLD_THEMES
 
-    assert len(WORLD_THEMES) == 8
+    assert len(WORLD_THEMES) == 9
     tl = {
         "duration": 12.0,
         "lang": "zh",
@@ -553,13 +553,14 @@ def test_all_eight_world_themes_support_3d_world_spec_and_js_presets():
         lights = [s["world_state"]["lighting_state"] for s in plan["shots"]]
         assert set(lights) == set(WORLD_LIGHTING_STATES)
 
-    # Verify all 8 JS themes declare 4-state lighting presets & world lighting driver hooks
+    # Verify all 9 JS themes declare 4-state lighting presets & world lighting driver hooks
     repo_root = Path(__file__).resolve().parents[1]
     themes_js = (repo_root / "three_robot" / "engine" / "world_themes.js").read_text(encoding="utf-8")
     stage_js = (repo_root / "three_robot" / "engine" / "stage_world.js").read_text(encoding="utf-8")
     for preset_name in [
         "QUANTUM_LIGHTING_PRESETS",
         "RAINY_LIGHTING_PRESETS",
+        "MORNING_METROPOLIS_PRESETS",
         "ATELIER_LIGHTING_PRESETS",
         "EDITORIAL_LIGHTING_PRESETS",
         "WARROOM_LIGHTING_PRESETS",
@@ -567,6 +568,7 @@ def test_all_eight_world_themes_support_3d_world_spec_and_js_presets():
         "BIO_LIGHTING_PRESETS",
     ]:
         assert preset_name in themes_js, f"Missing {preset_name} in world_themes.js"
+    assert "createMorningMetropolisStage3D" in stage_js
     assert "FOREST_WORLD_PRESETS" in stage_js
     assert "uSkySafeDim" in themes_js and "uSkySafeDim" in stage_js
     assert "createWorldLightingDriver" in themes_js and "createWorldLightingDriver" in stage_js

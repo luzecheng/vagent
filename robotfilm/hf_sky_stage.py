@@ -60,6 +60,13 @@ WORLD_THEME_HF_PALETTES: dict[str, dict[str, str]] = {
         "secondary": "#38BDF8",
         "tertiary": "#FB7185",
     },
+    "morning_metropolis": {
+        "shell_bg": "linear-gradient(145deg, rgba(10, 22, 42, 0.88) 0%, rgba(8, 16, 32, 0.85) 60%, rgba(16, 32, 56, 0.90) 100%)",
+        "border": "rgba(125, 211, 252, 0.42)",
+        "primary": "#38BDF8",
+        "secondary": "#FCD34D",
+        "tertiary": "#34E8B8",
+    },
     "warm_atelier": {
         "shell_bg": "linear-gradient(145deg, rgba(30, 19, 15, 0.86) 0%, rgba(20, 12, 10, 0.82) 60%, rgba(38, 24, 18, 0.88) 100%)",
         "border": "rgba(251, 191, 36, 0.34)",

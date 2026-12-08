@@ -174,6 +174,12 @@ def build_hero_broll_prompt(
             "volumetric Tyndall overhead light beams, floating translucent double-helix micro-particles, frosted glass "
             "floor reflections, calm precision dolly-in, shallow depth of field"
         )
+    elif world_theme == "morning_metropolis":
+        visual = (
+            "Ultra-cinematic 9:16 vertical sunlit early-morning modern glass metropolis terrace overlooking "
+            "razor-sharp coastal skyscraper skyline bathed in crisp golden sunrise light and clear cerulean sky, "
+            "warm architectural granite pavers, gentle camera push-in, shallow depth of field"
+        )
     elif world_theme == "rainy_metropolis" or any(k in combined for k in ("金融", "周期", "经济", "市场", "finance", "market")):
         visual = (
             "Ultra-cinematic 9:16 vertical rain-drenched midnight metropolis rooftop overlooking distant "
@@ -531,6 +537,15 @@ _PROCEDURAL_PALETTES: dict[str, dict[str, str]] = {
         "beam_b": "#38bdf8",
         "vault_edge": "#94a3b8",
         "accent": "#fb7185",
+    },
+    "morning_metropolis": {
+        "bg0": "#0f2444",
+        "bg1": "#1f4270",
+        "bg2": "#366092",
+        "beam_a": "#7dd3fc",
+        "beam_b": "#fcd34d",
+        "vault_edge": "#bae6fd",
+        "accent": "#34e8b8",
     },
     "warm_atelier": {
         "bg0": "#120b06",

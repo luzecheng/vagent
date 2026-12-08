@@ -1855,6 +1855,55 @@ function makeWetArchitectureSurfacePBR() {
 }
 
 const _glbAssetCache = new Map();
+const _photoPbrCache = new Map();
+
+async function loadPhotoPbrLibrary(manifestUrl = '/assets/rainy_city/photo_pbr/manifest.json') {
+  if (_photoPbrCache.has(manifestUrl)) {
+    return _photoPbrCache.get(manifestUrl);
+  }
+  const resp = await fetch(manifestUrl);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${manifestUrl}`);
+  const manifest = await resp.json();
+  const baseDir = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
+  const loader = new THREE.TextureLoader();
+
+  const loadTex = (url, isColor = true) =>
+    new Promise((resolve, reject) => {
+      loader.load(
+        url,
+        (tex) => {
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.RepeatWrapping;
+          if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+          resolve(tex);
+        },
+        undefined,
+        reject
+      );
+    });
+
+  const facades = await Promise.all(
+    (manifest.facades || []).map(async (f) => {
+      const [albedo, emissive, roughness, bump] = await Promise.all([
+        loadTex(`${baseDir}${f.albedo}`, true),
+        f.emissive ? loadTex(`${baseDir}${f.emissive}`, true) : Promise.resolve(null),
+        loadTex(`${baseDir}${f.roughness}`, false),
+        loadTex(`${baseDir}${f.bump}`, false),
+      ]);
+      return { id: f.id, albedo, emissive, roughness, bump };
+    })
+  );
+
+  let skylineTex = null;
+  if (manifest.skyline) {
+    skylineTex = await loadTex(`${baseDir}${manifest.skyline}`, true);
+    skylineTex.wrapS = THREE.ClampToEdgeWrapping;
+    skylineTex.wrapT = THREE.ClampToEdgeWrapping;
+  }
+  const res = { facades, skylineTex };
+  _photoPbrCache.set(manifestUrl, res);
+  return res;
+}
 
 async function loadGlbBuildingLibrary(manifestUrl = '/assets/rainy_city/manifest.json') {
   if (_glbAssetCache.has(manifestUrl)) {
@@ -1892,9 +1941,115 @@ async function loadGlbBuildingLibrary(manifestUrl = '/assets/rainy_city/manifest
   return loaded;
 }
 
+function makeMorningTerraceTextures() {
+  // Architectural warm-slate granite terrace pavers (inspired by Shenzhen Bay morning plaza)
+  const w = 512, h = 512;
+  const colC = document.createElement('canvas');
+  colC.width = w; colC.height = h;
+  const ctx = colC.getContext('2d');
+  ctx.fillStyle = '#5a6370';
+  ctx.fillRect(0, 0, w, h);
+
+  const roughC = document.createElement('canvas');
+  roughC.width = w; roughC.height = h;
+  const rctx = roughC.getContext('2d');
+  rctx.fillStyle = '#c8c8c8';
+  rctx.fillRect(0, 0, w, h);
+
+  const rng = mulberry32(4092);
+  const cols = 4, rows = 8;
+  const tw = w / cols, th = h / rows;
+  for (let gy = 0; gy < rows; gy++) {
+    const stagger = (gy % 2) * (tw * 0.5);
+    for (let gx = -1; gx <= cols; gx++) {
+      const x = gx * tw + stagger;
+      const y = gy * th;
+      const tone = 92 + Math.floor(rng() * 24);
+      const warm = Math.floor(rng() * 8);
+      ctx.fillStyle = `rgb(${tone + warm}, ${tone + Math.floor(warm * 0.6)}, ${tone + 6})`;
+      ctx.fillRect(x + 2, y + 2, tw - 4, th - 4);
+      // Subtle mineral granite speckle inside each paver
+      for (let s = 0; s < 38; s++) {
+        const sx = x + 3 + rng() * (tw - 6);
+        const sy = y + 3 + rng() * (th - 6);
+        const sp = 75 + Math.floor(rng() * 60);
+        ctx.fillStyle = `rgba(${sp}, ${sp}, ${sp + 6}, 0.26)`;
+        ctx.fillRect(sx, sy, 2 + rng() * 3, 2);
+      }
+      const rv = 158 + Math.floor(rng() * 48);
+      rctx.fillStyle = `rgb(${rv}, ${rv}, ${rv})`;
+      rctx.fillRect(x + 2, y + 2, tw - 4, th - 4);
+    }
+  }
+  // Crisp mortar grout joints
+  ctx.strokeStyle = 'rgba(32, 38, 48, 0.72)';
+  ctx.lineWidth = 2.2;
+  for (let gy = 0; gy <= rows; gy++) {
+    ctx.beginPath(); ctx.moveTo(0, gy * th); ctx.lineTo(w, gy * th); ctx.stroke();
+  }
+  for (let gy = 0; gy < rows; gy++) {
+    const stagger = (gy % 2) * (tw * 0.5);
+    for (let gx = 0; gx <= cols; gx++) {
+      const x = (gx * tw + stagger) % w;
+      ctx.beginPath(); ctx.moveTo(x, gy * th); ctx.lineTo(x, (gy + 1) * th); ctx.stroke();
+    }
+  }
+
+  const map = new THREE.CanvasTexture(colC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(22, 10);
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.repeat.set(22, 10);
+  return { map, roughnessMap };
+}
+
+const MORNING_METROPOLIS_PRESETS = {
+  establish_cool: {
+    skyTop: new THREE.Color(0x0f2444), skyMid: new THREE.Color(0x1f4270), skyLow: new THREE.Color(0x6d93ba),
+    fog: new THREE.Color(0x36567c), fogDensity: 0.0046,
+    primary: new THREE.Color(0x7dd3fc), secondary: new THREE.Color(0xfcd34d), accent: new THREE.Color(0xdbeafe),
+    hemiSky: new THREE.Color(0xdbeeff), hemiGround: new THREE.Color(0x343c48), hemiInt: 1.48,
+    keyColor: new THREE.Color(0xfff5e6), keyInt: 2.85, keyPos: new THREE.Vector3(-4.2, 6.2, 4.8),
+    rimColor: new THREE.Color(0xffdfa6), rimInt: 2.55, rimPos: new THREE.Vector3(4.5, 5.4, -3.2),
+    fillColor: new THREE.Color(0x93c5fd), fillInt: 0.65, exposure: 1.06,
+  },
+  revelation_gold: {
+    skyTop: new THREE.Color(0x122a4e), skyMid: new THREE.Color(0x274d7d), skyLow: new THREE.Color(0xc2936b),
+    fog: new THREE.Color(0x46607d), fogDensity: 0.0044,
+    primary: new THREE.Color(0xfde68a), secondary: new THREE.Color(0x7dd3fc), accent: new THREE.Color(0xfff0d6),
+    hemiSky: new THREE.Color(0xfff0da), hemiGround: new THREE.Color(0x3c414d), hemiInt: 1.56,
+    keyColor: new THREE.Color(0xffebd0), keyInt: 3.05, keyPos: new THREE.Vector3(-3.0, 6.8, 5.0),
+    rimColor: new THREE.Color(0xffcf7a), rimInt: 2.85, rimPos: new THREE.Vector3(4.2, 5.8, -3.0),
+    fillColor: new THREE.Color(0xfcd34d), fillInt: 0.74, exposure: 1.09,
+  },
+  tension_amber: {
+    skyTop: new THREE.Color(0x122645), skyMid: new THREE.Color(0x2a456e), skyLow: new THREE.Color(0xb87e5e),
+    fog: new THREE.Color(0x42536e), fogDensity: 0.0052,
+    primary: new THREE.Color(0xfba96c), secondary: new THREE.Color(0x7dd3fc), accent: new THREE.Color(0xffe4cc),
+    hemiSky: new THREE.Color(0xffe6d2), hemiGround: new THREE.Color(0x363a45), hemiInt: 1.46,
+    keyColor: new THREE.Color(0xffe6cf), keyInt: 2.82, keyPos: new THREE.Vector3(-4.6, 5.2, 4.4),
+    rimColor: new THREE.Color(0xffa468), rimInt: 2.75, rimPos: new THREE.Vector3(4.5, 4.9, -2.9),
+    fillColor: new THREE.Color(0xfb923c), fillInt: 0.70, exposure: 1.06,
+  },
+  resolve_calm: {
+    skyTop: new THREE.Color(0x10274a), skyMid: new THREE.Color(0x224878), skyLow: new THREE.Color(0x7097be),
+    fog: new THREE.Color(0x385a82), fogDensity: 0.0044,
+    primary: new THREE.Color(0x93c5fd), secondary: new THREE.Color(0xfde68a), accent: new THREE.Color(0xe0f2fe),
+    hemiSky: new THREE.Color(0xe0f1ff), hemiGround: new THREE.Color(0x36404d), hemiInt: 1.52,
+    keyColor: new THREE.Color(0xfafcff), keyInt: 2.90, keyPos: new THREE.Vector3(-3.4, 6.4, 4.9),
+    rimColor: new THREE.Color(0xbae6fd), rimInt: 2.50, rimPos: new THREE.Vector3(4.0, 5.6, -3.2),
+    fillColor: new THREE.Color(0xfde68a), fillInt: 0.64, exposure: 1.08,
+  },
+};
+
 export function createRainyMetropolisStage3D(scene, plan = {}) {
   const stageGroup = new THREE.Group();
-  const baseP = RAINY_LIGHTING_PRESETS.establish_cool;
+  const cityMode = String((plan && plan.world_spec && plan.world_spec.city_mode) || 'photo_hybrid').toLowerCase();
+  const isMorning = cityMode === 'morning_clear';
+  const activePresets = isMorning ? MORNING_METROPOLIS_PRESETS : RAINY_LIGHTING_PRESETS;
+  const baseP = activePresets.establish_cool;
   scene.fog = new THREE.FogExp2(baseP.fog.getHex(), baseP.fogDensity);
 
   const farGroup = new THREE.Group();
@@ -1974,54 +2129,33 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
   });
   const neonMatPool = [neonPrimaryMat, neonSecondaryMat, neonAccentMat];
 
-  // Dynamic material buckets populated from loaded .glb hero skyscrapers
+  // Dynamic material buckets populated from loaded photo-PBR / .glb hero skyscrapers
   const glbNeonPrimaryMats = [];
   const glbNeonSecondaryMats = [];
   const glbWindowMats = [];
   const glbBeaconMats = [];
+  const photoFacadeMats = [];
+  let photoSkylineMat = null;
 
-  // Tier A: Far Horizon Lightweight Skyline (z = -23.5 .. -29.0)
-  const farCount = 16;
-  for (let i = 0; i < farCount; i++) {
-    const bx = (i - (farCount - 1) * 0.5) * 2.55 + (rng() - 0.5) * 0.65;
-    const wingBoost = Math.min(1.0, Math.abs(bx) / 5.5);
-    const bw = 1.55 + rng() * 1.15;
-    const bd = 1.60 + rng() * 1.10;
-    const bh = 3.8 + wingBoost * 2.6 + rng() * 2.8;
-    const bldg = buildSkyscraper3D({
-      rng,
-      archetype: i % 4,
-      bw,
-      bh,
-      bd,
-      facadeMat: facadePoolFar[i % facadePoolFar.length],
-      roofMat: roofConcreteMat,
-      metalMat: archMetalMat,
-      neonMat: neonMatPool[i % neonMatPool.length],
-      isHero: false,
-      beacons,
-    });
-    bldg.position.set(bx, -0.25, -24.0 - rng() * 4.8);
-    bldg.rotation.y = (bx > 0 ? -1 : 1) * (0.10 + rng() * 0.16);
-    farCity.add(bldg);
-  }
-
-  // Deterministic placement blueprint for Mid Hero & Near Flanking Canyon .glb Skyscrapers
-  const midPlacements = [];
-  const midCount = 14;
-  for (let i = 0; i < midCount; i++) {
-    const bx = (i - (midCount - 1) * 0.5) * 2.30 + (rng() - 0.5) * 0.40;
-    const wingBoost = Math.min(1.0, Math.abs(bx) / 3.9);
-    const bh = 3.6 + wingBoost * 3.4 + rng() * 1.8;
-    const bz = -12.6 - rng() * 5.2;
-    const yaw = (bx >= 0 ? -1 : 1) * (0.24 + rng() * 0.24);
-    midPlacements.push({ bx, bz, bh, yaw, idx: i });
-  }
+  // Deterministic placement blueprint for Mid Hero & Near Flanking Canyon 3D Skyscrapers
+  // Keep central corridor (|x| < 1.8) open enough to showcase the real Shenzhen Bay Spring Bamboo skyline!
+  const midPlacements = [
+    { bx: -9.8, bz: -15.5, bw: 2.3, bd: 2.3, bh: 6.4, yaw: 0.24, arch: 0, idx: 0 },
+    { bx: -7.4, bz: -14.2, bw: 2.1, bd: 2.2, bh: 5.8, yaw: 0.26, arch: 1, idx: 1 },
+    { bx: -5.2, bz: -15.0, bw: 2.0, bd: 2.1, bh: 5.1, yaw: 0.28, arch: 3, idx: 2 },
+    { bx: -3.2, bz: -16.8, bw: 1.9, bd: 2.0, bh: 4.5, yaw: 0.22, arch: 4, idx: 3 },
+    { bx: -1.4, bz: -18.5, bw: 1.6, bd: 1.8, bh: 3.1, yaw: 0.16, arch: 0, idx: 0 },
+    { bx: 1.6, bz: -18.2, bw: 1.7, bd: 1.8, bh: 3.3, yaw: -0.18, arch: 3, idx: 1 },
+    { bx: 3.5, bz: -16.2, bw: 2.0, bd: 2.1, bh: 4.8, yaw: -0.24, arch: 2, idx: 2 },
+    { bx: 5.6, bz: -14.6, bw: 2.1, bd: 2.2, bh: 5.6, yaw: -0.26, arch: 1, idx: 0 },
+    { bx: 7.9, bz: -14.0, bw: 2.2, bd: 2.3, bh: 6.3, yaw: -0.24, arch: 0, idx: 3 },
+    { bx: 10.2, bz: -15.2, bw: 2.4, bd: 2.3, bh: 6.7, yaw: -0.22, arch: 4, idx: 1 },
+  ];
   const nearPlacements = [
-    { bx: -3.72, bz: -7.8, bh: 7.6, yaw: 0.34, idx: 2 },
-    { bx: 3.82, bz: -8.1, bh: 8.1, yaw: -0.32, idx: 3 },
-    { bx: -6.45, bz: -9.0, bh: 8.8, yaw: 0.25, idx: 0 },
-    { bx: 6.50, bz: -8.7, bh: 8.5, yaw: -0.26, idx: 1 },
+    { bx: -3.55, bz: -7.9, bw: 2.15, bd: 2.35, bh: 7.5, yaw: 0.34, arch: 4, idx: 0 },
+    { bx: 3.65, bz: -8.1, bw: 2.20, bd: 2.40, bh: 7.9, yaw: -0.32, arch: 1, idx: 3 },
+    { bx: -6.35, bz: -9.2, bw: 2.40, bd: 2.50, bh: 8.6, yaw: 0.26, arch: 0, idx: 1 },
+    { bx: 6.45, bz: -8.9, bw: 2.35, bd: 2.45, bh: 8.4, yaw: -0.26, arch: 3, idx: 2 },
   ];
 
   // Shared v3 cinema PBR textures for .glb interior window depth & rain-streaked wet walls
@@ -2032,12 +2166,155 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
   ];
   const wetArchPBR = makeWetArchitectureSurfacePBR();
 
-  // Async .glb Skyscraper Loader (awaited via stageWorld.ready before frame 0!)
+  const photoManifestUrl = (plan && plan.world_spec && plan.world_spec.city_photo_manifest)
+    || (isMorning ? '/assets/rainy_city/photo_pbr_morning/manifest.json' : '/assets/rainy_city/photo_pbr/manifest.json');
   const manifestUrl = (plan && plan.world_spec && plan.world_spec.city_glb_manifest)
     || '/assets/rainy_city/manifest.json';
 
-  const ready = loadGlbBuildingLibrary(manifestUrl)
-    .then((lib) => {
+  const populateProceduralFarSkyline = () => {
+    const farCount = 16;
+    for (let i = 0; i < farCount; i++) {
+      const bx = (i - (farCount - 1) * 0.5) * 2.55 + (rng() - 0.5) * 0.65;
+      const wingBoost = Math.min(1.0, Math.abs(bx) / 5.5);
+      const bw = 1.55 + rng() * 1.15;
+      const bd = 1.60 + rng() * 1.10;
+      const bh = 3.8 + wingBoost * 2.6 + rng() * 2.8;
+      const bldg = buildSkyscraper3D({
+        rng,
+        archetype: i % 4,
+        bw,
+        bh,
+        bd,
+        facadeMat: facadePoolFar[i % facadePoolFar.length],
+        roofMat: roofConcreteMat,
+        metalMat: archMetalMat,
+        neonMat: neonMatPool[i % neonMatPool.length],
+        isHero: false,
+        beacons,
+      });
+      bldg.position.set(bx, -0.25, -24.0 - rng() * 4.8);
+      bldg.rotation.y = (bx > 0 ? -1 : 1) * (0.10 + rng() * 0.16);
+      farCity.add(bldg);
+    }
+  };
+
+  const ready = (async () => {
+    // Primary v4 Cinema Photo-Hybrid Pipeline: Real Camera Photo PBR Facades + Real Shenzhen Night Skyline!
+    if (cityMode !== 'glb') {
+      try {
+        const photoLib = await loadPhotoPbrLibrary(photoManifestUrl);
+        if (photoLib && photoLib.facades && photoLib.facades.length > 0) {
+          for (let fi = 0; fi < photoLib.facades.length; fi++) {
+            const pf = photoLib.facades[fi];
+            const mat = isMorning
+              ? new THREE.MeshStandardMaterial({
+                  map: pf.albedo,
+                  roughnessMap: pf.roughness,
+                  roughness: 0.72,
+                  bumpMap: pf.bump,
+                  bumpScale: 0.038,
+                  metalness: 0.36,
+                  envMapIntensity: 0.95,
+                  color: 0xffffff,
+                })
+              : new THREE.MeshStandardMaterial({
+                  map: pf.albedo,
+                  emissiveMap: pf.emissive,
+                  emissive: new THREE.Color(0xfff4e4),
+                  emissiveIntensity: 1.05,
+                  roughnessMap: pf.roughness,
+                  roughness: 0.92,
+                  bumpMap: pf.bump,
+                  bumpScale: 0.045,
+                  metalness: 0.48,
+                  envMapIntensity: 0.42,
+                });
+            photoFacadeMats.push(mat);
+          }
+
+          // 1) Far Horizon: Real Shenzhen Bay Spring Bamboo panoramic skyline (Night or Straightened Crisp Morning!)
+          if (photoLib.skylineTex) {
+            photoSkylineMat = new THREE.MeshBasicMaterial({
+              map: photoLib.skylineTex,
+              color: isMorning ? 0xd2e0f0 : 0xd8e8ff,
+              transparent: true,
+              opacity: isMorning ? 0.98 : 0.96,
+              depthWrite: false,
+              fog: !isMorning,
+            });
+            const skyMesh = new THREE.Mesh(new THREE.PlaneGeometry(34.0, isMorning ? 14.2 : 12.75), photoSkylineMat);
+            skyMesh.position.set(isMorning ? -2.2 : -2.4, isMorning ? 4.45 : 5.25, -24.5);
+            farCity.add(skyMesh);
+
+            if (!isMorning) {
+              const sbDot = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: makeRadialSpriteTexture([
+                  [0.0, 'rgba(255, 92, 110, 1.0)'],
+                  [0.45, 'rgba(255, 65, 90, 0.42)'],
+                  [1.0, 'rgba(255, 40, 70, 0.0)'],
+                ], 64),
+                transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+              }));
+              sbDot.scale.set(0.36, 0.36, 1);
+              sbDot.position.set(0.62, 10.65, -24.2);
+              farCity.add(sbDot);
+              beacons.push({ sp: sbDot, ph: 0.5 });
+            }
+          } else {
+            populateProceduralFarSkyline();
+          }
+
+          // 2) Mid Hero + Near Flanking Canyon: True 3D architectural towers wrapped in REAL PHOTO PBR facades!
+          for (let mi = 0; mi < midPlacements.length; mi++) {
+            const p = midPlacements[mi];
+            const bldg = buildSkyscraper3D({
+              rng,
+              archetype: p.arch,
+              bw: p.bw,
+              bh: p.bh,
+              bd: p.bd,
+              facadeMat: photoFacadeMats[p.idx % photoFacadeMats.length],
+              roofMat: roofConcreteMat,
+              metalMat: archMetalMat,
+              neonMat: neonMatPool[mi % neonMatPool.length],
+              isHero: true,
+              beacons,
+            });
+            bldg.position.set(p.bx, -0.25, p.bz);
+            bldg.rotation.y = p.yaw;
+            midCity.add(bldg);
+          }
+          for (let ni = 0; ni < nearPlacements.length; ni++) {
+            const p = nearPlacements[ni];
+            const bldg = buildSkyscraper3D({
+              rng,
+              archetype: p.arch,
+              bw: p.bw,
+              bh: p.bh,
+              bd: p.bd,
+              facadeMat: photoFacadeMats[p.idx % photoFacadeMats.length],
+              roofMat: roofConcreteMat,
+              metalMat: archMetalMat,
+              neonMat: neonMatPool[(ni + 1) % neonMatPool.length],
+              isHero: true,
+              beacons,
+            });
+            bldg.position.set(p.bx, -0.30, p.bz);
+            bldg.rotation.y = p.yaw;
+            nearCity.add(bldg);
+          }
+          console.log(`[RainyMetropolis v4] Loaded ${photoFacadeMats.length} real-photo PBR facades + Shenzhen night skyline`);
+          return;
+        }
+      } catch (err) {
+        console.warn('[RainyMetropolis v4] Photo-PBR pack unavailable, falling back to .glb library:', err);
+      }
+    }
+
+    // Secondary Route B: Sculpted Blender / External Sketchfab .glb Skyscraper Pipeline
+    populateProceduralFarSkyline();
+    try {
+      const lib = await loadGlbBuildingLibrary(manifestUrl);
       if (!lib || lib.length === 0) throw new Error('Empty GLB building library');
 
       const registerAndClone = (entry, targetH, scaleW = 1.0, variantSeed = 0) => {
@@ -2050,7 +2327,6 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
             const cm = m.clone();
             const nm = String(cm.name || '').toLowerCase();
             if ('envMapIntensity' in cm) {
-              // Keep nocturnal smoked glass & wet steel moody (zero studio white-box washout)
               cm.envMapIntensity = nm.includes('glass') ? 0.30 : (nm.includes('steel') ? 0.38 : 0.26);
             }
             if (nm.includes('glass')) {
@@ -2109,16 +2385,15 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
         nearCity.add(inst);
       }
       console.log(`[RainyMetropolis v3] Loaded ${lib.length} UV+PBR .glb skyscrapers (${midPlacements.length} mid + ${nearPlacements.length} near)`);
-    })
-    .catch((err) => {
+    } catch (err) {
       console.warn('[RainyMetropolis] .glb skyline load failed, using procedural fallback:', err);
       for (const p of midPlacements) {
         const bldg = buildSkyscraper3D({
           rng,
-          archetype: p.idx % 5,
-          bw: 1.7,
+          archetype: p.arch,
+          bw: p.bw,
           bh: p.bh,
-          bd: 2.0,
+          bd: p.bd,
           facadeMat: facadePoolMid[p.idx % facadePoolMid.length],
           roofMat: roofConcreteMat,
           metalMat: archMetalMat,
@@ -2130,7 +2405,8 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
         bldg.rotation.y = p.yaw;
         midCity.add(bldg);
       }
-    });
+    }
+  })();
 
   farGroup.add(farCity);
   midGroup.add(midCity, nearCity);
@@ -2262,16 +2538,16 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
   roofPropsGroup.add(hvacBody, hvacCap, hvacStack, pipeRailL, juncBox, juncTop, juncLed, pipeRailR);
   midGroup.add(roofPropsGroup);
 
-  const { map: floorMap, roughnessMap: floorRough } = makeWetRooftopTextures();
+  const { map: floorMap, roughnessMap: floorRough } = isMorning ? makeMorningTerraceTextures() : makeWetRooftopTextures();
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorMap,
     roughnessMap: floorRough,
-    color: 0xdce8ff,
-    emissive: 0x0c1428,
-    emissiveIntensity: 0.40,
-    roughness: 0.34,
-    metalness: 0.38,
-    envMapIntensity: 0.75,
+    color: isMorning ? 0xe4e8ee : 0xdce8ff,
+    emissive: isMorning ? 0x10151e : 0x0c1428,
+    emissiveIntensity: isMorning ? 0.14 : 0.40,
+    roughness: isMorning ? 0.82 : 0.34,
+    metalness: isMorning ? 0.08 : 0.38,
+    envMapIntensity: isMorning ? 0.55 : 0.75,
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 32), floorMat);
   floor.rotation.x = -Math.PI * 0.5;
@@ -2395,7 +2671,25 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     ['rgba(75, 200, 255, 0.36)', 'rgba(130, 110, 255, 0.16)', 'rgba(75, 200, 255, 0.24)'],
     8088
   );
-  const driver = createWorldLightingDriver(RAINY_LIGHTING_PRESETS, { scene, sky, hazeLayers, floorMat });
+  const driver = createWorldLightingDriver(activePresets, { scene, sky, hazeLayers, floorMat });
+  if (isMorning) {
+    // Crisp clear morning terrace: open panoramic architectural granite deck (zero rain, zero wet puddles, zero foreground stanchion posts, zero neon halos)
+    rainLines.visible = false;
+    reflectPlane.visible = false;
+    for (const np of nearPosts) np.g.visible = false;
+    for (const nh of neonHalos) nh.sp.visible = false;
+    for (const hl of hazeLayers) hl.baseAlpha *= 0.22;
+    parapetMat.color.setHex(0x6c7685);
+    parapetMat.emissive.setHex(0x1a202c);
+    parapetMat.emissiveIntensity = 0.14;
+    copingMat.color.setHex(0x9aa6b5);
+    copingMat.emissive.setHex(0x28303e);
+    copingMat.emissiveIntensity = 0.16;
+    roofConcreteMat.color.setHex(0x606d80);
+    archMetalMat.color.setHex(0x94a4b8);
+    juncLedMat.color.setHex(0x94a3b8);
+    juncLedMat.opacity = 0.35;
+  }
 
   function update({ t, cx = 0, rx = 0, mouth = 0, showActor = true, bokehStrength = 0.0, worldState = null, worldSpec = null, lights = null, renderer = null }) {
     const s = driver.apply({ worldState, worldSpec, showActor, lights, renderer });
@@ -2418,9 +2712,9 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     neonAccentMat.color.copy(s.cPillarAccent);
     neonAccentMat.opacity = clamp01(0.90 * neonFade);
     skylineRimLight.color.copy(s.cPrimary).lerp(s.cAccent, 0.45);
-    skylineRimLight.intensity = 0.90 * s.rimGain;
+    skylineRimLight.intensity = (isMorning ? 2.45 : 0.90) * s.rimGain;
     skylineCounterRim.color.copy(s.cSecondary);
-    skylineCounterRim.intensity = 0.54 * s.rimGain;
+    skylineCounterRim.intensity = (isMorning ? 1.45 : 0.54) * s.rimGain;
     for (const nm of glbNeonPrimaryMats) {
       if (nm.color) nm.color.copy(s.cPillarPrimary);
       if (nm.emissive) nm.emissive.copy(s.cPillarPrimary);
@@ -2438,6 +2732,21 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     for (const bm of glbBeaconMats) {
       bm.mat.emissiveIntensity = 1.4 + 3.2 * (0.5 + 0.5 * Math.sin(t * 2.6 + bm.ph));
     }
+    for (const pm of photoFacadeMats) {
+      if (!isMorning) {
+        pm.emissiveIntensity = (1.10 + 0.14 * s.atm) * (1.0 - 0.14 * s.skyDim);
+      }
+    }
+    if (photoSkylineMat) {
+      if (isMorning) {
+        // Subtle atmospheric aerial-perspective softening (~78% value) so foreground towers pop & upper sky stays crisp
+        photoSkylineMat.color.copy(s.cAccent).lerp(new THREE.Color(0xc4d4e8), 0.76);
+        photoSkylineMat.opacity = 0.98;
+      } else {
+        photoSkylineMat.color.copy(s.cAccent).lerp(new THREE.Color(0xffffff), 0.55);
+        photoSkylineMat.opacity = clamp01(0.95 * (1.0 - 0.16 * s.skyDim));
+      }
+    }
     for (const fm of facadePoolMid) {
       fm.emissiveIntensity = (1.12 + 0.12 * s.atm) * (1.0 - 0.12 * s.skyDim);
     }
@@ -2448,18 +2757,19 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     hazeUniforms.uTime.value = t * s.depthM;
     hazeUniforms.uColorA.value.copy(s.cPillarPrimary);
     hazeUniforms.uColorB.value.copy(s.cPillarSecondary);
-    hazeUniforms.uGain.value = clamp01(0.24 * s.atm * (1.0 - 0.32 * s.skyDim));
+    hazeUniforms.uGain.value = clamp01((isMorning ? 0.08 : 0.24) * s.atm * (1.0 - 0.32 * s.skyDim));
     for (const nh of neonHalos) {
+      nh.sp.visible = !isMorning;
       nh.sp.position.x = nh.bx - cx * 0.36;
       nh.mat.color.copy(nh.isPrimary ? s.cPillarPrimary : s.cPillarSecondary);
       nh.mat.opacity = clamp01(0.32 * s.rimGain * (1.0 - 0.34 * s.skyDim));
     }
     railEdgeMat.color.copy(s.cPillarPrimary);
-    railEdgeMat.opacity = clamp01(0.42 * s.rimGain);
+    railEdgeMat.opacity = clamp01((isMorning ? 0.14 : 0.42) * s.rimGain);
     juncLedMat.color.copy(s.cPillarSecondary);
     roofPropsGroup.position.x = -cx * 0.48;
     nearRimMat.color.copy(s.cPillarPrimary);
-    nearRimMat.opacity = clamp01(0.42 * s.rimGain * s.nearInt);
+    nearRimMat.opacity = clamp01((isMorning ? 0.12 : 0.42) * s.rimGain * s.nearInt);
     for (const np of nearPosts) np.g.position.x = np.bx - cx * 0.45;
 
     reflectUniforms.uTime.value = t * s.depthM;
@@ -2467,13 +2777,28 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     reflectUniforms.uPrimary.value.copy(s.cPillarPrimary);
     reflectUniforms.uSecondary.value.copy(s.cPillarSecondary);
     reflectUniforms.uWarm.value.copy(s.cPillarAccent).lerp(new THREE.Color(0xffb45c), 0.55);
-    reflectUniforms.uGain.value = clamp01(0.92 * s.floorReflGain * s.midInt);
+    reflectUniforms.uGain.value = clamp01((isMorning ? 0.35 : 0.92) * s.floorReflGain * s.midInt);
+
+    if (isMorning) {
+      // Prevent createWorldLightingDriver's night-floor blue emissive lift from tinting dry morning granite terrace blue!
+      floorMat.emissive.setHex(0x121720);
+      floorMat.emissiveIntensity = 0.12;
+      for (const nm of neonMatPool) nm.opacity = 0.10;
+      for (const b of beacons) b.sp.visible = false;
+    }
 
     const pulse = 0.94 + 0.06 * Math.sin(t * 1.6) + (showActor ? 0.12 * mouth : 0.0);
-    cityCyan.color.copy(s.cPillarPrimary);
-    cityCyan.intensity = 3.1 * pulse;
-    cityWarm.color.copy(s.cPillarSecondary);
-    cityWarm.intensity = 2.9 * pulse;
+    if (isMorning) {
+      cityCyan.color.setHex(0xd8ecff);
+      cityCyan.intensity = 0.85 * pulse;
+      cityWarm.color.setHex(0xffe8c8);
+      cityWarm.intensity = 1.15 * pulse;
+    } else {
+      cityCyan.color.copy(s.cPillarPrimary);
+      cityCyan.intensity = 3.1 * pulse;
+      cityWarm.color.copy(s.cPillarSecondary);
+      cityWarm.intensity = 2.9 * pulse;
+    }
 
     for (const b of beacons) {
       b.sp.material.opacity = (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 2.6 + b.ph))) * (1.0 - 0.35 * s.skyDim);
@@ -2497,6 +2822,17 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
   }
 
   return { group: stageGroup, update, ready };
+}
+
+export function createMorningMetropolisStage3D(scene, plan = {}) {
+  const morningPlan = {
+    ...plan,
+    world_spec: {
+      ...(plan && plan.world_spec ? plan.world_spec : {}),
+      city_mode: 'morning_clear',
+    },
+  };
+  return createRainyMetropolisStage3D(scene, morningPlan);
 }
 
 // ============================================================================

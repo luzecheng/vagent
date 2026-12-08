@@ -228,7 +228,7 @@ def build_world_spec(
         "pillar_smooth_s": round(_clamp_float(light_in.get("pillar_smooth_s"), 0.2, 3.0, l_def["pillar_smooth_s"]), 3),
     }
 
-    return {
+    spec: dict[str, Any] = {
         "theme": world_theme,
         "background_only": bg_only,
         "show_actor": not bg_only,
@@ -236,6 +236,15 @@ def build_world_spec(
         "camera": camera,
         "lighting": lighting,
     }
+    raw_city_mode = merged_raw.get("city_mode")
+    if raw_city_mode is None and beats_mod is not None:
+        raw_city_mode = getattr(beats_mod, "THREE3D_CITY_MODE", None)
+    if raw_city_mode:
+        spec["city_mode"] = str(raw_city_mode).strip().lower()
+    for extra_k in ("city_photo_manifest", "city_glb_manifest"):
+        if merged_raw.get(extra_k):
+            spec[extra_k] = str(merged_raw[extra_k])
+    return spec
 
 _RE_WORLD_TENSION_CUES = re.compile(
     r"(?:万一|撬开|摧毁|风险|危机|破译|威胁|担心|漏洞|攻破|失效|脆弱|担忧|冲击|"

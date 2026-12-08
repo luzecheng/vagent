@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "facades": [
+    {
+      "id": "facade_photo_01",
+      "albedo": "facade_photo_01_albedo.jpg",
+      "emissive": "facade_photo_01_emissive.jpg",
+      "roughness": "facade_photo_01_roughness.jpg",
+      "bump": "facade_photo_01_bump.jpg"
+    },
+    {
+      "id": "facade_photo_02",
+      "albedo": "facade_photo_02_albedo.jpg",
+      "emissive": "facade_photo_02_emissive.jpg",
+      "roughness": "facade_photo_02_roughness.jpg",
+      "bump": "facade_photo_02_bump.jpg"
+    },
+    {
+      "id": "facade_photo_03",
+      "albedo": "facade_photo_03_albedo.jpg",
+      "emissive": "facade_photo_03_emissive.jpg",
+      "roughness": "facade_photo_03_roughness.jpg",
+      "bump": "facade_photo_03_bump.jpg"
+    },
+    {
+      "id": "facade_photo_04",
+      "albedo": "facade_photo_04_albedo.jpg",
+      "emissive": "facade_photo_04_emissive.jpg",
+      "roughness": "facade_photo_04_roughness.jpg",
+      "bump": "facade_photo_04_bump.jpg"
+    }
+  ],
+  "skyline": "skyline_shenzhen_night.png"
+}

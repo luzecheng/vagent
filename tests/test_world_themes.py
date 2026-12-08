@@ -10,11 +10,12 @@ from robotfilm.three_actor import ENGINE_DIR, engine_fingerprint
 from vagent.orchestrator import WORLD_THEMES, plan_episode, route_script, select_world_theme
 
 
-def test_select_world_theme_matches_all_eight_domains():
+def test_select_world_theme_matches_all_nine_domains():
     assert set(WORLD_THEMES) == {
         "midnight_forest",
         "quantum_vault",
         "rainy_metropolis",
+        "morning_metropolis",
         "warm_atelier",
         "editorial_studio",
         "macro_warroom",
@@ -46,12 +47,15 @@ def test_select_world_theme_matches_all_eight_domains():
     t_bio, _, _ = select_world_theme("脑科学、抗衰长寿与具身智能人形机器人前沿：为什么睡眠与代谢决定人类寿命？")
     assert t_bio == "bio_horizon"
 
+    t_morn, _, _ = select_world_theme("清晨都市的深圳湾春笋与阳光玻璃幕墙天际线，开启智慧城市新一天。")
+    assert t_morn == "morning_metropolis"
+
 
 def test_new_world_themes_have_room_tones_and_broll_palettes():
     from robotfilm.broll import _PROCEDURAL_PALETTES, build_hero_broll_prompt
     from vagent.audio.foley import ROOM_TONE_THEMES, synthesize_room_tone
 
-    for th in ("editorial_studio", "macro_warroom", "zen_ink_pavilion", "bio_horizon"):
+    for th in ("morning_metropolis", "editorial_studio", "macro_warroom", "zen_ink_pavilion", "bio_horizon"):
         assert th in ROOM_TONE_THEMES
         assert th in _PROCEDURAL_PALETTES
         prompt_info = build_hero_broll_prompt("sample", world_theme=th)
@@ -108,6 +112,16 @@ def test_speech_driver_world_theme_priority_order(tmp_path: Path):
     # Embedded in build_speech_plan output
     plan = build_speech_plan(None, tl, beats, episode_folder=ep)
     assert plan["world_theme"] == "warm_atelier"
+
+    # Independent morning_metropolis theme + explicit THREE3D_CITY_MODE forwarding
+    beats_morn = types.SimpleNamespace(THREE3D_WORLD_THEME="morning_metropolis")
+    plan_morn = build_speech_plan(None, tl, beats_morn, episode_folder=ep)
+    assert plan_morn["world_theme"] == "morning_metropolis"
+
+    beats_mode = types.SimpleNamespace(THREE3D_WORLD_THEME="rainy_metropolis", THREE3D_CITY_MODE="morning_clear")
+    plan_mode = build_speech_plan(None, tl, beats_mode, episode_folder=ep)
+    assert plan_mode["world_theme"] == "rainy_metropolis"
+    assert plan_mode["world_spec"]["city_mode"] == "morning_clear"
 
 
 def test_world_themes_js_present_and_fingerprinted():

@@ -188,6 +188,7 @@ def main(argv=None) -> int:
             "midnight_forest",
             "quantum_vault",
             "rainy_metropolis",
+            "morning_metropolis",
             "warm_atelier",
             "editorial_studio",
             "macro_warroom",

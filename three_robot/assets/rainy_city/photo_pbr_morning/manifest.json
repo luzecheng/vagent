@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "mood": "morning_clear",
+  "facades": [
+    {
+      "id": "facade_morning_01",
+      "albedo": "facade_morning_01_albedo.jpg",
+      "roughness": "facade_morning_01_roughness.jpg",
+      "bump": "facade_morning_01_bump.jpg"
+    },
+    {
+      "id": "facade_morning_02",
+      "albedo": "facade_morning_02_albedo.jpg",
+      "roughness": "facade_morning_02_roughness.jpg",
+      "bump": "facade_morning_02_bump.jpg"
+    },
+    {
+      "id": "facade_morning_03",
+      "albedo": "facade_morning_03_albedo.jpg",
+      "roughness": "facade_morning_03_roughness.jpg",
+      "bump": "facade_morning_03_bump.jpg"
+    },
+    {
+      "id": "facade_morning_04",
+      "albedo": "facade_morning_04_albedo.jpg",
+      "roughness": "facade_morning_04_roughness.jpg",
+      "bump": "facade_morning_04_bump.jpg"
+    }
+  ],
+  "skyline": "skyline_shenzhen_morning.png"
+}
