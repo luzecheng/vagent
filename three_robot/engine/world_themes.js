@@ -11,6 +11,7 @@
  * (`midnight_forest` lives in stage_world.js as the classic upgraded baseline.)
  */
 import * as THREE from '../node_modules/three/build/three.module.js';
+import { GLTFLoader } from '../node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 
 function clamp01(x) {
   return Math.max(0, Math.min(1, x));
@@ -1311,42 +1312,345 @@ export function createQuantumVaultStage3D(scene, plan = {}) {
 // ============================================================================
 // THEME 2: `rainy_metropolis` — Rainy rooftop + neon skyscraper skyline + falling rain + wet floor
 // ============================================================================
-function makeBuildingWindowTexture(seed, accentHex) {
+function makeBuildingFacadePBR(seed = 101, style = 0) {
   const w = 256;
   const h = 512;
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext('2d');
+  const colC = document.createElement('canvas');
+  colC.width = w; colC.height = h;
+  const ctx = colC.getContext('2d');
+
+  const emC = document.createElement('canvas');
+  emC.width = w; emC.height = h;
+  const ectx = emC.getContext('2d');
+
+  const roughC = document.createElement('canvas');
+  roughC.width = w; roughC.height = h;
+  const rctx = roughC.getContext('2d');
+
+  const bumpC = document.createElement('canvas');
+  bumpC.width = w; bumpC.height = h;
+  const bctx = bumpC.getContext('2d');
+
   const rng = mulberry32(seed);
 
-  ctx.fillStyle = '#090e1d';
+  // Base structural aluminum/concrete spandrel shell (matte, raised in bump)
+  const spandrelHex = style % 3 === 0 ? '#11192b' : (style % 3 === 1 ? '#151c2c' : '#101726');
+  ctx.fillStyle = spandrelHex;
   ctx.fillRect(0, 0, w, h);
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, w, h);
+  rctx.fillStyle = '#c8c8c8'; // matte structural mullions & slabs (~0.78 roughness)
+  rctx.fillRect(0, 0, w, h);
+  bctx.fillStyle = '#d8d8d8'; // raised structural frames
+  bctx.fillRect(0, 0, w, h);
 
-  const cols = 10;
-  const rows = 28;
+  const cols = style % 2 === 0 ? 8 : 10;
+  const rows = style % 2 === 0 ? 22 : 26;
   const cw = w / cols;
   const rh = h / rows;
-  for (let r = 1; r < rows - 1; r++) {
-    const floorLit = rng() > 0.28;
-    for (let col = 1; col < cols - 1; col++) {
-      if (!floorLit && rng() > 0.18) continue;
-      if (rng() > 0.52) {
-        const warm = rng() > 0.35;
-        ctx.fillStyle = warm
-          ? `rgba(255, ${198 + Math.floor(rng() * 38)}, ${120 + Math.floor(rng() * 50)}, ${0.42 + rng() * 0.45})`
-          : `rgba(120, ${200 + Math.floor(rng() * 45)}, 255, ${0.35 + rng() * 0.45})`;
-        ctx.fillRect(col * cw + 3, r * rh + 4, cw - 6, rh - 7);
+  const mullionX = style % 2 === 0 ? 3.5 : 2.8;
+  const spandrelY = style % 2 === 0 ? 6.5 : 5.2;
+
+  // Mechanical refuge floor rows (dark louvered structural bands every ~8-9 floors)
+  const mechRows = new Set([Math.floor(rows * 0.36), Math.floor(rows * 0.72)]);
+
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * rh;
+    if (mechRows.has(r)) {
+      ctx.fillStyle = '#0a0f1c';
+      ctx.fillRect(0, y0, w, rh);
+      rctx.fillStyle = '#b4b4b4';
+      rctx.fillRect(0, y0, w, rh);
+      bctx.fillStyle = '#505050';
+      for (let ly = y0 + 2; ly < y0 + rh - 2; ly += 4) {
+        bctx.fillRect(4, ly, w - 8, 2);
+      }
+      continue;
+    }
+
+    // Realistic office suite clustering: contiguous runs of lit bays on active floors
+    const floorActive = rng() > 0.24;
+    const floorWarmBias = rng() > 0.42;
+    let suiteLit = floorActive && rng() > 0.35;
+    let suiteRun = 2 + Math.floor(rng() * 4);
+
+    for (let col = 0; col < cols; col++) {
+      if (suiteRun <= 0) {
+        suiteLit = floorActive && rng() > 0.44;
+        suiteRun = 2 + Math.floor(rng() * 4);
+      }
+      suiteRun -= 1;
+
+      const x0 = col * cw + mullionX * 0.5;
+      const pw = cw - mullionX;
+      const py = y0 + spandrelY * 0.5;
+      const ph = rh - spandrelY;
+
+      // Recessed reflective curtain-wall glass pane
+      const glassTone = 22 + Math.floor(rng() * 14);
+      ctx.fillStyle = `rgb(${glassTone}, ${glassTone + 11}, ${glassTone + 28})`;
+      ctx.fillRect(x0, py, pw, ph);
+      // Wet glossy glass roughness (~0.14..0.24) -> catches real city & sky reflections!
+      const rv = 34 + Math.floor(rng() * 24);
+      rctx.fillStyle = `rgb(${rv}, ${rv}, ${rv})`;
+      rctx.fillRect(x0, py, pw, ph);
+      // Recessed window bay in bump map
+      bctx.fillStyle = '#383838';
+      bctx.fillRect(x0, py, pw, ph);
+
+      if (suiteLit && rng() > 0.14) {
+        const warm = floorWarmBias ? (rng() > 0.18) : (rng() > 0.72);
+        const bright = 0.50 + rng() * 0.48;
+        const g = ectx.createLinearGradient(x0, py, x0, py + ph);
+        if (warm) {
+          const gCh = 196 + Math.floor(rng() * 42);
+          const bCh = 115 + Math.floor(rng() * 56);
+          g.addColorStop(0.0, `rgba(255, ${gCh}, ${bCh}, ${bright})`);
+          g.addColorStop(0.68, `rgba(242, ${Math.max(130, gCh - 24)}, ${Math.max(70, bCh - 22)}, ${bright * 0.78})`);
+          g.addColorStop(1.0, `rgba(110, 82, 60, ${bright * 0.34})`);
+        } else {
+          const gCh = 205 + Math.floor(rng() * 42);
+          g.addColorStop(0.0, `rgba(135, ${gCh}, 255, ${bright * 0.94})`);
+          g.addColorStop(0.68, `rgba(88, ${Math.max(135, gCh - 32)}, 235, ${bright * 0.68})`);
+          g.addColorStop(1.0, `rgba(46, 74, 120, ${bright * 0.28})`);
+        }
+        ectx.fillStyle = g;
+        ectx.fillRect(x0 + 1, py + 1, Math.max(1, pw - 2), Math.max(1, ph - 2));
+
+        // Occasional venetian blinds or interior partition bar for realism
+        if (rng() > 0.62) {
+          ectx.fillStyle = 'rgba(8, 12, 22, 0.48)';
+          ectx.fillRect(x0 + 1, py + 1, Math.max(1, pw - 2), Math.max(1, ph * 0.34));
+        }
       }
     }
   }
-  // Vertical neon accent stripe along one edge of skyscraper
-  ctx.fillStyle = accentHex;
-  ctx.fillRect(6, 18, 4, h - 36);
 
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  // Subtle horizontal concrete slab highlight lines
+  ctx.fillStyle = 'rgba(130, 165, 215, 0.08)';
+  for (let r = 0; r < rows; r++) {
+    ctx.fillRect(0, r * rh, w, 1.2);
+  }
+
+  const map = new THREE.CanvasTexture(colC);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  const emissiveMap = new THREE.CanvasTexture(emC);
+  emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  const bumpMap = new THREE.CanvasTexture(bumpC);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  return { map, emissiveMap, roughnessMap, bumpMap };
+}
+
+function buildSkyscraper3D({
+  rng,
+  archetype,
+  bw,
+  bh,
+  bd,
+  facadeMat,
+  roofMat,
+  metalMat,
+  neonMat,
+  isHero = true,
+  beacons = [],
+}) {
+  const g = new THREE.Group();
+
+  const addCornice = (w, d, y) => {
+    const ledge = new THREE.Mesh(new THREE.BoxGeometry(w + 0.09, 0.065, d + 0.09), metalMat);
+    ledge.position.y = y;
+    g.add(ledge);
+  };
+
+  const addRooftopEquipment = (topW, topD, topY, addSpire = false) => {
+    const pH = 0.09;
+    const pT = 0.05;
+    const frontP = new THREE.Mesh(new THREE.BoxGeometry(topW, pH, pT), roofMat);
+    frontP.position.set(0, topY + pH * 0.5, topD * 0.5 - pT * 0.5);
+    const leftP = new THREE.Mesh(new THREE.BoxGeometry(pT, pH, topD), roofMat);
+    leftP.position.set(-topW * 0.5 + pT * 0.5, topY + pH * 0.5, 0);
+    const rightP = new THREE.Mesh(new THREE.BoxGeometry(pT, pH, topD), roofMat);
+    rightP.position.set(topW * 0.5 - pT * 0.5, topY + pH * 0.5, 0);
+    g.add(frontP, leftP, rightP);
+
+    if (isHero) {
+      const phW = topW * (0.42 + rng() * 0.16);
+      const phH = 0.24 + rng() * 0.24;
+      const phD = topD * (0.38 + rng() * 0.16);
+      const penthouse = new THREE.Mesh(new THREE.BoxGeometry(phW, phH, phD), roofMat);
+      penthouse.position.set((rng() - 0.5) * topW * 0.18, topY + phH * 0.5, (rng() - 0.5) * topD * 0.16);
+      g.add(penthouse);
+
+      const hvac = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.16, 10), metalMat);
+      hvac.position.set(topW * 0.24, topY + 0.08, topD * 0.18);
+      g.add(hvac);
+    }
+
+    if (addSpire) {
+      const spireH = 0.85 + rng() * 1.15;
+      const mastBase = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.095, 0.28, 8), metalMat);
+      mastBase.position.set(0, topY + 0.14, 0);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.036, spireH, 6), metalMat);
+      spire.position.set(0, topY + 0.28 + spireH * 0.5, 0);
+      g.add(mastBase, spire);
+
+      const bDot = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: makeRadialSpriteTexture([
+          [0.0, 'rgba(255, 92, 110, 1.0)'],
+          [0.42, 'rgba(255, 65, 90, 0.42)'],
+          [1.0, 'rgba(255, 40, 70, 0.0)'],
+        ], 64),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }));
+      bDot.scale.set(0.30, 0.30, 1);
+      bDot.position.set(0, topY + 0.30 + spireH, 0);
+      g.add(bDot);
+      beacons.push({ sp: bDot, ph: rng() * Math.PI * 2 });
+    }
+  };
+
+  if (archetype === 0) {
+    // ARCHETYPE 0: Stepped Setback Landmark Tower (阶梯退台摩天楼)
+    const h1 = bh * 0.58;
+    const h2 = bh * 0.26;
+    const h3 = bh * 0.16;
+    const t1 = new THREE.Mesh(new THREE.BoxGeometry(bw, h1, bd), facadeMat);
+    t1.position.y = h1 * 0.5;
+    const t2 = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.78, h2, bd * 0.80), facadeMat);
+    t2.position.y = h1 + h2 * 0.5;
+    const t3 = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.56, h3, bd * 0.60), facadeMat);
+    t3.position.y = h1 + h2 + h3 * 0.5;
+    g.add(t1, t2, t3);
+
+    addCornice(bw, bd, h1);
+    addCornice(bw * 0.78, bd * 0.80, h1 + h2);
+
+    const crownBand = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.60, 0.075, bd * 0.64), neonMat);
+    crownBand.position.y = bh - 0.06;
+    g.add(crownBand);
+
+    addRooftopEquipment(bw * 0.56, bd * 0.60, bh, bh > 4.4);
+  } else if (archetype === 1) {
+    // ARCHETYPE 1: Slanted-Crown Glass Financial Tower (斜顶玻璃金融塔 + 金属结构竖肋)
+    const shaftH = bh * 0.86;
+    const crownH = bh * 0.14;
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(bw, shaftH, bd), facadeMat);
+    shaft.position.y = shaftH * 0.5;
+    g.add(shaft);
+
+    if (isHero) {
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const fin = new THREE.Mesh(new THREE.BoxGeometry(0.055, shaftH, 0.055), metalMat);
+          fin.position.set(sx * (bw * 0.5 + 0.015), shaftH * 0.5, sz * (bd * 0.5 + 0.015));
+          g.add(fin);
+        }
+      }
+    }
+
+    const crownGeo = new THREE.BoxGeometry(bw * 0.94, crownH, bd * 0.92);
+    const posAttr = crownGeo.attributes.position;
+    const slantDir = rng() > 0.5 ? 1 : -1;
+    for (let vi = 0; vi < posAttr.count; vi++) {
+      if (posAttr.getY(vi) > 0 && posAttr.getX(vi) * slantDir > 0) {
+        posAttr.setY(vi, posAttr.getY(vi) - crownH * 0.72);
+      }
+    }
+    crownGeo.computeVertexNormals();
+    const crown = new THREE.Mesh(crownGeo, facadeMat);
+    crown.position.y = shaftH + crownH * 0.5;
+    g.add(crown);
+
+    const crestBar = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.08, bd * 0.96), neonMat);
+    crestBar.position.set(-slantDir * bw * 0.46, bh - 0.03, 0);
+    g.add(crestBar);
+    addCornice(bw, bd, shaftH);
+
+    if (bh > 4.8) {
+      addRooftopEquipment(bw * 0.48, bd * 0.52, shaftH + crownH * 0.42, true);
+    }
+  } else if (archetype === 2) {
+    // ARCHETYPE 2: Twin-Core Corporate Tower with Glowing Skybridge (双子塔空中连廊)
+    const gap = bw * 0.16;
+    const subW = (bw - gap) * 0.5;
+    const hL = bh;
+    const hR = bh * (0.78 + rng() * 0.14);
+    const tL = new THREE.Mesh(new THREE.BoxGeometry(subW, hL, bd * 0.88), facadeMat);
+    tL.position.set(-(subW * 0.5 + gap * 0.5), hL * 0.5, 0);
+    const tR = new THREE.Mesh(new THREE.BoxGeometry(subW, hR, bd * 0.88), facadeMat);
+    tR.position.set(+(subW * 0.5 + gap * 0.5), hR * 0.5, 0);
+    g.add(tL, tR);
+
+    const bridgeY = Math.min(hL, hR) * 0.66;
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(gap + subW * 0.4, 0.34, bd * 0.52), roofMat);
+    bridge.position.set(0, bridgeY, 0);
+    const bridgeGlow = new THREE.Mesh(new THREE.BoxGeometry(gap + subW * 0.35, 0.038, bd * 0.56), neonMat);
+    bridgeGlow.position.set(0, bridgeY - 0.16, 0);
+    g.add(bridge, bridgeGlow);
+
+    const bDot = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: makeRadialSpriteTexture([
+        [0.0, 'rgba(255, 92, 110, 0.95)'],
+        [0.45, 'rgba(255, 65, 90, 0.36)'],
+        [1.0, 'rgba(255, 40, 70, 0.0)'],
+      ], 64),
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    bDot.scale.set(0.28, 0.28, 1);
+    bDot.position.set(-(subW * 0.5 + gap * 0.5), hL + 0.18, 0);
+    g.add(bDot);
+    beacons.push({ sp: bDot, ph: rng() * Math.PI * 2 });
+  } else if (archetype === 3) {
+    // ARCHETYPE 3: Terraced Cantilever Skyscraper with Sky-Garden Band (现代阶梯露台大厦)
+    const hBot = bh * 0.52;
+    const hTop = bh * 0.48;
+    const bot = new THREE.Mesh(new THREE.BoxGeometry(bw, hBot, bd), facadeMat);
+    bot.position.y = hBot * 0.5;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.82, hTop, bd * 0.82), facadeMat);
+    const offX = (rng() > 0.5 ? 1 : -1) * bw * 0.08;
+    top.position.set(offX, hBot + hTop * 0.5, 0);
+    g.add(bot, top);
+
+    const terraceBand = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.98, 0.08, bd * 0.98), neonMat);
+    terraceBand.position.y = hBot + 0.02;
+    g.add(terraceBand);
+    addCornice(bw, bd, hBot);
+    addRooftopEquipment(bw * 0.82, bd * 0.82, bh, bh > 4.6);
+  } else {
+    // ARCHETYPE 4: Cyber-Noir Commercial High-Rise with Protruding 3D Vertical Neon Blade Sign
+    const main = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), facadeMat);
+    main.position.y = bh * 0.5;
+    g.add(main);
+    addCornice(bw, bd, bh * 0.65);
+
+    if (isHero) {
+      const side = rng() > 0.5 ? 1 : -1;
+      const signH = Math.min(bh * 0.48, 2.2);
+      const signY = bh * 0.56;
+      const signFrame = new THREE.Mesh(new THREE.BoxGeometry(0.16, signH, 0.10), metalMat);
+      signFrame.position.set(side * (bw * 0.5 + 0.15), signY, bd * 0.36);
+      const signGlow = new THREE.Mesh(new THREE.BoxGeometry(0.09, signH * 0.92, 0.13), neonMat);
+      signGlow.position.set(side * (bw * 0.5 + 0.17), signY, bd * 0.36);
+      const bracketA = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.04, 0.04), metalMat);
+      bracketA.position.set(side * (bw * 0.5 + 0.06), signY + signH * 0.32, bd * 0.36);
+      const bracketB = bracketA.clone();
+      bracketB.position.y = signY - signH * 0.32;
+      g.add(signFrame, signGlow, bracketA, bracketB);
+    }
+
+    const topStrip = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.88, 0.075, 0.075), neonMat);
+    topStrip.position.set(0, bh + 0.04, bd * 0.48);
+    g.add(topStrip);
+    addRooftopEquipment(bw, bd, bh, bh > 4.5);
+  }
+
+  return g;
 }
 
 function makeWetRooftopTextures() {
@@ -1436,6 +1740,158 @@ const RAINY_LIGHTING_PRESETS = {
   },
 };
 
+function makeOfficeInteriorDepthTexture(variant = 0) {
+  const w = 128;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  const rng = mulberry32(7100 + variant * 97);
+
+  // Canvas y=0 -> UV v=1 (top ceiling of window bay); y=h -> UV v=0 (bottom window sill)
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0.0, '#1a1d26');  // top lintel / venetian blind box
+  g.addColorStop(0.16, '#fff8eb'); // bright recessed ceiling light strip
+  g.addColorStop(0.42, '#d8c8b0'); // upper office wall bounce
+  g.addColorStop(0.72, '#6c6872'); // mid-lower workspace / desk zone
+  g.addColorStop(1.0, '#181c26');  // dark lower sill & desk shadow
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  // Overhead ceiling fluorescent light bars
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.fillRect(14, 15, w - 28, 7);
+  ctx.fillStyle = 'rgba(255, 245, 225, 0.45)';
+  ctx.fillRect(22, 27, w - 44, 4);
+
+  // Subtle interior vertical glass divider / structural column
+  const divX = variant === 0 ? w * 0.48 : (variant === 1 ? w * 0.34 : w * 0.64);
+  ctx.fillStyle = 'rgba(10, 14, 24, 0.56)';
+  ctx.fillRect(divX, 0, 5, h);
+
+  // Venetian blinds partially drawn on upper third (varies by variant)
+  const blindStop = variant === 0 ? 44 : (variant === 1 ? 30 : 54);
+  ctx.fillStyle = 'rgba(12, 16, 28, 0.42)';
+  for (let y = 8; y < blindStop; y += 7) {
+    ctx.fillRect(4, y, w - 8, 2.5);
+  }
+
+  // Subtle desk & monitor silhouettes in lower half for lived-in office depth
+  ctx.fillStyle = 'rgba(14, 18, 30, 0.55)';
+  ctx.fillRect(10, h - 30, w - 20, 26);
+  for (let i = 0; i < 2; i++) {
+    const mx = 18 + i * 54 + Math.floor(rng() * 10);
+    ctx.fillStyle = 'rgba(200, 230, 255, 0.38)';
+    ctx.fillRect(mx, h - 46, 20, 14);
+  }
+
+  // Outer perimeter window frame darkening (subtle AO inside physical recessed bay)
+  ctx.strokeStyle = 'rgba(8, 12, 20, 0.68)';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(2, 2, w - 4, h - 4);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeWetArchitectureSurfacePBR() {
+  const s = 256;
+  const roughC = document.createElement('canvas');
+  roughC.width = s; roughC.height = s;
+  const rctx = roughC.getContext('2d');
+
+  const bumpC = document.createElement('canvas');
+  bumpC.width = s; bumpC.height = s;
+  const bctx = bumpC.getContext('2d');
+
+  const rng = mulberry32(9091);
+
+  // Damp architectural base roughness (~0.66)
+  rctx.fillStyle = '#a8a8a8';
+  rctx.fillRect(0, 0, s, s);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, s, s);
+
+  // Subtle architectural cladding panel grid seams
+  bctx.strokeStyle = '#3a3a3a';
+  bctx.lineWidth = 2;
+  rctx.strokeStyle = '#d0d0d0';
+  rctx.lineWidth = 2;
+  for (let p = 0; p < s; p += 64) {
+    bctx.beginPath(); bctx.moveTo(0, p); bctx.lineTo(s, p); bctx.stroke();
+    bctx.beginPath(); bctx.moveTo(p, 0); bctx.lineTo(p, s); bctx.stroke();
+    rctx.beginPath(); rctx.moveTo(0, p); rctx.lineTo(s, p); rctx.stroke();
+  }
+
+  // Vertical rain-runoff glossy water streaks (dark in roughnessMap = glossy wet!)
+  for (let i = 0; i < 65; i++) {
+    const x = rng() * s;
+    const y = rng() * s;
+    const rw = 2 + rng() * 7;
+    const rh = 45 + rng() * 140;
+    const g = rctx.createLinearGradient(x, y, x, y + rh);
+    g.addColorStop(0.0, 'rgba(32, 32, 32, 0.0)');
+    g.addColorStop(0.3, 'rgba(28, 28, 28, 0.72)');
+    g.addColorStop(1.0, 'rgba(32, 32, 32, 0.0)');
+    rctx.fillStyle = g;
+    rctx.fillRect(x, y, rw, rh);
+  }
+
+  // Fine weathered concrete / brushed-metal surface micro-grain
+  for (let i = 0; i < 1600; i++) {
+    const x = rng() * s;
+    const y = rng() * s;
+    const v = 104 + Math.floor(rng() * 48);
+    bctx.fillStyle = `rgb(${v},${v},${v})`;
+    bctx.fillRect(x, y, 2, 2);
+  }
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  const bumpMap = new THREE.CanvasTexture(bumpC);
+  bumpMap.wrapS = bumpMap.wrapT = THREE.RepeatWrapping;
+  return { roughnessMap, bumpMap };
+}
+
+const _glbAssetCache = new Map();
+
+async function loadGlbBuildingLibrary(manifestUrl = '/assets/rainy_city/manifest.json') {
+  if (_glbAssetCache.has(manifestUrl)) {
+    return _glbAssetCache.get(manifestUrl);
+  }
+  const resp = await fetch(manifestUrl);
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${manifestUrl}`);
+  const manifest = await resp.json();
+  const baseDir = manifestUrl.slice(0, manifestUrl.lastIndexOf('/') + 1);
+  const loader = new GLTFLoader();
+  const entries = Array.isArray(manifest.buildings) ? manifest.buildings : [];
+
+  const loaded = await Promise.all(
+    entries.map(async (entry) => {
+      const url = entry.url || `${baseDir}${entry.file}`;
+      const gltf = await loader.loadAsync(url);
+      const raw = gltf.scene;
+      raw.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(raw);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      // Wrap in unit-height normalized container (bottom at y=0, centered X/Z, height=1.0)
+      const norm = new THREE.Group();
+      const h = Math.max(0.001, size.y);
+      raw.position.set(-center.x / h, -box.min.y / h, -center.z / h);
+      raw.scale.setScalar(1.0 / h);
+      norm.add(raw);
+      return { name: entry.name || entry.file, template: norm, aspectX: size.x / h, aspectZ: size.z / h };
+    })
+  );
+  _glbAssetCache.set(manifestUrl, loaded);
+  return loaded;
+}
+
 export function createRainyMetropolisStage3D(scene, plan = {}) {
   const stageGroup = new THREE.Group();
   const baseP = RAINY_LIGHTING_PRESETS.establish_cool;
@@ -1450,64 +1906,248 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
   const sky = createSkyBackdrop(baseP.skyTop.getHex(), baseP.skyMid.getHex(), baseP.skyLow.getHex());
   farGroup.add(sky.mesh);
   const hazeLayers = createDepthHazeCurtains(farGroup, [
-    { z: -8.5, w: 22, h: 9.5, y: 2.5, baseAlpha: 0.11, color: 0x1a2648 },
-    { z: -15.5, w: 32, h: 13.5, y: 3.4, baseAlpha: 0.17, color: 0x222042 },
+    { z: -9.5, w: 24, h: 9.5, y: 2.5, baseAlpha: 0.13, color: 0x1a2648 },
+    { z: -17.5, w: 34, h: 13.5, y: 3.4, baseAlpha: 0.19, color: 0x222042 },
   ]);
 
-  // 2. Two-Layer 3D Neon Skyscraper Skylines (Far & Mid parallax!)
+  // 2. Three-Tier 3D Metropolis:
+  //    - Far Horizon Skyline (lightweight 3D towers for fast skyline extension)
+  //    - Mid Hero + Near Flanking Canyon Towers: Real Sculpted External .glb Skyscraper Models via GLTFLoader!
   const farCity = new THREE.Group();
   const midCity = new THREE.Group();
+  const nearCity = new THREE.Group();
   const rng = mulberry32(2049);
-  const neonColors = ['#38bdf8', '#ff5a6e', '#ffd166', '#a855f7'];
   const beacons = [];
 
-  for (let layer = 0; layer < 2; layer++) {
-    const targetGrp = layer === 0 ? farCity : midCity;
-    const zBase = layer === 0 ? -19.5 : -11.8;
-    const count = layer === 0 ? 18 : 14;
-    for (let i = 0; i < count; i++) {
-      const bw = (layer === 0 ? 1.5 : 1.2) + rng() * 1.4;
-      const bh = (layer === 0 ? 3.2 : 2.2) + rng() * (layer === 0 ? 4.8 : 3.2);
-      const bx = (i - count * 0.5) * (layer === 0 ? 2.5 : 2.2) + (rng() - 0.5) * 0.7;
-      const accent = neonColors[i % neonColors.length];
-      const tex = makeBuildingWindowTexture(100 + layer * 100 + i, accent);
-      const bMat = new THREE.MeshStandardMaterial({
-        map: tex,
-        emissiveMap: tex,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: layer === 0 ? 0.52 : 0.74,
-        roughness: 0.65,
-      });
-      const bMesh = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 1.4), bMat);
-      bMesh.position.set(bx, bh * 0.5 - 0.1, zBase - rng() * 2.5);
-      targetGrp.add(bMesh);
-
-      if (bh > 4.2) {
-        const bDot = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: makeRadialSpriteTexture([
-            [0.0, 'rgba(255, 85, 105, 1.0)'],
-            [0.45, 'rgba(255, 65, 90, 0.38)'],
-            [1.0, 'rgba(255, 40, 70, 0.0)'],
-          ], 64),
-          transparent: true,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        }));
-        bDot.scale.set(0.32, 0.32, 1);
-        bDot.position.set(bx, bh + 0.08, bMesh.position.z + 0.72);
-        targetGrp.add(bDot);
-        beacons.push({ sp: bDot, ph: i * 0.9 });
-      }
-    }
+  // Shared lightweight PBR materials for far horizon skyline (and fallback if .glb absent)
+  const facadePoolMid = [];
+  const facadePoolFar = [];
+  for (let fi = 0; fi < 6; fi++) {
+    const pbr = makeBuildingFacadePBR(310 + fi * 47, fi);
+    facadePoolMid.push(new THREE.MeshStandardMaterial({
+      map: pbr.map,
+      emissiveMap: pbr.emissiveMap,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 1.05,
+      roughnessMap: pbr.roughnessMap,
+      roughness: 1.0,
+      bumpMap: pbr.bumpMap,
+      bumpScale: 0.045,
+      metalness: 0.58,
+      envMapIntensity: 1.30,
+    }));
+    facadePoolFar.push(new THREE.MeshStandardMaterial({
+      map: pbr.map,
+      emissiveMap: pbr.emissiveMap,
+      emissive: new THREE.Color(0xdce8ff),
+      emissiveIntensity: 0.62,
+      roughnessMap: pbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.48,
+      envMapIntensity: 0.95,
+    }));
   }
-  farGroup.add(farCity);
-  midGroup.add(midCity);
 
-  // Dynamic neon city mist band along horizon
+  const roofConcreteMat = new THREE.MeshStandardMaterial({
+    color: 0x1d2940,
+    roughness: 0.70,
+    metalness: 0.32,
+    emissive: 0x0d1628,
+    emissiveIntensity: 0.30,
+  });
+  const archMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x354868,
+    roughness: 0.28,
+    metalness: 0.82,
+    emissive: 0x14223a,
+    emissiveIntensity: 0.30,
+  });
+
+  const neonPrimaryMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8, transparent: true, opacity: 0.94,
+  });
+  const neonSecondaryMat = new THREE.MeshBasicMaterial({
+    color: 0xff6b82, transparent: true, opacity: 0.92,
+  });
+  const neonAccentMat = new THREE.MeshBasicMaterial({
+    color: 0xffd166, transparent: true, opacity: 0.90,
+  });
+  const neonMatPool = [neonPrimaryMat, neonSecondaryMat, neonAccentMat];
+
+  // Dynamic material buckets populated from loaded .glb hero skyscrapers
+  const glbNeonPrimaryMats = [];
+  const glbNeonSecondaryMats = [];
+  const glbWindowMats = [];
+  const glbBeaconMats = [];
+
+  // Tier A: Far Horizon Lightweight Skyline (z = -23.5 .. -29.0)
+  const farCount = 16;
+  for (let i = 0; i < farCount; i++) {
+    const bx = (i - (farCount - 1) * 0.5) * 2.55 + (rng() - 0.5) * 0.65;
+    const wingBoost = Math.min(1.0, Math.abs(bx) / 5.5);
+    const bw = 1.55 + rng() * 1.15;
+    const bd = 1.60 + rng() * 1.10;
+    const bh = 3.8 + wingBoost * 2.6 + rng() * 2.8;
+    const bldg = buildSkyscraper3D({
+      rng,
+      archetype: i % 4,
+      bw,
+      bh,
+      bd,
+      facadeMat: facadePoolFar[i % facadePoolFar.length],
+      roofMat: roofConcreteMat,
+      metalMat: archMetalMat,
+      neonMat: neonMatPool[i % neonMatPool.length],
+      isHero: false,
+      beacons,
+    });
+    bldg.position.set(bx, -0.25, -24.0 - rng() * 4.8);
+    bldg.rotation.y = (bx > 0 ? -1 : 1) * (0.10 + rng() * 0.16);
+    farCity.add(bldg);
+  }
+
+  // Deterministic placement blueprint for Mid Hero & Near Flanking Canyon .glb Skyscrapers
+  const midPlacements = [];
+  const midCount = 14;
+  for (let i = 0; i < midCount; i++) {
+    const bx = (i - (midCount - 1) * 0.5) * 2.30 + (rng() - 0.5) * 0.40;
+    const wingBoost = Math.min(1.0, Math.abs(bx) / 3.9);
+    const bh = 3.6 + wingBoost * 3.4 + rng() * 1.8;
+    const bz = -12.6 - rng() * 5.2;
+    const yaw = (bx >= 0 ? -1 : 1) * (0.24 + rng() * 0.24);
+    midPlacements.push({ bx, bz, bh, yaw, idx: i });
+  }
+  const nearPlacements = [
+    { bx: -3.72, bz: -7.8, bh: 7.6, yaw: 0.34, idx: 2 },
+    { bx: 3.82, bz: -8.1, bh: 8.1, yaw: -0.32, idx: 3 },
+    { bx: -6.45, bz: -9.0, bh: 8.8, yaw: 0.25, idx: 0 },
+    { bx: 6.50, bz: -8.7, bh: 8.5, yaw: -0.26, idx: 1 },
+  ];
+
+  // Shared v3 cinema PBR textures for .glb interior window depth & rain-streaked wet walls
+  const officeTexPool = [
+    makeOfficeInteriorDepthTexture(0),
+    makeOfficeInteriorDepthTexture(1),
+    makeOfficeInteriorDepthTexture(2),
+  ];
+  const wetArchPBR = makeWetArchitectureSurfacePBR();
+
+  // Async .glb Skyscraper Loader (awaited via stageWorld.ready before frame 0!)
+  const manifestUrl = (plan && plan.world_spec && plan.world_spec.city_glb_manifest)
+    || '/assets/rainy_city/manifest.json';
+
+  const ready = loadGlbBuildingLibrary(manifestUrl)
+    .then((lib) => {
+      if (!lib || lib.length === 0) throw new Error('Empty GLB building library');
+
+      const registerAndClone = (entry, targetH, scaleW = 1.0, variantSeed = 0) => {
+        const inst = entry.template.clone(true);
+        inst.scale.set(targetH * scaleW, targetH, targetH * scaleW);
+        inst.traverse((obj) => {
+          if (!obj.isMesh || !obj.material) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const cloned = mats.map((m) => {
+            const cm = m.clone();
+            const nm = String(cm.name || '').toLowerCase();
+            if ('envMapIntensity' in cm) {
+              // Keep nocturnal smoked glass & wet steel moody (zero studio white-box washout)
+              cm.envMapIntensity = nm.includes('glass') ? 0.30 : (nm.includes('steel') ? 0.38 : 0.26);
+            }
+            if (nm.includes('glass')) {
+              cm.roughnessMap = wetArchPBR.roughnessMap;
+              cm.bumpMap = wetArchPBR.bumpMap;
+              cm.bumpScale = 0.015;
+              cm.roughness = 0.32;
+              cm.needsUpdate = true;
+            } else if (nm.includes('arch_concrete') || nm.includes('arch_stone') || nm.includes('arch_steel')) {
+              cm.roughnessMap = wetArchPBR.roughnessMap;
+              cm.bumpMap = wetArchPBR.bumpMap;
+              cm.bumpScale = nm.includes('steel') ? 0.020 : 0.036;
+              cm.roughness = nm.includes('steel') ? 0.56 : 0.88;
+              cm.needsUpdate = true;
+            }
+            if (nm.includes('neon_primary') || nm.includes('crown')) {
+              glbNeonPrimaryMats.push(cm);
+            } else if (nm.includes('neon_secondary') || nm.includes('sign')) {
+              glbNeonSecondaryMats.push(cm);
+            } else if (nm.includes('win_interior') || nm.includes('window')) {
+              if (!nm.includes('dim')) {
+                const texIdx = nm.includes('warm') ? 0 : (nm.includes('gold') ? 1 : 2);
+                const interiorTex = officeTexPool[(texIdx + variantSeed) % officeTexPool.length];
+                cm.map = interiorTex;
+                cm.emissiveMap = interiorTex;
+                if (cm.color) cm.color.multiplyScalar(0.32);
+                cm.userData._baseEmissive = 0.42;
+                cm.emissiveIntensity = 0.42;
+                cm.needsUpdate = true;
+                glbWindowMats.push(cm);
+              }
+            } else if (nm.includes('beacon')) {
+              glbBeaconMats.push({ mat: cm, ph: Math.random() * Math.PI * 2 });
+            }
+            return cm;
+          });
+          obj.material = Array.isArray(obj.material) ? cloned : cloned[0];
+        });
+        return inst;
+      };
+
+      for (let mi = 0; mi < midPlacements.length; mi++) {
+        const p = midPlacements[mi];
+        const entry = lib[p.idx % lib.length];
+        const inst = registerAndClone(entry, p.bh, 0.92, mi);
+        inst.position.set(p.bx, -0.25, p.bz);
+        inst.rotation.y = p.yaw;
+        midCity.add(inst);
+      }
+      for (let ni = 0; ni < nearPlacements.length; ni++) {
+        const p = nearPlacements[ni];
+        const entry = lib[p.idx % lib.length];
+        const inst = registerAndClone(entry, p.bh, 0.88, ni + 1);
+        inst.position.set(p.bx, -0.30, p.bz);
+        inst.rotation.y = p.yaw;
+        nearCity.add(inst);
+      }
+      console.log(`[RainyMetropolis v3] Loaded ${lib.length} UV+PBR .glb skyscrapers (${midPlacements.length} mid + ${nearPlacements.length} near)`);
+    })
+    .catch((err) => {
+      console.warn('[RainyMetropolis] .glb skyline load failed, using procedural fallback:', err);
+      for (const p of midPlacements) {
+        const bldg = buildSkyscraper3D({
+          rng,
+          archetype: p.idx % 5,
+          bw: 1.7,
+          bh: p.bh,
+          bd: 2.0,
+          facadeMat: facadePoolMid[p.idx % facadePoolMid.length],
+          roofMat: roofConcreteMat,
+          metalMat: archMetalMat,
+          neonMat: neonMatPool[p.idx % neonMatPool.length],
+          isHero: true,
+          beacons,
+        });
+        bldg.position.set(p.bx, -0.20, p.bz);
+        bldg.rotation.y = p.yaw;
+        midCity.add(bldg);
+      }
+    });
+
+  farGroup.add(farCity);
+  midGroup.add(midCity, nearCity);
+
+  // Raking directional architectural rim lights (subtle nocturnal edge grazing, zero daylight washout!)
+  const skylineRimLight = new THREE.DirectionalLight(0x6eb8f0, 0.92);
+  skylineRimLight.position.set(-10.0, 9.5, -2.0);
+  const skylineCounterRim = new THREE.DirectionalLight(0xe86c84, 0.56);
+  skylineCounterRim.position.set(10.0, 6.5, -1.5);
+  scene.add(skylineRimLight, skylineCounterRim);
+
+  // Dynamic animated street-canyon mist ribbons rising between Near / Mid / Far skyscraper tiers
   const hazeUniforms = {
+    uTime: { value: 0.0 },
     uColorA: { value: new THREE.Color(0x38bdf8) },
     uColorB: { value: new THREE.Color(0xff5a6e) },
-    uGain: { value: 0.28 },
+    uGain: { value: 0.24 },
   };
   const hazeMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -1516,31 +2156,111 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     uniforms: hazeUniforms,
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
+      uniform float uTime;
       uniform vec3 uColorA;
       uniform vec3 uColorB;
       uniform float uGain;
       varying vec2 vUv;
       void main() {
-        float h = exp(-pow((vUv.y - 0.25) / 0.25, 2.0));
-        vec3 col = mix(uColorA, uColorB, vUv.x);
-        gl_FragColor = vec4(col, h * uGain);
+        float h = exp(-pow((vUv.y - 0.24) / 0.26, 2.0));
+        float wave = 0.82 + 0.18 * sin(vUv.x * 16.0 - uTime * 0.45 + vUv.y * 5.0);
+        float wisp = 0.84 + 0.16 * cos(vUv.x * 9.0 + uTime * 0.30);
+        vec3 col = mix(uColorA, uColorB, clamp(vUv.x + 0.12 * sin(uTime * 0.25), 0.0, 1.0));
+        gl_FragColor = vec4(col, h * wave * wisp * uGain);
       }
     `,
   });
-  const haze = new THREE.Mesh(new THREE.PlaneGeometry(54, 5.5), hazeMat);
-  haze.position.set(0, 1.4, -9.2);
-  midGroup.add(haze);
+  const haze = new THREE.Mesh(new THREE.PlaneGeometry(54, 6.2), hazeMat);
+  haze.position.set(0, 1.55, -10.4);
+  const farCanyonMist = new THREE.Mesh(new THREE.PlaneGeometry(66, 8.2), hazeMat);
+  farCanyonMist.position.set(0, 2.1, -19.8);
+  midGroup.add(haze, farCanyonMist);
 
-  // 3. Rooftop Parapet Rail + Glowing Wet Rim + Wet Reflective Floor + Neon Puddles
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x222c42, roughness: 0.40, metalness: 0.68 });
-  const rail = new THREE.Mesh(new THREE.BoxGeometry(64, 0.14, 0.18), railMat);
-  rail.position.set(0, 0.42, -3.1);
-  const railEdgeMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false,
+  // Restrained additive volumetric neon bloom halos on flanking .glb blade signs & crowns (outside center sky card zone!)
+  const neonHaloTex = makeRadialSpriteTexture([
+    [0.0, 'rgba(255, 255, 255, 0.56)'],
+    [0.32, 'rgba(255, 255, 255, 0.20)'],
+    [0.70, 'rgba(255, 255, 255, 0.05)'],
+    [1.0, 'rgba(255, 255, 255, 0.0)'],
+  ], 128);
+  const neonHaloSpecs = [
+    { x: -2.45, y: 4.55, z: -7.2, sx: 2.2, sy: 4.0, isPrimary: false },
+    { x: 2.60, y: 5.85, z: -7.5, sx: 2.4, sy: 3.4, isPrimary: true },
+    { x: -1.85, y: 2.75, z: -11.5, sx: 2.6, sy: 2.0, isPrimary: true },
+    { x: 1.95, y: 3.05, z: -12.0, sx: 2.6, sy: 2.0, isPrimary: false },
+  ];
+  const neonHalos = [];
+  for (const nh of neonHaloSpecs) {
+    const hMat = new THREE.SpriteMaterial({
+      map: neonHaloTex,
+      color: nh.isPrimary ? 0x38bdf8 : 0xff6b82,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    const sp = new THREE.Sprite(hMat);
+    sp.position.set(nh.x, nh.y, nh.z);
+    sp.scale.set(nh.sx, nh.sy, 1);
+    midGroup.add(sp);
+    neonHalos.push({ sp, mat: hMat, bx: nh.x, isPrimary: nh.isPrimary });
+  }
+
+  // 3. Sculpted Wet Rooftop Parapet Wall + Far-Margin Architectural HVAC/Railings + Elongated Shimmering Reflections
+  const parapetMat = new THREE.MeshStandardMaterial({
+    color: 0x161f30,
+    roughnessMap: wetArchPBR.roughnessMap,
+    bumpMap: wetArchPBR.bumpMap,
+    bumpScale: 0.03,
+    roughness: 0.72,
+    metalness: 0.28,
+    emissive: 0x0a1120,
+    emissiveIntensity: 0.25,
   });
-  const railEdge = new THREE.Mesh(new THREE.BoxGeometry(64, 0.022, 0.022), railEdgeMat);
-  railEdge.position.set(0, 0.50, -3.0);
-  midGroup.add(rail, railEdge);
+  const copingMat = new THREE.MeshStandardMaterial({
+    color: 0x26344d,
+    roughness: 0.26,
+    metalness: 0.76,
+    emissive: 0x0f1a2c,
+    emissiveIntensity: 0.24,
+  });
+  // Solid weathered concrete parapet wall + beveled stone/metal coping ledge
+  const parapetWall = new THREE.Mesh(new THREE.BoxGeometry(64, 0.42, 0.26), parapetMat);
+  parapetWall.position.set(0, 0.21, -3.18);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(64, 0.08, 0.34), copingMat);
+  rail.position.set(0, 0.44, -3.16);
+  const railEdgeMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8, transparent: true, opacity: 0.44, blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const railEdge = new THREE.Mesh(new THREE.BoxGeometry(64, 0.022, 0.024), railEdgeMat);
+  railEdge.position.set(0, 0.49, -2.99);
+  midGroup.add(parapetWall, rail, railEdge);
+
+  // Far-margin 3D rooftop mechanical props (|x| >= 2.38, never obstructing robot or center composition!)
+  const roofPropsGroup = new THREE.Group();
+  const hvacBody = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.74, 0.85), parapetMat);
+  hvacBody.position.set(-2.55, 0.37, -2.35);
+  const hvacCap = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.06, 0.90), copingMat);
+  hvacCap.position.set(-2.55, 0.76, -2.35);
+  const hvacStack = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.48, 12), copingMat);
+  hvacStack.position.set(-2.38, 1.00, -2.42);
+  const pipeRailL = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.4, 8), copingMat);
+  pipeRailL.rotation.z = Math.PI * 0.5;
+  pipeRailL.position.set(-2.40, 0.82, -3.02);
+  // Right-side industrial junction box + conduit + subtle wet beacon LED
+  const juncBox = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.92, 0.56), parapetMat);
+  juncBox.position.set(2.58, 0.46, -2.45);
+  const juncTop = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.06, 0.62), copingMat);
+  juncTop.position.set(2.58, 0.94, -2.45);
+  const juncLedMat = new THREE.MeshBasicMaterial({ color: 0xff6b82, transparent: true, opacity: 0.85 });
+  const juncLed = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.04), juncLedMat);
+  juncLed.position.set(2.38, 0.74, -2.16);
+  const pipeRailR = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.4, 8), copingMat);
+  pipeRailR.rotation.z = Math.PI * 0.5;
+  pipeRailR.position.set(2.42, 0.82, -3.02);
+  roofPropsGroup.add(hvacBody, hvacCap, hvacStack, pipeRailL, juncBox, juncTop, juncLed, pipeRailR);
+  midGroup.add(roofPropsGroup);
 
   const { map: floorMap, roughnessMap: floorRough } = makeWetRooftopTextures();
   const floorMat = new THREE.MeshStandardMaterial({
@@ -1548,40 +2268,83 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     roughnessMap: floorRough,
     color: 0xdce8ff,
     emissive: 0x0c1428,
-    emissiveIntensity: 0.42,
+    emissiveIntensity: 0.40,
     roughness: 0.34,
     metalness: 0.38,
-    envMapIntensity: 0.90,
+    envMapIntensity: 0.75,
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 32), floorMat);
   floor.rotation.x = -Math.PI * 0.5;
   floor.position.set(0, 0, 2.5);
   midGroup.add(floor);
 
-  const puddleAMat = new THREE.MeshBasicMaterial({
-    map: makeRadialSpriteTexture([
-      [0.0, 'rgba(255, 255, 255, 0.34)'],
-      [0.5, 'rgba(255, 255, 255, 0.13)'],
-      [1.0, 'rgba(0,0,0,0)'],
-    ]),
-    color: 0xff8566, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false,
-  });
-  const puddleA = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 4.4), puddleAMat);
-  puddleA.rotation.x = -Math.PI * 0.5;
-  puddleA.position.set(1.65, 0.006, -0.35);
+  // Cinematic GPU Shader: Elongated Shimmering Vertical Wet-Asphalt Skyscraper & Neon Reflections!
+  const reflectUniforms = {
+    uTime: { value: 0.0 },
+    uShiftX: { value: 0.0 },
+    uPrimary: { value: new THREE.Color(0x38bdf8) },
+    uSecondary: { value: new THREE.Color(0xff6b82) },
+    uWarm: { value: new THREE.Color(0xffb45c) },
+    uGain: { value: 1.0 },
+  };
+  const rooftopReflectMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: reflectUniforms,
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uShiftX;
+      uniform vec3 uPrimary;
+      uniform vec3 uSecondary;
+      uniform vec3 uWarm;
+      uniform float uGain;
+      varying vec2 vUv;
 
-  const puddleBMat = new THREE.MeshBasicMaterial({
-    map: makeRadialSpriteTexture([
-      [0.0, 'rgba(255, 255, 255, 0.36)'],
-      [0.5, 'rgba(255, 255, 255, 0.14)'],
-      [1.0, 'rgba(0,0,0,0)'],
-    ]),
-    color: 0x38bdf8, transparent: true, opacity: 0.84, blending: THREE.AdditiveBlending, depthWrite: false,
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p); vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      void main() {
+        // vUv.y = 1 near parapet (z=-3.0), vUv.y = 0 toward foreground camera (z=+4.2)
+        float sx = vUv.x - 0.5 + uShiftX * 0.028;
+        // Organic rain-puddle mask so reflections break up across wet pools vs damp concrete tiles
+        float puddle = smoothstep(0.32, 0.68, vnoise(vec2(sx * 7.5, vUv.y * 4.5)) * 0.72 + vnoise(vec2(sx * 16.0, vUv.y * 12.0)) * 0.28);
+        // Fine horizontal rain-ripple shimmer along vertical reflection columns
+        float ripple = 0.74 + 0.26 * sin(vUv.y * 86.0 - uTime * 4.2 + sx * 18.0);
+        float micro = 0.80 + 0.20 * sin(vUv.y * 165.0 + uTime * 6.5);
+        float depthFade = smoothstep(0.02, 0.34, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
+
+        // 6 elongated vertical reflection columns aligned beneath flanking & mid skyscrapers
+        float c1 = exp(-pow((sx + 0.24) / 0.055, 2.0)); // Left flanking warm windows + neon
+        float c2 = exp(-pow((sx + 0.16) / 0.032, 2.0)); // Left blade sign streak
+        float c3 = exp(-pow((sx + 0.05) / 0.048, 2.0)); // Mid-left tower warm reflection
+        float c4 = exp(-pow((sx - 0.07) / 0.052, 2.0)); // Mid-right stepped tower reflection
+        float c5 = exp(-pow((sx - 0.17) / 0.036, 2.0)); // Right slanted crown cyan streak
+        float c6 = exp(-pow((sx - 0.26) / 0.058, 2.0)); // Right flanking glass tower reflection
+
+        vec3 col = vec3(0.0);
+        col += uWarm * (c1 * 0.24 + c3 * 0.18 + c4 * 0.16) * (0.72 + 0.28 * sin(vUv.y * 28.0));
+        col += uSecondary * (c2 * 0.42 + c1 * 0.14);
+        col += uPrimary * (c5 * 0.44 + c6 * 0.24 + c4 * 0.10);
+
+        float alpha = clamp((puddle * 0.72 + 0.28) * ripple * micro * depthFade * 0.56 * uGain, 0.0, 0.65);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
   });
-  const puddleB = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 4.4), puddleBMat);
-  puddleB.rotation.x = -Math.PI * 0.5;
-  puddleB.position.set(-1.55, 0.006, 0.25);
-  midGroup.add(puddleA, puddleB);
+  const reflectPlane = new THREE.Mesh(new THREE.PlaneGeometry(12.0, 7.6), rooftopReflectMat);
+  reflectPlane.rotation.x = -Math.PI * 0.5;
+  reflectPlane.position.set(0, 0.008, 0.65);
+  midGroup.add(reflectPlane);
 
   // 4. Near-Layer Rooftop Corner Framing Stanchions (far margins |x| >= 2.55) + Live Falling Rain
   const nearPostMat = new THREE.MeshStandardMaterial({ color: 0x1a2338, roughness: 0.35, metalness: 0.72 });
@@ -1640,24 +2403,71 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     midGroup.visible = s.midInt > 0.01;
     nearGroup.visible = s.nearInt > 0.01;
 
-    farCity.position.x = -((cx * 0.16) % 16.0);
-    midCity.position.x = -((cx * 0.34) % 14.0);
+    farCity.position.x = -((cx * 0.14) % 16.0);
+    midCity.position.x = -((cx * 0.28) % 14.0);
+    nearCity.position.x = -cx * 0.42;
     floorMap.offset.x = cx * (22 / 80);
     floorRough.offset.x = cx * (16 / 80);
 
+    // Sync 3D skyscraper neon trims, glass specular rim & emissive luminance with 4-act Oklch lighting
+    const neonFade = 1.0 - 0.16 * s.skyDim;
+    neonPrimaryMat.color.copy(s.cPillarPrimary);
+    neonPrimaryMat.opacity = clamp01(0.95 * neonFade * s.rimGain);
+    neonSecondaryMat.color.copy(s.cPillarSecondary);
+    neonSecondaryMat.opacity = clamp01(0.92 * neonFade * s.rimGain);
+    neonAccentMat.color.copy(s.cPillarAccent);
+    neonAccentMat.opacity = clamp01(0.90 * neonFade);
+    skylineRimLight.color.copy(s.cPrimary).lerp(s.cAccent, 0.45);
+    skylineRimLight.intensity = 0.90 * s.rimGain;
+    skylineCounterRim.color.copy(s.cSecondary);
+    skylineCounterRim.intensity = 0.54 * s.rimGain;
+    for (const nm of glbNeonPrimaryMats) {
+      if (nm.color) nm.color.copy(s.cPillarPrimary);
+      if (nm.emissive) nm.emissive.copy(s.cPillarPrimary);
+      if ('emissiveIntensity' in nm) nm.emissiveIntensity = 1.45 * neonFade * s.rimGain;
+    }
+    for (const nm of glbNeonSecondaryMats) {
+      if (nm.color) nm.color.copy(s.cPillarSecondary);
+      if (nm.emissive) nm.emissive.copy(s.cPillarSecondary);
+      if ('emissiveIntensity' in nm) nm.emissiveIntensity = 1.35 * neonFade * s.rimGain;
+    }
+    for (const wm of glbWindowMats) {
+      const baseE = wm.userData._baseEmissive || 0.65;
+      wm.emissiveIntensity = baseE * (0.85 + 0.12 * s.atm) * (1.0 - 0.24 * s.skyDim);
+    }
+    for (const bm of glbBeaconMats) {
+      bm.mat.emissiveIntensity = 1.4 + 3.2 * (0.5 + 0.5 * Math.sin(t * 2.6 + bm.ph));
+    }
+    for (const fm of facadePoolMid) {
+      fm.emissiveIntensity = (1.12 + 0.12 * s.atm) * (1.0 - 0.12 * s.skyDim);
+    }
+    for (const ff of facadePoolFar) {
+      ff.emissiveIntensity = (0.72 + 0.08 * s.atm) * (1.0 - 0.16 * s.skyDim);
+    }
+
+    hazeUniforms.uTime.value = t * s.depthM;
     hazeUniforms.uColorA.value.copy(s.cPillarPrimary);
     hazeUniforms.uColorB.value.copy(s.cPillarSecondary);
-    hazeUniforms.uGain.value = clamp01(0.28 * s.atm * (1.0 - 0.30 * s.skyDim));
+    hazeUniforms.uGain.value = clamp01(0.24 * s.atm * (1.0 - 0.32 * s.skyDim));
+    for (const nh of neonHalos) {
+      nh.sp.position.x = nh.bx - cx * 0.36;
+      nh.mat.color.copy(nh.isPrimary ? s.cPillarPrimary : s.cPillarSecondary);
+      nh.mat.opacity = clamp01(0.32 * s.rimGain * (1.0 - 0.34 * s.skyDim));
+    }
     railEdgeMat.color.copy(s.cPillarPrimary);
-    railEdgeMat.opacity = clamp01(0.36 * s.rimGain);
+    railEdgeMat.opacity = clamp01(0.42 * s.rimGain);
+    juncLedMat.color.copy(s.cPillarSecondary);
+    roofPropsGroup.position.x = -cx * 0.48;
     nearRimMat.color.copy(s.cPillarPrimary);
     nearRimMat.opacity = clamp01(0.42 * s.rimGain * s.nearInt);
     for (const np of nearPosts) np.g.position.x = np.bx - cx * 0.45;
 
-    puddleAMat.color.copy(s.cPillarSecondary);
-    puddleAMat.opacity = clamp01(0.80 * s.floorReflGain * s.midInt);
-    puddleBMat.color.copy(s.cPillarPrimary);
-    puddleBMat.opacity = clamp01(0.82 * s.floorReflGain * s.midInt);
+    reflectUniforms.uTime.value = t * s.depthM;
+    reflectUniforms.uShiftX.value = cx;
+    reflectUniforms.uPrimary.value.copy(s.cPillarPrimary);
+    reflectUniforms.uSecondary.value.copy(s.cPillarSecondary);
+    reflectUniforms.uWarm.value.copy(s.cPillarAccent).lerp(new THREE.Color(0xffb45c), 0.55);
+    reflectUniforms.uGain.value = clamp01(0.92 * s.floorReflGain * s.midInt);
 
     const pulse = 0.94 + 0.06 * Math.sin(t * 1.6) + (showActor ? 0.12 * mouth : 0.0);
     cityCyan.color.copy(s.cPillarPrimary);
@@ -1686,7 +2496,7 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     updateBokeh(t, bokehStrength);
   }
 
-  return { group: stageGroup, update };
+  return { group: stageGroup, update, ready };
 }
 
 // ============================================================================

@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "license": "CC0-1.0 / project-generated",
+  "buildings": [
+    {
+      "file": "tower_01_diagrid.glb",
+      "name": "tower_01_diagrid",
+      "triangles": 8084,
+      "bytes": 574764
+    },
+    {
+      "file": "tower_02_setback_artdeco.glb",
+      "name": "tower_02_setback_artdeco",
+      "triangles": 7884,
+      "bytes": 561720
+    },
+    {
+      "file": "tower_03_cantilever_cyber.glb",
+      "name": "tower_03_cantilever_cyber",
+      "triangles": 6784,
+      "bytes": 483576
+    },
+    {
+      "file": "tower_04_slanted_shard.glb",
+      "name": "tower_04_slanted_shard",
+      "triangles": 5308,
+      "bytes": 380184
+    },
+    {
+      "file": "tower_05_twin_skybridge.glb",
+      "name": "tower_05_twin_skybridge",
+      "triangles": 8488,
+      "bytes": 600968
+    },
+    {
+      "file": "tower_06_brutalist_noir.glb",
+      "name": "tower_06_brutalist_noir",
+      "triangles": 6316,
+      "bytes": 451480
+    }
+  ]
+}

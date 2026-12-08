@@ -108,6 +108,13 @@
     scene.add(robotObj.root);
     const stageWorld = stageWorldMode ? createMidnightStage3D(scene, plan) : null;
     if (stageWorld) {
+      if (stageWorld.ready) {
+        try {
+          await stageWorld.ready;
+        } catch (err) {
+          console.warn('[Three3D] stageWorld.ready failed, continuing with procedural fallback:', err);
+        }
+      }
       scene.add(stageWorld.group);
     }
     const holoPanel = createHoloPanelSystem(scene);

@@ -31,9 +31,13 @@ tests/robot-*/review/**/*.png
 tests/robot-*/review/*.json
 tests/robot-*/review/*抽帧*/
 
-# Local experiments and prototypes (keep production Three.js 3D engine tracked)
+# Local experiments and prototypes (keep production Three.js 3D engine & city GLB assets tracked)
 three_robot/*
 !three_robot/engine/
+!three_robot/assets/
+three_robot/assets/*
+!three_robot/assets/rainy_city/
+!three_robot/tools/
 !three_robot/package.json
 !three_robot/package-lock.json
 blender_robot/
