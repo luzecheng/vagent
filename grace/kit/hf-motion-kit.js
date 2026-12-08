@@ -624,6 +624,215 @@
     return { endTime: startSec + dur };
   }
 
+  /**
+   * 14. Luminous Beam Wipe Transition (matches Manim SkyStageScene.wipe_reveal)
+   * Sweeps a glowing vertical energy beam across the glass shell while phasing out the
+   * outgoing act ahead of the beam and springing in the incoming act behind it.
+   */
+  function beamWipeTransition(tl, fromSel, toSel, cfg, atSec) {
+    const opts = cfg || {};
+    const dur = opts.duration == null ? 0.60 : opts.duration;
+    const beamSel = opts.beam || "#hf-beam";
+    const dir = opts.direction || "right";
+    const xStart = dir === "left" ? 980 : -40;
+    const xEnd = dir === "left" ? -40 : 980;
+    const shiftOut = dir === "left" ? -46 : 46;
+    const shiftIn = dir === "left" ? 34 : -34;
+
+    tl.fromTo(
+      beamSel,
+      { x: xStart, opacity: 0 },
+      {
+        x: xEnd,
+        keyframes: [
+          { opacity: 0.96, duration: dur * 0.16 },
+          { opacity: 0.96, duration: dur * 0.68 },
+          { opacity: 0, duration: dur * 0.16 },
+        ],
+        duration: dur,
+        ease: "power2.inOut",
+        immediateRender: false,
+      },
+      atSec
+    );
+    if (fromSel) {
+      tl.fromTo(
+        fromSel,
+        { opacity: 1, x: 0, filter: "blur(0px)" },
+        { opacity: 0, x: shiftOut, filter: "blur(5px)", duration: dur * 0.42, ease: "power2.in", immediateRender: false },
+        atSec
+      );
+    }
+    if (toSel) {
+      tl.fromTo(
+        toSel,
+        { opacity: 0, x: shiftIn, scale: 0.96, filter: "blur(4px)" },
+        { opacity: 1, x: 0, scale: 1, filter: "blur(0px)", duration: dur * 0.66, ease: PHYSICS.springPop, immediateRender: false },
+        atSec + dur * 0.34
+      );
+    }
+    return { endTime: atSec + dur };
+  }
+
+  /**
+   * 15. Deterministic Seek-Safe Numeric Count-Up (for Finance KPIs & Social Counters)
+   */
+  function animateCountUp(tl, el, cfg, startSec) {
+    if (!el) return { endTime: startSec };
+    const opts = cfg || {};
+    const fromVal = opts.from == null ? 0 : Number(opts.from);
+    const toVal = Number(opts.to || 0);
+    const dur = opts.duration == null ? 0.9 : Number(opts.duration);
+    const decimals = opts.decimals == null ? 0 : Number(opts.decimals);
+    const prefix = opts.prefix || "";
+    const suffix = opts.suffix || "";
+    const comma = opts.comma !== false;
+    const state = { v: fromVal };
+    const fmt = function (val) {
+      const fixed = Number(val).toFixed(decimals);
+      if (!comma) return prefix + fixed + suffix;
+      const parts = fixed.split(".");
+      parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+      return prefix + parts.join(".") + suffix;
+    };
+    el.textContent = fmt(fromVal);
+    tl.fromTo(
+      state,
+      { v: fromVal },
+      {
+        v: toVal,
+        duration: dur,
+        ease: "power2.out",
+        immediateRender: false,
+        onUpdate: function () {
+          el.textContent = fmt(state.v);
+        },
+      },
+      startSec
+    );
+    return { endTime: startSec + dur };
+  }
+
+  /**
+   * 16. Deterministic Frame-Exact Lottie Vector Player (inspired by `@remotion/lottie`)
+   * Loads a Lottie JSON (inline `animationData` or local `/kit/lottie/<name>.json` `path`)
+   * with `autoplay: false, loop: false` and drives EVERY frame via `goToAndStop(frame, true)`
+   * so multi-worker Chrome CDP rendering has ZERO drift and ZERO random jitter.
+   */
+  const _lottieRegistry = [];
+  window.__hfLottiePending = window.__hfLottiePending || 0;
+  window.__hfSeekLotties = function (sec) {
+    const t = Math.max(0, Number(sec) || 0);
+    for (let i = 0; i < _lottieRegistry.length; i++) {
+      _lottieRegistry[i].seek(t);
+    }
+  };
+  window.__hfLottieFrameSig = function () {
+    if (!_lottieRegistry.length) return "";
+    const parts = [];
+    for (let i = 0; i < _lottieRegistry.length; i++) {
+      parts.push(_lottieRegistry[i].lastFrame.toFixed(3));
+    }
+    return parts.join("|");
+  };
+
+  function mountLottie(tl, containerOrSel, cfg, startSec) {
+    const container = typeof containerOrSel === "string" ? document.querySelector(containerOrSel) : containerOrSel;
+    if (!container || typeof window.lottie === "undefined") {
+      return { anim: null, endTime: startSec || 0 };
+    }
+    const opts = cfg || {};
+    const t0 = Number(startSec || 0);
+    const loop = opts.loop !== false;
+    const playbackRate = Number(opts.playbackRate || 1.0);
+    const duration = opts.duration != null ? Number(opts.duration) : null;
+    const loadCfg = {
+      container: container,
+      renderer: "svg",
+      loop: false,
+      autoplay: false,
+      rendererSettings: {
+        preserveAspectRatio: opts.preserveAspectRatio || "xMidYMid meet",
+        progressiveLoad: false,
+      },
+    };
+    if (opts.animationData) {
+      loadCfg.animationData = opts.animationData;
+    } else if (opts.path) {
+      loadCfg.path = opts.path;
+    } else {
+      return { anim: null, endTime: t0 };
+    }
+
+    const rec = {
+      anim: null,
+      ready: false,
+      lastFrame: 0,
+      lastTime: 0,
+      seek: function (sec) {
+        rec.lastTime = sec;
+        if (!rec.ready || !rec.anim) return;
+        const fr = Number(rec.anim.frameRate || 30);
+        const ip = opts.startFrame != null ? Number(opts.startFrame) : Number(rec.anim.firstFrame || 0);
+        const total = Number(rec.anim.totalFrames || 60);
+        const op = opts.endFrame != null ? Number(opts.endFrame) : Math.max(ip + 1, ip + total);
+        const span = Math.max(1, op - ip);
+        const localSec = Math.max(0, sec - t0);
+        const clampedSec = duration != null ? Math.min(duration, localSec) : localSec;
+        const raw = clampedSec * fr * playbackRate;
+        let frame;
+        if (loop) {
+          frame = ip + (raw % span);
+        } else {
+          frame = Math.min(op - 0.001, ip + raw);
+        }
+        rec.lastFrame = frame;
+        rec.anim.goToAndStop(frame, true);
+      },
+    };
+    _lottieRegistry.push(rec);
+
+    window.__hfLottiePending += 1;
+    let settled = false;
+    const markReady = function () {
+      if (settled) return;
+      settled = true;
+      rec.ready = true;
+      window.__hfLottiePending = Math.max(0, window.__hfLottiePending - 1);
+      rec.seek(rec.lastTime);
+    };
+
+    const anim = window.lottie.loadAnimation(loadCfg);
+    rec.anim = anim;
+    anim.addEventListener("DOMLoaded", markReady);
+    anim.addEventListener("data_failed", markReady);
+    if (anim.isLoaded) {
+      markReady();
+    }
+
+    // Also attach a GSAP timeline driver so tl.time(sec) drives Lottie even outside render_hf_sky.mjs
+    if (tl) {
+      const spanDur = duration != null ? Math.max(0.1, duration) : 12.0;
+      const proxy = { t: t0 };
+      tl.fromTo(
+        proxy,
+        { t: t0 },
+        {
+          t: t0 + spanDur,
+          duration: spanDur,
+          ease: "none",
+          immediateRender: false,
+          onUpdate: function () {
+            rec.seek(proxy.t);
+          },
+        },
+        t0
+      );
+    }
+
+    return { anim: anim, endTime: t0 + (duration || 0) };
+  }
+
   window.HFKit = {
     PHYSICS,
     springEase,
@@ -640,5 +849,8 @@
     whipPanBlurTransition,
     morphContainerTransition,
     highlighterSweep,
+    beamWipeTransition,
+    animateCountUp,
+    mountLottie,
   };
 })();

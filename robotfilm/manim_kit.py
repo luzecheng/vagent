@@ -159,6 +159,137 @@ def configure_sky_stage(fps: int = STAGE_FPS) -> None:
     config.transparent = True
 
 
+# ---------------------------------------------------------------------------
+# Remotion-Inspired Spring Physics Engine (`spring(damping, stiffness, mass)`)
+# ---------------------------------------------------------------------------
+
+def _raw_spring_response(
+    tau: float,
+    *,
+    damping: float = 17.5,
+    stiffness: float = 210.0,
+    mass: float = 1.0,
+) -> float:
+    """Analytical damped harmonic oscillator solution x(tau) from 0 -> 1 with zero initial velocity."""
+    if tau <= 0.0:
+        return 0.0
+    m = max(1e-4, float(mass))
+    k = max(1e-4, float(stiffness))
+    c = max(0.0, float(damping))
+    w0 = math.sqrt(k / m)
+    zeta = c / (2.0 * math.sqrt(k * m))
+    if zeta < 1.0 - 1e-6:
+        wd = w0 * math.sqrt(1.0 - zeta * zeta)
+        env = math.exp(-zeta * w0 * tau)
+        return 1.0 - env * (math.cos(wd * tau) + (zeta / math.sqrt(1.0 - zeta * zeta)) * math.sin(wd * tau))
+    if zeta <= 1.0 + 1e-6:
+        env = math.exp(-w0 * tau)
+        return 1.0 - env * (1.0 + w0 * tau)
+    sq = math.sqrt(zeta * zeta - 1.0)
+    r1 = -w0 * (zeta - sq)
+    r2 = -w0 * (zeta + sq)
+    return 1.0 - (r2 * math.exp(r1 * tau) - r1 * math.exp(r2 * tau)) / (r2 - r1)
+
+
+def spring_eval(
+    t: float,
+    *,
+    damping: float = 17.5,
+    stiffness: float = 210.0,
+    mass: float = 1.0,
+    overshoot_clamping: bool = False,
+    settle_s: float | None = None,
+) -> float:
+    """Evaluate a normalized ``t in [0, 1]`` Remotion-style spring curve with exact endpoint pinning."""
+    u = float(t)
+    if u <= 0.0:
+        return 0.0
+    if u >= 1.0:
+        return 1.0
+    m = max(1e-4, float(mass))
+    k = max(1e-4, float(stiffness))
+    c = max(0.0, float(damping))
+    w0 = math.sqrt(k / m)
+    zeta = c / (2.0 * math.sqrt(k * m))
+    if settle_s is None:
+        # Auto settle horizon so the spring completes its natural overshoot & settles gracefully by t=1
+        eff_decay = max(1.8, min(zeta, 1.0) * w0)
+        horizon = max(0.45, min(1.35, 5.4 / eff_decay))
+    else:
+        horizon = max(0.15, float(settle_s))
+
+    raw = _raw_spring_response(u * horizon, damping=c, stiffness=k, mass=m)
+    raw_end = _raw_spring_response(horizon, damping=c, stiffness=k, mass=m)
+    val = raw + (1.0 - raw_end) * (u ** 3)
+    if overshoot_clamping:
+        return max(0.0, min(1.0, val))
+    return val
+
+
+def make_spring(
+    *,
+    damping: float = 17.5,
+    stiffness: float = 210.0,
+    mass: float = 1.0,
+    overshoot_clamping: bool = False,
+    settle_s: float | None = None,
+):
+    """Create a Manim-compatible ``rate_func(t)`` with Remotion-grade damped spring physics.
+
+    Example::
+        my_spring = make_spring(damping=14, stiffness=220, mass=1.0)
+        self.go(FadeIn(card, scale=0.84, rate_func=my_spring), run_time=0.65)
+    """
+    def _rate(t: float) -> float:
+        return spring_eval(
+            t,
+            damping=damping,
+            stiffness=stiffness,
+            mass=mass,
+            overshoot_clamping=overshoot_clamping,
+            settle_s=settle_s,
+        )
+
+    _rate.__name__ = f"spring_d{damping:g}_k{stiffness:g}_m{mass:g}"
+    return _rate
+
+
+# Ready-to-use physical spring presets (analogous to Remotion's spring configs)
+spring_out = make_spring(damping=17.5, stiffness=210.0, mass=1.0, settle_s=0.78)
+snappy_spring = make_spring(damping=22.0, stiffness=380.0, mass=0.85, settle_s=0.62)
+bouncy_spring = make_spring(damping=12.0, stiffness=220.0, mass=1.0, settle_s=0.95)
+gentle_spring = make_spring(damping=24.0, stiffness=144.0, mass=1.0, overshoot_clamping=True, settle_s=0.85)
+
+
+def spring_pop_in(
+    mob,
+    *,
+    scale_from: float = 0.80,
+    shift=None,
+    rate_func=None,
+):
+    """Pop any node, badge, or data card into place with crisp Remotion-style spring overshoot."""
+    rf = rate_func or snappy_spring
+    if shift is not None:
+        return FadeIn(mob, scale=float(scale_from), shift=shift, rate_func=rf)
+    return FadeIn(mob, scale=float(scale_from), rate_func=rf)
+
+
+def spring_stagger(
+    mobs,
+    *,
+    lag_ratio: float = 0.14,
+    scale_from: float = 0.82,
+    shift=None,
+    rate_func=None,
+):
+    """Staggered Remotion-style spring pop-in across a list/VGroup of cards, nodes, or milestones."""
+    rf = rate_func or snappy_spring
+    items = list(mobs) if not hasattr(mobs, "submobjects") else (list(mobs.submobjects) or [mobs])
+    anims = [spring_pop_in(m, scale_from=scale_from, shift=shift, rate_func=rf) for m in items]
+    return LaggedStart(*anims, lag_ratio=float(lag_ratio))
+
+
 def txt(s: str, size: float = 24, color: str = C_WHITE, weight=BOLD, max_w: float | None = None):
     """Render bold legible text clamped to ``max_w`` so it never overflows cards."""
     m = Text(str(s), font=FONT, font_size=size, color=color, weight=weight)
@@ -571,6 +702,172 @@ class SkyStageScene(Scene):
             run_time=run_time,
         )
         self._detach_group(group)
+
+    # ── Structured Cinematic Inter-Act Transitions (Remotion <TransitionSeries>-inspired) ──
+
+    @staticmethod
+    def _extract_act_group(obj):
+        """Accept either a VGroup/VMobject or a ``build_*`` act dict (returning its ``all`` group)."""
+        if obj is None:
+            return None
+        if isinstance(obj, dict):
+            return obj.get("all") or obj.get("static")
+        return obj
+
+    @staticmethod
+    def _extract_enter_targets(obj):
+        """Split a ``build_*`` act dict into ``(static_mob, dynamic_mob)`` so ``always_redraw`` never fights shifts."""
+        if obj is None:
+            return None, None
+        if isinstance(obj, dict):
+            if "static" in obj or "dynamic" in obj:
+                return obj.get("static"), obj.get("dynamic")
+            return obj.get("all"), None
+        return obj, None
+
+    def _sync_transition_at(self, at: float | None, run_time: float) -> None:
+        if at is not None:
+            self.sync_to(max(self._t, float(at) - float(run_time) * 0.5))
+
+    def slide_cut(
+        self,
+        outgoing,
+        incoming,
+        *,
+        at: float | None = None,
+        direction="left",
+        run_time: float = 0.58,
+        distance: float = 2.4,
+        rate_func=None,
+    ):
+        """Simultaneous lateral push-pull cut between acts with Remotion spring overshoot.
+
+        ``outgoing`` glides cleanly out along ``direction`` while ``incoming`` springs in from
+        the opposite edge in the same coherent camera-pan direction. Accepts either VGroups or
+        ``build_*`` act dicts directly.
+        """
+        rt = max(0.20, float(run_time))
+        vec = self._resolve_dir(direction, "left")
+        out_grp = self._extract_act_group(outgoing)
+        in_static, in_dyn = self._extract_enter_targets(incoming)
+        rf = rate_func or snappy_spring
+
+        self._sync_transition_at(at, rt)
+        out_rf = rate_functions.squish_rate_func(rate_functions.ease_in_cubic, 0.0, 0.44)
+        in_rf = rate_functions.squish_rate_func(rf, 0.30, 1.0)
+        dyn_rf = rate_functions.squish_rate_func(gentle_spring, 0.38, 1.0)
+        anims = []
+        if out_grp is not None:
+            self._pause_living_updaters(out_grp)
+            anims.append(
+                FadeOut(out_grp, shift=vec * float(distance), scale=0.92, rate_func=out_rf)
+            )
+        if in_static is not None:
+            anims.append(
+                FadeIn(in_static, shift=vec * float(distance), scale=0.94, rate_func=in_rf)
+            )
+        if in_dyn is not None:
+            anims.append(FadeIn(in_dyn, rate_func=dyn_rf))
+        if anims:
+            self.go(*anims, run_time=rt)
+        if out_grp is not None:
+            self._detach_group(out_grp)
+
+    def zoom_through(
+        self,
+        outgoing,
+        incoming,
+        *,
+        at: float | None = None,
+        run_time: float = 0.62,
+        zoom_out_scale: float = 1.42,
+        zoom_in_scale: float = 0.72,
+        rate_func=None,
+    ):
+        """Camera-dive transition: ``outgoing`` zooms past the lens while ``incoming`` springs up from depth."""
+        rt = max(0.22, float(run_time))
+        out_grp = self._extract_act_group(outgoing)
+        in_static, in_dyn = self._extract_enter_targets(incoming)
+        rf = rate_func or spring_out
+
+        self._sync_transition_at(at, rt)
+        out_rf = rate_functions.squish_rate_func(rate_functions.ease_in_cubic, 0.0, 0.42)
+        in_rf = rate_functions.squish_rate_func(rf, 0.30, 1.0)
+        dyn_rf = rate_functions.squish_rate_func(gentle_spring, 0.38, 1.0)
+        anims = []
+        if out_grp is not None:
+            self._pause_living_updaters(out_grp)
+            anims.append(
+                FadeOut(out_grp, scale=float(zoom_out_scale), rate_func=out_rf)
+            )
+        if in_static is not None:
+            anims.append(
+                FadeIn(in_static, scale=float(zoom_in_scale), rate_func=in_rf)
+            )
+        if in_dyn is not None:
+            anims.append(FadeIn(in_dyn, rate_func=dyn_rf))
+        if anims:
+            self.go(*anims, run_time=rt)
+        if out_grp is not None:
+            self._detach_group(out_grp)
+
+    def wipe_reveal(
+        self,
+        outgoing,
+        incoming,
+        *,
+        at: float | None = None,
+        direction="right",
+        run_time: float = 0.64,
+        beam_color: str = C_GOLD,
+        rate_func=None,
+    ):
+        """Luminous light-beam sweep transition: a glowing energy bar wipes across the stage to unveil ``incoming``."""
+        rt = max(0.24, float(run_time))
+        dir_key = direction.strip().lower() if isinstance(direction, str) else "right"
+        vec = self._resolve_dir(direction, "right")
+        out_grp = self._extract_act_group(outgoing)
+        in_static, in_dyn = self._extract_enter_targets(incoming)
+        rf = rate_func or spring_out
+
+        if dir_key in {"up", "down"}:
+            y0, y1 = (-2.65, 2.65) if dir_key == "up" else (2.65, -2.65)
+            core = Line([-4.68, y0, 0], [4.68, y0, 0], stroke_color=C_WHITE, stroke_width=3.6)
+            end_pos = np.array([0.0, y1, 0.0])
+        else:
+            x0, x1 = (-4.82, 4.82) if dir_key != "left" else (4.82, -4.82)
+            core = Line([x0, -2.55, 0], [x0, 2.55, 0], stroke_color=C_WHITE, stroke_width=3.6)
+            end_pos = np.array([x1, 0.0, 0.0])
+        beam = soft_bloom(
+            core,
+            color=beam_color,
+            inner_scale=3.2,
+            outer_scale=7.5,
+            inner_opacity=0.42,
+            outer_opacity=0.16,
+        ).set_z_index(25)
+
+        self._sync_transition_at(at, rt)
+        out_rf = rate_functions.squish_rate_func(rate_functions.ease_in_quad, 0.0, 0.42)
+        in_rf = rate_functions.squish_rate_func(rf, 0.34, 1.0)
+        dyn_rf = rate_functions.squish_rate_func(gentle_spring, 0.42, 1.0)
+        self.add(beam)
+        anims = [beam.animate(rate_func=rate_functions.ease_in_out_cubic).move_to(end_pos)]
+        if out_grp is not None:
+            self._pause_living_updaters(out_grp)
+            anims.append(
+                FadeOut(out_grp, shift=vec * 0.65, rate_func=out_rf)
+            )
+        if in_static is not None:
+            anims.append(
+                FadeIn(in_static, shift=vec * 0.45, scale=0.96, rate_func=in_rf)
+            )
+        if in_dyn is not None:
+            anims.append(FadeIn(in_dyn, rate_func=dyn_rf))
+        self.go(*anims, run_time=rt)
+        self.remove(beam)
+        if out_grp is not None:
+            self._detach_group(out_grp)
 
 
 # ---------------------------------------------------------------------------
@@ -4498,13 +4795,26 @@ def build_lattice_shield(
                 g.add(Line([max(-1.85, px - 0.42), by, 0], [px, by, 0], stroke_color=bcol, stroke_width=3.6, stroke_opacity=0.92))
                 g.add(Dot(radius=0.07, color=C_WHITE).move_to([px, by, 0]))
             else:
-                # Deflected spark + shield ripple
+                # Deflected spark + damped-spring shield recoil & ripple
                 f = (u - 0.55) / 0.45
-                r_op = max(0.0, 0.85 * (1.0 - f))
-                g.add(Circle(radius=0.10 + 0.36 * f, stroke_color=shield_color, stroke_width=2.4, stroke_opacity=r_op).move_to([impact_x, by, 0]))
-                dx = impact_x - 0.68 * f
-                dy = by + dir_y * 0.52 * f
-                g.add(Line([impact_x, by, 0], [dx, dy, 0], stroke_color=bcol, stroke_width=2.4, stroke_opacity=r_op))
+                sp = spring_eval(f, damping=14.0, stiffness=340.0, mass=0.75, settle_s=0.45)
+                recoil_dx = (1.0 - sp) * 0.13
+                r_op = max(0.0, 0.88 * (1.0 - f))
+                g.add(
+                    RoundedRectangle(
+                        width=1.32, height=2.32, corner_radius=0.28,
+                        fill_opacity=0.0, stroke_color=shield_color, stroke_width=3.8, stroke_opacity=r_op * 0.65,
+                    ).move_to([sx + recoil_dx, 0.0, 0])
+                )
+                g.add(
+                    Circle(
+                        radius=max(0.06, 0.08 + 0.34 * sp),
+                        stroke_color=shield_color, stroke_width=2.6, stroke_opacity=r_op,
+                    ).move_to([impact_x + recoil_dx, by, 0])
+                )
+                dx = impact_x - 0.72 * sp
+                dy = by + dir_y * 0.54 * sp
+                g.add(Line([impact_x + recoil_dx, by, 0], [dx, dy, 0], stroke_color=bcol, stroke_width=2.4, stroke_opacity=r_op))
                 g.add(Dot(radius=0.055, color=bcol, fill_opacity=r_op).move_to([dx, dy, 0]))
         return g
 

@@ -338,6 +338,9 @@ const INSTALL_SEEK_AND_SIG_JS = `(() => {
   if (typeof window.__hfSeekAndSig === 'function') return true;
   window.__hfSeekAndSig = function(sec, allowDedup) {
     window.__seek(sec);
+    if (typeof window.__hfSeekLotties === 'function') {
+      window.__hfSeekLotties(sec);
+    }
     if (!allowDedup) return null;
     if (document.querySelector('canvas, video')) return null;
     if (typeof document.getAnimations === 'function') {
@@ -356,6 +359,9 @@ const INSTALL_SEEK_AND_SIG_JS = `(() => {
       }
       h1 = Math.imul(h1 ^ 0xff, 0x01000193) >>> 0;
     };
+    if (typeof window.__hfLottieFrameSig === 'function') {
+      mix('lottie:' + window.__hfLottieFrameSig());
+    }
     const els = document.getElementsByTagName('*');
     for (let i = 0; i < els.length; i++) {
       const el = els[i];
@@ -407,7 +413,7 @@ async function runWorker(workerIdx, jobs, opts, port, modeInfo, stats) {
     let ready = false;
     while (Date.now() < deadline) {
       const r = await cdp.send('Runtime.evaluate', {
-        expression: 'Boolean(window.__ready && typeof window.__seek === "function")',
+        expression: 'Boolean(window.__ready && typeof window.__seek === "function" && (!window.__hfLottiePending || window.__hfLottiePending <= 0))',
         returnByValue: true,
       });
       if (r?.result?.value === true) {

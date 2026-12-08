@@ -104,19 +104,29 @@ WORLD_THEME_HF_PALETTES: dict[str, dict[str, str]] = {
     },
 }
 
-# Keywords favoring HyperFrames (modern UI/cards/lists/charts/timelines/dossiers/flywheels) vs Manim (math/fables)
+# Dual-Engine Sky Stage Division:
+#   - Manim (`manim_kit`): hard science, physics, cryptography, quantum computing, algorithms,
+#     math curves, causal/game-theory mechanisms, and hand-drawn vector fable characters.
+#   - HTML5 + GSAP (`hf_kit` / `render_hf_sky.mjs`): modern UI motion, financial data dashboards,
+#     news/paper highlighter spotlights, code/terminal execution demos, social/product UI cards.
 _MANIM_SPECIALTY_KEYWORDS = (
     "公式", "微积分", "几何", "抛物线", "指数曲线", "复利曲线", "冰山", "小鸟", "猫头鹰", "寓言",
     "滚雪球", "粒子", "筛子", "拓扑", "天平", "杠杆",
+    "量子", "密码学", "公钥", "晶格", "窃听", "叠加", "纠缠", "干涉", "单向", "数学问题", "物理",
+    "博弈", "纳什", "概率分布", "热力学", "熵增",
     "formula", "calculus", "geometry", "iceberg", "fable", "parable", "snowball", "particle",
+    "quantum", "cryptography", "algorithm", "lattice", "eavesdrop", "superposition", "interference",
+    "physics", "game theory", "trapdoor",
 )
 _HF_SPECIALTY_KEYWORDS = (
-    "三个方面", "三点", "清单", "步骤", "对比", "不是", "而是", "声明", "新闻", "报告", "代码", "终端",
-    "测试", "产品", "数据", "指标", "方案", "提案", "架构", "系统", "工具",
-    "仪表盘", "折线", "趋势", "百分比", "链上", "时间轴", "路线图", "演进", "里程碑",
-    "档案", "创始人", "传记", "机构", "飞轮", "闭环", "漏斗", "传导",
-    "checklist", "compare", "comparison", "statement", "report", "code", "terminal", "metric", "proposal", "steps",
-    "dashboard", "timeline", "roadmap", "dossier", "profile", "flywheel", "funnel", "cascade",
+    "三个方面", "三点", "清单", "步骤", "对比", "不是", "而是", "声明", "新闻", "报道", "公告", "报告",
+    "代码", "终端", "命令行", "测试", "产品", "数据", "指标", "方案", "提案", "架构", "系统", "工具",
+    "财报", "营收", "利润率", "市盈率", "市值", "k线", "仪表盘", "看板", "折线", "趋势", "百分比", "链上",
+    "时间轴", "路线图", "演进", "里程碑", "档案", "创始人", "传记", "机构", "飞轮", "闭环", "漏斗", "传导",
+    "界面", "推特", "微博", "微信", "发布会", "截图",
+    "checklist", "compare", "comparison", "statement", "report", "headline", "code", "terminal",
+    "metric", "proposal", "steps", "earnings", "revenue", "dashboard", "timeline", "roadmap",
+    "dossier", "profile", "flywheel", "funnel", "cascade", "tweet", "product ui",
 )
 
 _RE_METRIC_TOKEN = re.compile(
@@ -890,6 +900,7 @@ def _kit_fingerprint() -> str:
     for p in (
         KIT_DIR / "hf-motion-kit.js",
         KIT_DIR / "hf-motion-kit.css",
+        KIT_DIR / "lottie.min.js",
         RENDER_HF_SKY_SCRIPT,
     ):
         if p.is_file():
