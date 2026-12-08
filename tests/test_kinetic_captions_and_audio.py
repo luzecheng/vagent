@@ -8,7 +8,9 @@ import soundfile as sf
 
 from robotfilm.fast_compose import (
     align_caption_tokens,
+    caption_spring_ease,
     classify_caption_style,
+    compute_moving_pill_box,
     is_numeric_punch_token,
     render_subtitle_stream,
     tokenize_caption_text,
@@ -137,6 +139,37 @@ class TestKineticCaptions:
         assert info["ffconcat"].is_file()
         segs = info["segments"]
         assert segs[0]["f0"] == 0 and segs[-1]["f1"] == 180
+
+    def test_caption_spring_ease_and_moving_pill_glide(self, tmp_path: Path):
+        assert caption_spring_ease(0.0) == 0.0
+        assert caption_spring_ease(1.0) == 1.0
+        peak = max(caption_spring_ease(i / 100.0) for i in range(101))
+        assert 1.03 < peak < 1.22
+
+        prev_sl = {"cx": 200.0, "cy": 1400.0, "adv": 80.0, "size": 54.0}
+        cur_sl = {"cx": 360.0, "cy": 1400.0, "adv": 140.0, "size": 54.0}
+        x0, _, w0, _ = compute_moving_pill_box(cur_sl, prev_sl, 0.0, pad_x=14.0, pad_y=8.0)
+        x_glide, _, w_glide, _ = compute_moving_pill_box(cur_sl, prev_sl, 0.12, pad_x=14.0, pad_y=8.0)
+        x_peak, _, w_peak, _ = compute_moving_pill_box(cur_sl, prev_sl, 0.35, pad_x=14.0, pad_y=8.0)
+        x1, _, w1, _ = compute_moving_pill_box(cur_sl, prev_sl, 1.0, pad_x=14.0, pad_y=8.0)
+        # Pill glides rightward, briefly overshoots with spring physics, and settles cleanly at cur_sl
+        assert (x0 + w0 * 0.5) < (x_glide + w_glide * 0.5) < (x1 + w1 * 0.5)
+        assert (x_peak + w_peak * 0.5) > (x1 + w1 * 0.5)
+        assert w0 < w_glide < w1 < w_peak
+
+        # New row pops smoothly open in place
+        row2_sl = {"cx": 360.0, "cy": 1480.0, "adv": 140.0, "size": 54.0}
+        _, _, w_pop0, _ = compute_moving_pill_box(row2_sl, prev_sl, 0.0, pad_x=14.0, pad_y=8.0)
+        _, _, w_pop1, _ = compute_moving_pill_box(row2_sl, prev_sl, 1.0, pad_x=14.0, pad_y=8.0)
+        assert w_pop0 < w_pop1
+
+        # Moving-pill mode emits richer multi-phase spring frames than classic mode
+        film_mp = _MockKineticFilm()
+        info_mp = render_subtitle_stream(film_mp, tmp_path / "mp", duration=6.0, fps=30, kinetic_captions=True)
+        film_cl = _MockKineticFilm()
+        film_cl.ep = type("Ep", (), {"KINETIC_CAPTION_STYLE": "classic"})()
+        info_cl = render_subtitle_stream(film_cl, tmp_path / "cl", duration=6.0, fps=30, kinetic_captions=True)
+        assert info_mp["unique_cues"] > info_cl["unique_cues"]
 
 
 class TestCinemaThreeTrackAudio:

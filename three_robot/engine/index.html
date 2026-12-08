@@ -142,6 +142,46 @@
       return true;
     };
 
+    // Optional lightweight standalone timeline scrub bar when opened with `?preview=1`
+    if (params.get('preview') === '1') {
+      const dur = Number(plan.duration || 10);
+      const fps = Number(plan.fps || 30);
+      let curT = Number(params.get('t') || 0);
+      let playing = false;
+      let lastWall = 0;
+      const bar = document.createElement('div');
+      bar.style.cssText = 'position:fixed;left:16px;right:16px;bottom:16px;padding:10px 14px;border-radius:14px;background:rgba(7,12,24,0.88);border:1px solid rgba(148,184,240,0.32);display:flex;align-items:center;gap:10px;color:#edf3ff;font:700 13px/1 system-ui,sans-serif;z-index:9999;backdrop-filter:blur(10px);';
+      bar.innerHTML = '<button id="__p_play" style="padding:6px 12px;border-radius:8px;border:0;background:#ffd166;color:#091122;font-weight:800;cursor:pointer;">▶</button><button id="__p_prev" style="padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#121c33;color:#fff;cursor:pointer;">-1f</button><button id="__p_next" style="padding:6px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.2);background:#121c33;color:#fff;cursor:pointer;">+1f</button><input id="__p_rng" type="range" min="0" max="1000" value="0" style="flex:1;accent-color:#ffd166;" /><span id="__p_tc" style="font-family:monospace;min-width:96px;text-align:right;color:#ffd166;">0.00s</span>';
+      document.body.appendChild(bar);
+      const rng = bar.querySelector('#__p_rng');
+      const tc = bar.querySelector('#__p_tc');
+      const playBtn = bar.querySelector('#__p_play');
+      const setT = (t) => {
+        curT = Math.max(0, Math.min(dur, Number(t) || 0));
+        rng.value = String(Math.round((curT / Math.max(0.1, dur)) * 1000));
+        tc.textContent = `${curT.toFixed(2)}s`;
+        renderAt(curT);
+      };
+      rng.addEventListener('input', () => { playing = false; playBtn.textContent = '▶'; setT((Number(rng.value) / 1000) * dur); });
+      bar.querySelector('#__p_prev').addEventListener('click', () => { playing = false; playBtn.textContent = '▶'; setT(curT - 1 / fps); });
+      bar.querySelector('#__p_next').addEventListener('click', () => { playing = false; playBtn.textContent = '▶'; setT(curT + 1 / fps); });
+      playBtn.addEventListener('click', () => {
+        playing = !playing;
+        playBtn.textContent = playing ? '⏸' : '▶';
+        if (playing) {
+          lastWall = performance.now();
+          const step = (now) => {
+            if (!playing) return;
+            setT(curT + Math.min(0.1, (now - lastWall) / 1000));
+            lastWall = now;
+            if (curT >= dur) { playing = false; playBtn.textContent = '▶'; return; }
+            requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }
+      });
+    }
+
     renderAt(Number(params.get('t') || 0));
     window.__ready = true;
   </script>

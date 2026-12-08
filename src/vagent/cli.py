@@ -104,6 +104,14 @@ def main(argv=None) -> int:
                             help="explicit structured-text provider; no silent fallback")
     studio_run.add_argument("--llm-model", help="provider model override (used by codex_cli)")
     studio_run.add_argument("--max-retries", type=int, default=1, choices=[0, 1])
+    studio_prev = studio_sub.add_parser("preview", help="launch local Remotion-style browser timeline previewer")
+    studio_prev.add_argument("folder", type=Path, help="episode directory")
+    studio_prev.add_argument("--lang", choices=["zh", "en"], default="zh")
+    studio_prev.add_argument("--port", type=int, default=4188)
+    studio_prev.add_argument("--fps", type=int, default=30)
+    studio_prev.add_argument("--sky-html", type=Path, default=None, help="optional custom HTML5 sky file to overlay")
+    studio_prev.add_argument("--no-auto-sky", action="store_true")
+    studio_prev.add_argument("--no-open", action="store_true", help="do not auto-open default browser")
     ep = sub.add_parser("episode", help="check one episode's inputs before rendering")
     ep_sub = ep.add_subparsers(dest="episode_command", required=True)
     ep_chk = ep_sub.add_parser("check", help="validate storyboard, beats and timeline")
@@ -656,6 +664,22 @@ def main(argv=None) -> int:
             print(f"   🔧 Auto-repair: {rep['setting']} = {rep['value']} ({rep['reason']})")
         return 0 if res["passed"] else 1
     if args.command == "studio":
+        if args.studio_command == "preview":
+            from robotfilm.studio import main as studio_preview_main
+
+            argv_prev = [
+                str(args.folder),
+                "--lang", args.lang,
+                "--port", str(args.port),
+                "--fps", str(args.fps),
+            ]
+            if args.sky_html is not None:
+                argv_prev.extend(["--sky-html", str(args.sky_html)])
+            if args.no_auto_sky:
+                argv_prev.append("--no-auto-sky")
+            if args.no_open:
+                argv_prev.append("--no-open")
+            return studio_preview_main(argv_prev)
         from .studio.adapters import ExistingPipelineAdapter, OfflineStoryAdapter
         from .studio.workflow import run as run_studio
         from .qa import critic as criticmod

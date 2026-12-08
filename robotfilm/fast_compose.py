@@ -330,6 +330,107 @@ def _build_kinetic_plan(film: Any, *, clip_start: float = 0.0) -> dict[tuple[int
     return plan
 
 
+KINETIC_POP_DUR = 0.145
+KINETIC_POP_STEPS: tuple[float, ...] = (0.04, 0.08, 0.135)
+KINETIC_HOOK_PUNCH_S = 3.0
+
+
+def caption_spring_ease(u: float, *, damping: float = 17.0, stiffness: float = 240.0) -> float:
+    """Remotion-style damped spring curve for moving-pill glide & popping-word overshoot (``0 -> ~1.09 -> 1``)."""
+    t = float(u)
+    if t <= 0.0:
+        return 0.0
+    if t >= 1.0:
+        return 1.0
+    horizon = 0.72
+    w0 = math.sqrt(max(1.0, float(stiffness)))
+    zeta = max(0.1, min(0.95, float(damping) / (2.0 * w0)))
+    wd = w0 * math.sqrt(1.0 - zeta * zeta)
+
+    def _raw(tau: float) -> float:
+        env = math.exp(-zeta * w0 * tau)
+        return 1.0 - env * (math.cos(wd * tau) + (zeta / math.sqrt(1.0 - zeta * zeta)) * math.sin(wd * tau))
+
+    raw = _raw(t * horizon)
+    raw_end = _raw(horizon)
+    return raw + (1.0 - raw_end) * (t ** 3)
+
+
+def _kinetic_caption_style(film: Any) -> str:
+    ep = getattr(film, "ep", None)
+    raw = str(getattr(ep, "KINETIC_CAPTION_STYLE", "moving_pill") or "moving_pill").strip().lower()
+    return raw if raw in {"moving_pill", "classic"} else "moving_pill"
+
+
+def _kinetic_hook_punch_s(film: Any) -> float:
+    ep = getattr(film, "ep", None)
+    try:
+        return max(0.0, float(getattr(ep, "KINETIC_HOOK_PUNCH_S", KINETIC_HOOK_PUNCH_S)))
+    except (TypeError, ValueError):
+        return KINETIC_HOOK_PUNCH_S
+
+
+def _is_opening_hook_punch(film: Any, t: float, shot_idx: int, avoid_bottom_right_pip: bool) -> bool:
+    """First ~3s opening hook (especially Mode A editorial) gets bold Remotion popping-word punch."""
+    punch_s = _kinetic_hook_punch_s(film)
+    return punch_s > 0.0 and float(t) < punch_s and (avoid_bottom_right_pip or shot_idx == 0)
+
+
+def _token_spring_phase(tokens: list[dict[str, Any]], active_idx: int, t: float) -> int:
+    """Quantize elapsed time inside the active word into 4 motion phases (0=launch, 1=peak, 2=rebound, 3=settled)."""
+    if active_idx < 0 or active_idx >= len(tokens):
+        return 3
+    dt = max(0.0, float(t) - float(tokens[active_idx]["start"]))
+    if dt < KINETIC_POP_STEPS[0]:
+        return 0
+    if dt < KINETIC_POP_STEPS[1]:
+        return 1
+    if dt < KINETIC_POP_STEPS[2]:
+        return 2
+    return 3
+
+
+def compute_moving_pill_box(
+    cur_slot: dict[str, float],
+    prev_slot: dict[str, float] | None,
+    u_spring: float,
+    *,
+    pad_x: float,
+    pad_y: float,
+) -> tuple[float, float, float, float]:
+    """Compute smoothly gliding/morphing Moving Pill rect ``(x, y, w, h)`` around active word."""
+    sp = caption_spring_ease(u_spring)
+    cur_w = float(cur_slot["adv"]) + pad_x * 2.0
+    cur_h = float(cur_slot["size"]) + pad_y * 2.0
+    cur_cx = float(cur_slot["cx"])
+    cur_cy = float(cur_slot["cy"])
+
+    if prev_slot is not None and abs(float(prev_slot["cy"]) - cur_cy) < float(cur_slot["size"]) * 0.5:
+        prev_w = float(prev_slot["adv"]) + pad_x * 2.0
+        prev_cx = float(prev_slot["cx"])
+        pill_cx = prev_cx + (cur_cx - prev_cx) * sp
+        pill_w = max(20.0, prev_w + (cur_w - prev_w) * sp)
+        pill_h = cur_h
+    else:
+        # First word on a new row: spring-pop smoothly open right in place
+        pop_scale = 0.74 + 0.26 * sp
+        pill_cx = cur_cx
+        pill_w = max(20.0, cur_w * pop_scale)
+        pill_h = max(18.0, cur_h * pop_scale)
+
+    return (pill_cx - pill_w * 0.5, cur_cy - pill_h * 0.5, pill_w, pill_h)
+
+
+def _draw_rounded_rect_path(cr: cairo.Context, x: float, y: float, w: float, h: float, radius: float) -> None:
+    r = max(0.0, min(float(radius), w * 0.5, h * 0.5))
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2.0, 0.0)
+    cr.arc(x + w - r, y + h - r, r, 0.0, math.pi / 2.0)
+    cr.arc(x + r, y + h - r, r, math.pi / 2.0, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3.0 * math.pi / 2.0)
+    cr.close_path()
+
+
 def _active_token_index(tokens: list[dict[str, Any]], t: float) -> int:
     for idx, tok in enumerate(tokens):
         if float(tok["start"]) <= t < float(tok["end"]):
@@ -481,79 +582,175 @@ def draw_kinetic_subtitle_frame(
 
             # Crisp full alpha inside ffconcat discrete PNGs (avoids faded first/last words)
             a = 1.0
-            req_size = base_sub_size * (1.16 if is_hero else 1.0)
-            max_w = W * (min(0.88, width_frac + 0.06) if is_hero else width_frac)
+            cap_style = _kinetic_caption_style(film)
+            use_moving_pill = cap_style == "moving_pill"
+            is_hook = use_moving_pill and _is_opening_hook_punch(film, t, shot_idx, avoid_bottom_right_pip)
+            size_mult = 1.18 if is_hook else (1.16 if is_hero else 1.0)
+            req_size = base_sub_size * size_mult
+            max_w = W * (min(0.90, width_frac + 0.06) if (is_hero or is_hook) else width_frac)
             rows, size = smart_fit_rows(cr, str(sub["text"]), req_size, max_w, keep=keys)
-            line_h = size * (1.34 if is_hero else 1.30)
+            line_h = size * (1.36 if (is_hero or is_hook) else 1.32)
             base_y = H * y_frac - (len(rows) - 1) * line_h
 
-            # Frosted-glass midnight capsule ONLY for standard cues; quote/numeric hero uses borderless embossed display!
+            # Frosted-glass midnight capsule for standard/hook cues; quote/numeric hero stays borderless embossed
             if not is_hero and getattr(film, "subtitle_panel", True):
                 cr.save()
                 cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
                 cr.set_font_size(size)
                 widths = [cr.text_extents(row).x_advance for row in rows]
-                panel_w = min(W * (0.88 if portrait else 0.80), max(widths) + 56 * u)
-                panel_h = len(rows) * line_h + 30 * u
+                panel_w = min(W * (0.90 if portrait else 0.82), max(widths) + (68 if use_moving_pill else 56) * u)
+                panel_h = len(rows) * line_h + (36 if use_moving_pill else 30) * u
                 panel_x = center_x - panel_w / 2.0
-                panel_y = base_y - size - 14 * u
-                radius = 20 * u
-                cr.new_sub_path()
-                cr.arc(panel_x + panel_w - radius, panel_y + radius, radius, -math.pi / 2, 0)
-                cr.arc(panel_x + panel_w - radius, panel_y + panel_h - radius, radius, 0, math.pi / 2)
-                cr.arc(panel_x + radius, panel_y + panel_h - radius, radius, math.pi / 2, math.pi)
-                cr.arc(panel_x + radius, panel_y + radius, radius, math.pi, 3 * math.pi / 2)
-                cr.close_path()
-                cr.set_source_rgba(0.015, 0.028, 0.068, 0.74 * a)
+                panel_y = base_y - size - (17 if use_moving_pill else 14) * u
+                _draw_rounded_rect_path(cr, panel_x, panel_y, panel_w, panel_h, 22 * u)
+                cr.set_source_rgba(0.015, 0.028, 0.068, (0.82 if is_hook else 0.74) * a)
                 cr.fill_preserve()
-                cr.set_line_width(1.4 * u)
-                cr.set_source_rgba(0.76, 0.88, 1.0, 0.16 * a)
+                cr.set_line_width((2.0 if is_hook else 1.4) * u)
+                if is_hook:
+                    cr.set_source_rgba(1.0, 0.82, 0.40, 0.34 * a)
+                else:
+                    cr.set_source_rgba(0.76, 0.88, 1.0, 0.16 * a)
                 cr.stroke()
                 cr.restore()
 
             row_buckets = _split_tokens_into_rows(rows, tokens)
             active_idx = _active_token_index(tokens, t)
+            active_dt = (
+                max(0.0, float(t) - float(tokens[active_idx]["start"]))
+                if 0 <= active_idx < len(tokens)
+                else KINETIC_POP_DUR
+            )
+            u_spring = min(1.0, active_dt / KINETIC_POP_DUR)
+            pop_pulse = math.sin(u_spring * math.pi) * (1.0 - 0.35 * u_spring) if use_moving_pill else 0.0
 
+            # Precompute exact unscaled slot geometry across rows for smooth Moving Pill glide
+            row_slots: list[list[dict[str, Any]]] = []
+            slot_by_tidx: dict[int, dict[str, Any]] = {}
             for r_i, bucket in enumerate(row_buckets):
                 if not bucket:
+                    row_slots.append([])
                     continue
                 y_line = base_y + r_i * line_h
-                # Measure base advances cleanly at unscaled size so neighboring words NEVER jitter horizontally!
-                cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if is_hero else cairo.FONT_WEIGHT_NORMAL)
+                cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD if (is_hero or is_hook) else cairo.FONT_WEIGHT_NORMAL)
                 cr.set_font_size(size)
                 advances = [cr.text_extents(tok["text"]).x_advance for _, tok in bucket]
                 total_row_w = sum(advances)
                 cur_x = center_x - total_row_w / 2.0
-
+                slots_here: list[dict[str, Any]] = []
                 for (t_idx, tok), adv in zip(bucket, advances):
+                    sl = {
+                        "t_idx": t_idx,
+                        "tok": tok,
+                        "x0": cur_x,
+                        "adv": adv,
+                        "cx": cur_x + adv * 0.5,
+                        "cy": y_line - size * 0.37,
+                        "y_line": y_line,
+                        "size": size,
+                    }
+                    slots_here.append(sl)
+                    if t_idx not in slot_by_tidx:
+                        slot_by_tidx[t_idx] = sl
+                    cur_x += adv
+                row_slots.append(slots_here)
+
+            # Pass 1: Draw Remotion-style Moving Pill smoothly gliding behind the active spoken word
+            if use_moving_pill and active_idx in slot_by_tidx:
+                cur_sl = slot_by_tidx[active_idx]
+                prev_sl = slot_by_tidx.get(active_idx - 1)
+                is_cjk_tok = any("\u4e00" <= ch <= "\u9fff" for ch in str(cur_sl["tok"].get("text") or ""))
+                pill_pad_x = ((7.5 if is_hook else 6.0) if is_cjk_tok else (13.0 if is_hook else 11.0)) * u
+                pill_pad_y = (7.5 if is_hook else 6.0) * u
+                px, py, pw, ph = compute_moving_pill_box(
+                    cur_sl,
+                    prev_sl,
+                    u_spring,
+                    pad_x=pill_pad_x,
+                    pad_y=pill_pad_y,
+                )
+                pill_r = min(ph * 0.42, (15.0 if is_hook else 13.0) * u)
+                cr.save()
+                # Soft luminous outer glow halo behind the moving pill
+                _draw_rounded_rect_path(cr, px - 4 * u, py - 3 * u, pw + 8 * u, ph + 6 * u, pill_r + 3 * u)
+                if is_hook:
+                    cr.set_source_rgba(1.0, 0.82, 0.32, (0.28 + 0.14 * pop_pulse) * a)
+                elif is_hero:
+                    cr.set_source_rgba(1.0, 0.84, 0.38, (0.22 + 0.12 * pop_pulse) * a)
+                else:
+                    cr.set_source_rgba(0.28, 0.78, 1.0, (0.16 + 0.10 * pop_pulse) * a)
+                cr.fill()
+
+                # Crisp moving pill body + luminous rim
+                _draw_rounded_rect_path(cr, px, py, pw, ph, pill_r)
+                if is_hook:
+                    # High-contrast viral gold pill (paired with obsidian dark active text!)
+                    cr.set_source_rgba(1.0, 0.82, 0.36, 0.96 * a)
+                    cr.fill_preserve()
+                    cr.set_line_width(1.8 * u)
+                    cr.set_source_rgba(1.0, 0.95, 0.74, 0.85 * a)
+                    cr.stroke()
+                elif is_hero:
+                    cr.set_source_rgba(1.0, 0.82, 0.34, 0.28 * a)
+                    cr.fill_preserve()
+                    cr.set_line_width(2.0 * u)
+                    cr.set_source_rgba(1.0, 0.87, 0.48, 0.82 * a)
+                    cr.stroke()
+                else:
+                    cr.set_source_rgba(1.0, 0.83, 0.38, 0.24 * a)
+                    cr.fill_preserve()
+                    cr.set_line_width(1.6 * u)
+                    cr.set_source_rgba(1.0, 0.86, 0.48, 0.76 * a)
+                    cr.stroke()
+                cr.restore()
+
+            # Pass 2: Draw word tokens on top with Spring Popping-Word overshoot & micro-hop
+            for slots_here in row_slots:
+                for sl in slots_here:
+                    t_idx = sl["t_idx"]
+                    tok = sl["tok"]
                     txt = tok["text"]
                     is_active = (t_idx == active_idx)
                     is_key = any(k and k in txt for k in keys) or bool(tok.get("is_numeric"))
-                    scale = 1.08 if is_active else 1.0
-                    weight = cairo.FONT_WEIGHT_BOLD if (is_hero or is_active or is_key) else cairo.FONT_WEIGHT_NORMAL
+                    if is_active:
+                        if use_moving_pill:
+                            scale = (1.10 + 0.11 * pop_pulse) if is_hook else (1.07 + 0.085 * pop_pulse)
+                            lift_y = -(6.5 if is_hook else 4.2) * u * pop_pulse
+                        else:
+                            scale = 1.08
+                            lift_y = 0.0
+                    else:
+                        scale = 1.0
+                        lift_y = 0.0
+                    weight = cairo.FONT_WEIGHT_BOLD if (is_hero or is_hook or is_active or is_key) else cairo.FONT_WEIGHT_NORMAL
 
                     cr.save()
                     cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, weight)
                     cr.set_font_size(size)
                     ext = cr.text_extents(txt)
-                    cx = cur_x + adv * 0.5
-                    cy = y_line - size * 0.34
-                    cr.translate(cx, cy)
+                    cr.translate(sl["cx"], sl["cy"] + lift_y)
                     if scale != 1.0:
                         cr.scale(scale, scale)
-                    # Center scaled text neatly over its unscaled slot
                     dx = -ext.x_advance * 0.5
                     dy = size * 0.34
 
-                    if is_active:
+                    if is_active and not is_hook:
                         # Restrained champagne-gold luminous bloom behind currently spoken word
-                        for g_r, g_a in ((4.2 * u, 0.16), (2.0 * u, 0.28)):
+                        for g_r, g_a in ((4.0 * u, 0.15), (1.9 * u, 0.26)):
                             cr.move_to(dx, dy)
                             cr.text_path(txt)
                             cr.set_source_rgba(1.0, 0.84, 0.38, g_a * a)
                             cr.set_line_width(g_r * 2.0)
                             cr.set_line_join(cairo.LINE_JOIN_ROUND)
                             cr.stroke()
+
+                    if is_active and is_hook:
+                        # Crisp obsidian dark text on solid champagne-gold viral hook pill (maximum legibility!)
+                        cr.move_to(dx, dy)
+                        cr.text_path(txt)
+                        cr.set_source_rgba(0.03, 0.06, 0.13, a)
+                        cr.fill()
+                        cr.restore()
+                        continue
 
                     if is_hero:
                         # High-contrast multi-layer embossed shadow + crisp dark bevel contour (no black box!)
@@ -590,14 +787,13 @@ def draw_kinetic_subtitle_frame(
                     cr.move_to(dx, dy)
                     cr.text_path(txt)
                     if is_active:
-                        cr.set_source_rgba(1.0, 0.855, 0.42, a)
+                        cr.set_source_rgba(1.0, 0.90, 0.50, a)
                     elif is_key:
                         cr.set_source_rgba(1.0, 0.88, 0.56, a)
                     else:
                         cr.set_source_rgba(0.96, 0.975, 1.0, a)
                     cr.fill()
                     cr.restore()
-                    cur_x += adv
 
 
 def _collect_word_boundaries(
@@ -630,9 +826,20 @@ def _collect_word_boundaries(
             add_t(sub["start"])
             add_t(sub["end"])
             if kinetic_plan:
+                use_mp = _kinetic_caption_style(film) == "moving_pill"
                 for tok in (kinetic_plan.get((j, k_idx)) or {}).get("tokens") or []:
-                    add_t(tok["start"])
-                    add_t(tok["end"])
+                    ts = float(tok["start"])
+                    te = float(tok["end"])
+                    add_t(ts)
+                    add_t(te)
+                    if use_mp:
+                        for dt_step in KINETIC_POP_STEPS:
+                            if ts + dt_step < te - 0.015:
+                                add_t(ts + dt_step)
+
+    hook_s = _kinetic_hook_punch_s(film)
+    if kinetic_plan and hook_s > 0.0 and hook_s < duration:
+        add_t(hook_s)
 
     secondary = getattr(film, "secondary_timeline", None)
     if secondary:
@@ -688,7 +895,12 @@ def _words_signature_at(
                 if kinetic_plan and (j, k_idx) in kinetic_plan:
                     toks = kinetic_plan[(j, k_idx)]["tokens"]
                     act_i = _active_token_index(toks, t)
-                    items.append(("sk", j, k_idx, act_i, kinetic_plan[(j, k_idx)]["style"]))
+                    if _kinetic_caption_style(film) == "moving_pill":
+                        ph = _token_spring_phase(toks, act_i, t)
+                        hk = _is_opening_hook_punch(film, t, i, avoid_bottom_right_pip)
+                        items.append(("sk", j, k_idx, act_i, ph, hk, kinetic_plan[(j, k_idx)]["style"]))
+                    else:
+                        items.append(("sk", j, k_idx, act_i, kinetic_plan[(j, k_idx)]["style"]))
                 else:
                     items.append(("s", j, k_idx, str(sub["text"])))
     secondary = getattr(film, "secondary_timeline", None)
