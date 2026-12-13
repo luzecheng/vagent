@@ -2,6 +2,10 @@
 
 All agents producing videos in `/Users/luzhongliang/vagent` MUST follow `skill/make-video/SKILL.md` and use the upgraded **Fast3D Full 3D Midnight Stage + Ceramic-White Commercial IP Robot** pipeline by default.
 
+## VAgent Animation Studio
+
+For full 3D animated stories, use the separate `vagent animation` workflow in [docs/animation-studio.md](docs/animation-studio.md). Keep each project under `output/Animation-Studio/`, preserve its editable files, and refresh the library after rendering. The robot host, sky stage and robot-specific review and cleanup instructions below apply to knowledge videos only. Keep explicit Route B dialogue requests on their existing path.
+
 ## Locked Visual Defaults (NEVER revert to 2D Cairo unless explicitly requested)
 
 1. **Always use Fast3D Full 3D Stage in `robot2/beats.py`**:

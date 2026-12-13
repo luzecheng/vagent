@@ -1,6 +1,6 @@
 ---
 name: make-video
-description: Turn a supplied script into an animated Robot video. Route scripts to phone-native portrait Robot outputs, preserving the Chinese and English script texts, videos, and publish overview/topics together locally. Also supports the 「一笔」 and classic styles when requested. Use when the user invokes $make-video or asks to make / render / produce a video from a script (文稿做成视频、出片、做视频号视频).
+description: Turn a supplied script into a phone-native portrait video with local vagent. Use VAgent Animation Studio for full 3D animated stories. Automatically routes single-speaker knowledge/commentary scripts to the Robot pipeline and two-character dialogue story scripts (e.g. 妈妈：/小明： or Mom:/Son:) to the Route B Hybrid Dialogue pipeline (Three.js 3D Storybook + Manim), preserving Chinese and English script texts, videos, and publish overview/topics locally. Also supports ～GRACE, 「一笔」, and classic styles when explicitly requested. Use when the user invokes $make-video or asks to make / render / produce a video from a script (调用vagent、文稿做成视频、出片、做视频号视频).
 ---
 
 # /make-video
@@ -8,14 +8,25 @@ description: Turn a supplied script into an animated Robot video. Route scripts 
 Produce videos from one script with the local vagent tool. Everything stays on this computer:
 never upload, post or publish anything, and never send the videos anywhere.
 
-There are four styles. **Prop-Free Robot + Bespoke Below-the-Moon Manim Sky Stage is the single default and final form** (hard-locked 2026-11-26). **`～GRACE`** is an opt-in full-screen editorial style (HyperFrames + HFKit) used only when the user explicitly asks for `～GRACE` / `~GRACE` / `GRACE`. Story and Classic are legacy: frozen, only used when the user explicitly asks for them. Whiteboard has no code.
+**Automatic script routing (default across all agents)**:
+- **VAgent Animation Studio** → full-screen 3D animated stories (动画工作室、3D 故事动画、like Oliver and the little robot). This takes priority for story animation requests even when dialogue is present. Leave explicit Robot and Route B requests on their respective paths.
+- **Single-speaker knowledge / commentary / news scripts** → **Robot** (Prop-Free 3D Ceramic Robot + Bespoke Below-the-Moon Manim/HTML5 Sky Stage, hard-locked default).
+- **Two-character dialogue story scripts** (lines prefixed with 2+ speaking roles such as `妈妈：` / `小明：` / `儿子：` or `Mom:` / `Son:`) → **Dialogue / Route B Hybrid** (dual-voice cast + Three.js 3D Storybook opening → `xfade` → full-screen Manim explanation, zero Robot host).
+- **`～GRACE`** (`~GRACE` / `GRACE`), **Story** (`一笔`), and **Classic** (`经典版`) are opt-in/legacy: use them only when explicitly requested. Whiteboard has no code.
 
 | Style | When | Output |
 |---|---|---|
-| **Robot** (default, final, hard-locked) | always, unless the user asks otherwise | **Fast3D Full 3D Midnight Stage + Ceramic-White Commercial IP Protagonist (`ACTOR = "three3d"`, `THREE3D_FULL_STAGE = True`, default)** rendered in one GPU WebGL pass + Apple Silicon `h264_videotoolbox` single-pass compositor (~40+ fps, zero PNG cache bloat): luminous sRGB indigo-to-plum twilight sky, procedural fBm moonlit clouds, 3-layer alpine mountains with valley mist & lush pine hills, wet-asphalt reflections, side-offset warm 3D volumetric streetlamps casting real golden light onto the pearl-white ceramic IP robot, always-forward zero-neck-twist road strolling, subtitle-driven semantic gestures (`compare_ab`, `think_temple`, `sky_guide`, `count_steps`, `heart_sincere`), optional 0.3s viral `--fast-hook` opening, auto-generated `derivatives/` (15–25s highlight clip + 2 high-CTR covers), **NO 9-grid ground props** (`PROPS = []`), and a **mandatory bespoke below-the-moon transparent Manim sky stage** (`robot2/manim_sky_zh.py` & `manim_sky_en.py`, `1000×600` at `x=40, y=385`) synced to `timeline*.json`. One-command autonomous mode: `vagent episode scaffold <script> --auto`. Legacy Cairo compositor remains available via `--render-mode cairo`, and legacy 2D puppet via `--actor 2d`. See **2R** |
+| **Robot** (default for monologue/knowledge scripts) | all single-speaker scripts, unless the user asks otherwise | **Fast3D Full 3D Midnight Stage + Ceramic-White Commercial IP Protagonist (`ACTOR = "three3d"`, `THREE3D_FULL_STAGE = True`, default)** rendered in one GPU WebGL pass + Apple Silicon `h264_videotoolbox` single-pass compositor (~40+ fps, zero PNG cache bloat): luminous sRGB indigo-to-plum twilight sky, procedural fBm moonlit clouds, 3-layer alpine mountains with valley mist & lush pine hills, wet-asphalt reflections, side-offset warm 3D volumetric streetlamps casting real golden light onto the pearl-white ceramic IP robot, always-forward zero-neck-twist road strolling, subtitle-driven semantic gestures (`compare_ab`, `think_temple`, `sky_guide`, `count_steps`, `heart_sincere`), optional 0.3s viral `--fast-hook` opening, auto-generated `derivatives/` (15–25s highlight clip + 2 high-CTR covers), **NO 9-grid ground props** (`PROPS = []`), and a **mandatory bespoke below-the-moon transparent Manim sky stage** (`robot2/manim_sky_zh.py` & `manim_sky_en.py`, `1000×600` at `x=40, y=385`) synced to `timeline*.json`. One-command autonomous mode: `vagent episode scaffold <script> --auto`. Legacy Cairo compositor remains available via `--render-mode cairo`, and legacy 2D puppet via `--actor 2d`. See **2R** |
 | **`～GRACE`** (opt-in editorial engine) | only when the user explicitly asks for `～GRACE` / `~GRACE` / `GRACE` | full-screen `1080×1920` editorial/magazine explainer rendered via `hyperframes_stage` (`HyperFrames + HFKit`, `grace_portrait.mp4` / `grace_en_portrait.mp4`), sharing Vagent's exact CosyVoice 2 / Kokoro voiceover, `timeline*.json`, `publish_notes.md`, and `clean_output.py` tidying. See **2G** |
+| **Dialogue / Route B Hybrid** (dual-role dialogue stories) | when the script is a two-character dialogue (e.g. `妈妈：` / `儿子：` / `Mom:` / `Son:`) or the user asks for 双角色对话 / 亲子故事 / 3D 绘本+Manim | portrait `1080×1920` dual-voice story video (`dialogue_portrait.mp4` / `dialogue_en_portrait.mp4`) auto-stitching **Part 1 Three.js 3D Storybook** (3-worker WebGL + reusable `.glb` prop library in `three_robot/storybook_assets/`) → smooth `xfade` → **Part 2 full-screen Manim explanation** (or pure Manim via `--mode manim`). See **2D** |
 | **Story** (legacy, frozen) | only when the user explicitly asks for 线条人 / 一笔 / 原来的故事版 | line-art story animation; see the short note in **2S**. Do not offer it. |
 | **Classic** (legacy, frozen) | only when the user explicitly asks for 原来的风格 / 信息图 / 经典版 | `zh_shipinhao.mp4`, `en_x_9x16.mp4`, covers, report; see **2C**. Do not offer it. |
+
+## VAgent Animation Studio
+
+From the main VAgent root, use `.venv/bin/vagent animation scaffold <story.txt> --out output/Animation-Studio/<project> --auto` for a new film. Use one new folder for each project and language. Keep the requested language. Inspect `shots.jpg` and `review.json`, including inferred voices and estimated subtitle timing. For edits use `animation preview` or `animation render` on the project, optionally with `--board <edited.json>`. Refresh the local gallery with `.venv/bin/vagent animation library`.
+
+Deliver the MP4 with embedded artwork and a visible cover from frame zero. Keep the gallery JPEG in `build/` and the editable `studio.html` with the project. Preserve the entire directory including `build/`. Skip the robot host, Manim sky, robot QA and `clean_output.py` for this route. See [the Animation Studio guide](../../docs/animation-studio.md) for the supported cast and scenes.
 
 ## 0. Find vagent
 
@@ -158,7 +169,7 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
        3. **Optional Spatial Room Tone (`ROOM_TONE = False` default; opt-in `"auto"|theme`, `-30 LUFS`, zero melody)**: disabled by default for studio-clean spoken narration (avoids synthetic rain/hiss noise); opt in per episode with `ROOM_TONE = "auto"` or a specific theme when desired. **Never enable background music (`audio.music: false`, never set `AMBIENT_MUSIC = True`)**.
      - **Clean Static Borderless Subtitles (`KINETIC_CAPTIONS = False`, `SUBTITLE_PANEL = False`, locked default)**: Render crisp, static white-with-gold-highlight outlined subtitles directly over the scene with **no dark capsule/panel box** and **no kinetic word-pop / moving-pill / slide animation**. (Only enable `KINETIC_CAPTIONS = True` or `SUBTITLE_PANEL = True` if the user explicitly asks for them.)
 3. **Locked Voice, Global Sentence Cache & Fast Draft Channel.**
-   - Always synthesize through `story.render <folder> --stills` using the machine's `config/local.yaml` (Chinese final: `CosyVoice 2`, `cv2:me`, `speed: 1.05`, fixed `seed: 42`, `keepalive_s: 3600` resident warm worker with cached prompt acoustic features, `instruct: "请用沉稳且富有感染力的语调表达"` with automatic Whisper ASR self-healing retry on nearby seeds; English: Kokoro `am_michael`, `speed: 1.0`).
+   - Always synthesize through `story.render <folder> --stills` using the machine's `config/local.yaml` (Chinese final: `CosyVoice 2`, `cv2:me`, `speed: 1.05`, fixed `seed: 42`, `keepalive_s: 3600` resident warm worker with cached prompt acoustic features, `reference_voice: "cv2:me"` uses the same reference WAV and transcript throughout the episode, including Whisper ASR retries on nearby seeds; English: Kokoro `am_michael`, `speed: 1.0`).
    - **Global per-sentence audio cache (`<vagent>/.cache/tts/`)**: Every synthesized sentence is cached globally by `(provider, model, voice, speed, instruct, text)`. Re-rendering animations or editing 1 line hits the cache in **~0.1s** for all unchanged lines (never invalidated by `clean_output.py`, auto-invalidated only if `engines/prompts/me.wav` itself is replaced). Manage with `.venv/bin/vagent tts status | warmup | stop | cache`.
    - **Fast local Chinese draft channel (`--tts fast`)**: When iterating on visuals, pacing, or Manim animations before final audio, pass `--tts fast` (uses local Kokoro `v1.1-zh` `zm_010` with mixed zh+en phonemization, ~20s for a 2-minute script, isolated cache namespace). Always re-run `story.render <folder> --stills --tts final` before producing the final publishable Chinese MP4.
    - **Never** override voice, seed, instruct, or speaking rate in episode code or ad-hoc scripts, and **never** bypass `vagent.audio.mix` (48 kHz stereo, `-16 LUFS`).
@@ -167,14 +178,18 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
    - Always keep these V2 next-gen defaults in `robot2/beats.py` (locked default in `vagent episode scaffold`, `robot_story.py`, and `SKILL.md`; pass `--actor 2d` / `--render-mode cairo` ONLY if the user explicitly asks for the legacy 2D puppet or old Cairo backdrop):
      ```python
      ACTOR = "three3d"              # locked default: Fast3D Full 3D Stage + Ceramic-White Commercial IP Robot
-     THREE3D_FULL_STAGE = True      # locked default: unified WebGL 3D world + VideoToolbox pipe
+     THREE3D_FULL_STAGE = True      # full-stage QA uses the same 3D world as the VideoToolbox export
+     # Set THREE3D_CINEMATIC to False for the lightweight look. Without half-float targets,
+     # stage lighting and shadows remain active, while lens effects are skipped.
+     THREE3D_AUTO_CAMERA = True    # automatic moves, subject tracking and focus cues from the script and gestures
+     THREE3D_CINEMATIC = True      # world lighting, set dressing, contact shadows and depth of field
      THREE3D_STYLE = "stage"        # "stage" (default) | "medium" | "closeup"
      THREE3D_WALK_IN = True         # smooth forward road walk-in (automatically disabled in `quantum_vault`, where robot stays standing stationary)
      THREE3D_PACE = True            # always-forward strolling (automatically disabled in `quantum_vault`, where robot stays calmly standing in place)
      THREE3D_CLOSEUPS = True        # smooth TED-talk waist-up `medium` push-in on 1-2 stationary gold-quote climax shots
      THREE3D_LAYOUT_MODES = True    # 4-mode director layout auto-switching: editorial | sky_stage | ted_closeup | holo_split
-     THREE3D_WORLD_THEME = "auto"   # auto | midnight_forest | quantum_vault | rainy_metropolis | morning_metropolis | warm_atelier | editorial_studio | macro_warroom | zen_ink_pavilion | bio_horizon
-     SKY_ENGINE = "auto"            # dual-engine SKY_OVERLAY: auto ("hyperframes" glassmorphism harmonized to all 9 3D world themes; "manim" for math/fables)
+     THREE3D_WORLD_THEME = "auto"   # auto | midnight_forest | quantum_vault | rainy_metropolis | morning_metropolis | warm_atelier | editorial_studio | macro_warroom | zen_ink_pavilion | bio_horizon | cloud_observatory
+     SKY_ENGINE = "auto"            # dual-engine SKY_OVERLAY: auto ("hyperframes" glassmorphism harmonized to all 10 3D world themes; "manim" for math/fables)
      FAST_HOOK = True               # 0.3s crisp scroll-arresting opening entry (disable only if user requests slow lead-in)
      KINETIC_CAPTIONS = False       # locked default: static clean subtitles (NO kinetic word-pop / moving-pill animation)
      BROADCAST_VOICE_POLISH = True  # -16.0 LUFS broadcast compression + 7.6kHz De-esser
@@ -208,8 +223,12 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
 ### Step-by-step production flow
 
 > **Command-shape rule (for zero-prompt autonomous runs)**: Invoke `.venv/bin/vagent review`, `.venv/bin/python -m story.render`, `.venv/bin/python -m robotfilm.shotlist`, and `.venv/bin/python -m robotfilm.robot_story` as clean standalone commands — **never** prepend inline env vars (`PATH=...`, `ANTIGRAVITY_REVIEW_TIMEOUT=...`) or append shell redirections/chains (`> log 2>&1`, `&&`, `;`). `three_actor.py` automatically resolves a healthy local Node binary without `PATH` overrides, and standalone commands stay matched by CLI prefix allowlists across episodes.
+>
+> For a render that skips the Antigravity review, pass `--skip-antigravity` directly to `robotfilm.robot_story`. Use the existing renderer approval for `--lang zh`, `--lang en`, or `--lang all`, including QA frame rendering when it needs the local browser port.
 
 1. **Scaffold, Optional Hook Diagnosis, Storyboard, and Voice (`vagent episode scaffold` + `hook_options.md` + `storyboard.json` + TTS).**
+   - New scaffolds set `THREE3D_SEMANTIC_DIRECTION = True`. Use `vagent.episode.director.generate_manim_sky_script` after voice alignment for subtitle-timed demonstrations. Preserve authored sky scripts and explicit shot settings. Inspect the setup and the spoken turning point in both languages.
+   - For Chinese reference-locked narration, review `speaker_check` in the timeline and the mixed track results in `build/speaker_final_zh.json`. Repair flagged lines using the original voice and context. Keep natural emphasis and recheck the finished audio after any processing.
    - Kick off fast with the schema-safe scaffold (strips `# headings` & `**bold**`, validates `DIAGRAM_KINDS`, estimates spoken duration upfront, runs the lightweight `narrative-copywriter` **STOP-STAY-FEEL-FINISH-SEND** Hook & Arc scorer, and creates `script_zh.txt`, `storyboard.json`, and 3D `robot2/beats.py` with 0 `pre-tts` errors):
      ```bash
      <vagent>/.venv/bin/vagent episode scaffold <script_file> --out <vagent>/output/YYYY-MM-DD_<short-name>
@@ -223,7 +242,7 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
      (and `--lang en` for English when present). Stop before rendering on high-severity findings.
    - Run `<vagent>/.venv/bin/python -m story.render <folder> --stills` (add `--tts fast` for a 20s local draft preview, `--tts final` for CosyVoice 2 production audio) to synthesize `build/voice*.wav`, `timeline*.json`, and `qa*.md` / `alignment*.json`.
 2. **Hybrid Act-Level Strategy Routing & Bespoke Manim Sky Stage (`robot2/manim_sky_zh.py` and `robot2/manim_sky_en.py`).**
-   - Run `.venv/bin/vagent route <folder> --lang zh --check-tools` (add `--llm` for local CLI LLM routing, or `--theme midnight_forest|quantum_vault|rainy_metropolis|warm_atelier|editorial_studio|macro_warroom|zen_ink_pavilion|bio_horizon` to override the auto-selected 3D world theme) to classify both the episode and each individual act/paragraph, select the matching 3D world theme, inspect live `ToolRegistry` health, select matching `robotfilm.manim_kit` motifs, and persist `robot2/review/orchestration_plan_<lang>.json`:
+   - Run `.venv/bin/vagent route <folder> --lang zh --check-tools` (add `--llm` for local CLI LLM routing, or `--theme midnight_forest|quantum_vault|rainy_metropolis|morning_metropolis|warm_atelier|editorial_studio|macro_warroom|zen_ink_pavilion|bio_horizon|cloud_observatory` to override the auto-selected 3D world theme) to classify both the episode and each individual act/paragraph, select the matching 3D world theme, inspect live `ToolRegistry` health, select matching `robotfilm.manim_kit` motifs, and persist `robot2/review/orchestration_plan_<lang>.json`:
      - **Compounding / growth / probability / data (`curve_and_data`)** → curve & data animations (`build_dual_curve_data` with shaded gap & early-zone band, `build_rolling_snowball`, `build_layer_sprout`, `build_cursor_correction`, `build_growth_curve`, `build_ratio_ruin_bar`, `build_compare_gauges`).
      - **Teamwork / roles / org / system coupling (`relationship_structure`)** → relationship topology & branching diagrams (`build_relationship_graph`, `build_branching_tree`, `build_spatial_reflow_checklist`, `build_knowledge_network`, `build_foundation_plinth`, `build_two_axis_quadrant`, `build_dual_pillars_banner`).
      - **Cognitive bias / emotional reaction / decision traps (`contextual_demonstration`)** → contextual scenario & misconception-correction demos (`build_selective_filter`, `build_cursor_correction`, `build_spatial_reflow_checklist`, `build_fork_stress_test`, `build_checklist_cards`) paired with expressive robot poses.
@@ -264,6 +283,34 @@ Only use this style when the user explicitly requests `～GRACE` / `~GRACE` / `G
    - Optional browser preview: `.venv/bin/python -m grace.bridge preview <folder> --lang zh` (stop afterward with `--stop`).
    - Render final MP4: `.venv/bin/python -m grace.bridge render <folder> --lang zh` → writes `<folder>/grace_portrait.mp4` (and `grace_en_portrait.mp4` for English).
    - Write `publish_notes.md` and run `clean_output.py <folder> --go` (which preserves `grace*_portrait.mp4`, even alongside `robot2*_portrait.mp4` for A/B comparisons).
+
+## 2D. Dialogue / Route B Hybrid 3D Storybook + Manim (dual-role stories)
+
+Use `vagent dialogue` whenever the user provides a two-character dialogue script (e.g. `妈妈：` / `小明：` or `Mom:` / `Son:`) and wants a portrait `1080×1920` story video without the Robot monologue host.
+
+- **Voice presets (`--preset mom_son` default)**:
+  - **Chinese**: Mom defaults to **CosyVoice2-0.5B `cv2:mom`** (`0.98x`, `seed=42`, `instruct="请用温柔耐心、给孩子讲故事的妈妈语调表达"`, prompt in `engines/prompts/mom.{wav,txt}`; pass `--tts kokoro` for fast Kokoro `zf_008` drafts) + Son `zf_001` (`1.06x`, `+2.2st`, auto-upgrading to `cv2:son` if `engines/prompts/son.{wav,txt}` exist).
+  - **English**: Mom `af_heart` (`0.94x`) + Son `am_liam` (`0.88x`, `0.0st`, crisp unwarped clarity).
+- **Reusable 3D Storybook Asset Library & Templates (Route B)**:
+  - Inspect available `.glb` props (`three_robot/storybook_assets/`) and built-in Three.js templates (`bedroom_shadow`, `night_walk`, `study_desk`) via:
+    ```bash
+    .venv/bin/vagent dialogue assets
+    ```
+  - Drop any additional `.glb` prop into `three_robot/storybook_assets/` and reference it via `--hero-prop <file>.glb` (or `/storybook_assets/<file>.glb` inside an episode-local `storybook_3d.html` override).
+- **End-to-end commands**:
+  ```bash
+  # 1. Scaffold Route B Hybrid (Three.js 3D Storybook -> xfade -> Manim Explanation)
+  .venv/bin/vagent dialogue scaffold <script.md> --out output/<slug> \
+      --preset mom_son --mode hybrid --storybook bedroom_shadow --hero-prop toy_dino.glb --workers 3
+
+  # 2. (Optional) Customize Part 2 Manim illustrations in dialogue_manim_<lang>.py
+  #    or override Part 1 3D stage with an episode-local storybook_3d.html
+
+  # 3. Render with 3-worker parallel WebGL + Manim auto-stitch + speaker-badged borderless subtitles
+  .venv/bin/vagent dialogue render output/<slug> --lang zh --workers 3
+  # Add `--mode manim` anytime to render pure full-screen Manim without Part 1 3D.
+  ```
+- Inspect `<folder>/build/dialogue_qa_grid*.png` visually before tidying with `clean_output.py <folder> --go` (which automatically preserves `dialogue_portrait.mp4` and `dialogue_en_portrait.mp4`).
 
 ## 2S. Story style (legacy: 线条人 / 一笔, only when explicitly asked)
 
@@ -314,3 +361,15 @@ Report paths accordingly: after tidying, the videos sit at `<folder>/robot2_port
   files and the publish notes to post themselves.
 - For many scripts at once in the classic style, suggest the inbox instead: drop `.txt` / `.md` files into
   `<vagent>/inbox/` and run `<vagent>/.venv/bin/vagent watch` (status in `inbox/STATUS.md`).
+
+
+### Numbered series and final checks
+
+For a single Markdown file with headings like 第1集：主题——副标题, 第一集：主题 or Episode 1: Topic, run from the repository root.
+
+    .venv/bin/vagent episode series scripts.md --out output/series-example --plan
+    .venv/bin/vagent episode series scripts.md --out output/series-example --archive
+
+The default queue handles both languages. Use --lang zh or --lang en for a single language, --en-script episodes-en.md for aligned English copy, and --retries 1 for one retry per failed job. The same command resumes series.json, rechecking each film, clip and both cover files. Use a new directory for revised scripts. The series review page is 分集审片.html. Check the OPEN, BEFORE, AFTER and END frames in robot2/review/final_*.jpg. Scene similarity, possible caption overlap and low diagram change are review cues and require visual judgment.
+
+The CLI keeps storyboard.json, beats.py, both animation scripts, subtitles and selected review reports. Use --keep-audio for reusable narration and timelines. Paths in highlight_meta_*.json resolve relative to that file. To repair pre-existing metadata in an archived series without moving media, run python3 skill/make-video/clean_output.py output/series-example --repair-metadata.

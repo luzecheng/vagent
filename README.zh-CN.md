@@ -4,7 +4,18 @@
 
 给一段中文文稿，在本地生成中文（视频号）和英文（X / Shorts）两个 9:16 竖屏成片，外加逐字对齐字幕、封面、发布文案和自动检查报告。**只在本地输出文件，从不上传或发布。**
 
-> **默认且最终形态：无道具机器人 + 定制月下 Manim 天空舞台**（中英文均为 1080×1920 竖屏，单语字幕，固定种子配音 + Whisper 异常自动重试，共享 `robotfilm/manim_kit.py` 语义组件库）。经典版、一笔故事版、九宫格道具版是旧风格，仅兼容保留。
+> **机器人知识视频默认形态：无道具机器人 + 定制月下 Manim 天空舞台**（中英文均为 1080×1920 竖屏，单语字幕，固定种子配音 + Whisper 异常自动重试，共享 `robotfilm/manim_kit.py` 语义组件库）。经典版、一笔故事版、九宫格道具版是旧风格，仅兼容保留。
+
+## VAgent Animation Studio · 3D 动画工作室
+
+[动画工作室](docs/animation-studio.md) 与机器人知识视频并列。给一篇中文或英文故事，生成可编辑的分镜、角色配音、字幕和全屏 3D 竖屏短片。安装完成后在 VAgent 根目录运行。
+
+```bash
+.venv/bin/vagent animation scaffold examples/animation/moonlight.zh.txt --out output/Animation-Studio/Moonlight --auto
+.venv/bin/vagent animation library
+```
+
+用浏览器打开 `output/Animation-Studio/index.html`，可以播放成片或进入分镜编辑页。
 
 ## 需要什么
 

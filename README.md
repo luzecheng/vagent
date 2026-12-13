@@ -6,7 +6,18 @@ One Chinese script in, two finished vertical videos out: a Chinese version for W
 English adaptation for X, with burned-in subtitles, covers, publish notes and an automatic QA report.
 Everything runs on your own Mac. **vagent never uploads or publishes anything.**
 
-## What you get
+## VAgent Animation Studio
+
+Use [Animation Studio](docs/animation-studio.md) for full-screen 3D stories in English or Chinese. Each project has a storyboard editor, voice tracks, captions and a local film export. Run from the VAgent root after setup.
+
+```bash
+.venv/bin/vagent animation scaffold examples/animation/first-star.en.txt --out output/Animation-Studio/FirstStar --auto
+.venv/bin/vagent animation library
+```
+
+Open `output/Animation-Studio/index.html` for the local project library.
+
+## What you get from the knowledge video workflow
 
 For each script, `output/YYYY-MM-DD_<name>/` contains:
 
