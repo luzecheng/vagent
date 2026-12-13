@@ -22,6 +22,7 @@ class Shot(BaseModel):
     narration: str
     scene: str
     act: str = ""
+    speaker: str = ""
     narration_en: str = ""
     quote: str = ""
     quote_en: str = ""
@@ -37,6 +38,8 @@ class Storyboard(BaseModel):
 
     title: str = ""
     script: str = ""
+    format: str = ""
+    cast: dict[str, Any] = Field(default_factory=dict)
     scenery: bool = False
     shots: list[Shot] = Field(min_length=1)
 

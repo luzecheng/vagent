@@ -243,7 +243,108 @@ def main(argv=None) -> int:
     qa_ab.add_argument("--crop", action="append", default=[])
     qa_ab.add_argument("--nearest", action="store_true")
     qa_ab.add_argument("--reveal", action="store_true")
+    dlg_cmd = sub.add_parser("dialogue", help="portrait (1080x1920) dual-role dialogue videos (Route B Three.js 3D Storybook + Manim Hybrid or Pure Manim)")
+    dlg_sub = dlg_cmd.add_subparsers(dest="dialogue_command", required=True)
+    dlg_scaf = dlg_sub.add_parser("scaffold", help="parse a two-character dialogue script into storyboard.json + Route B 3D Storybook & Manim starter")
+    dlg_scaf.add_argument("script", type=Path, help="dialogue script .txt/.md with speaker prefixes (e.g. 妈妈：... / 儿子：...)")
+    dlg_scaf.add_argument("--out", required=True, type=Path, help="episode output folder")
+    dlg_scaf.add_argument("--preset", choices=["mom_son", "host_guest"], default="mom_son", help="dual-speaker voice & color preset")
+    dlg_scaf.add_argument("--tts", choices=["auto", "kokoro", "final", "cosyvoice"], default="auto",
+                          help="Chinese voice backend (auto/kokoro for fast Mom+Son, final/cosyvoice if engines/prompts/mom.wav & son.wav exist)")
+    dlg_scaf.add_argument("--title", default="", help="optional cover title override")
+    dlg_scaf.add_argument("--mode", choices=["hybrid", "manim"], default="hybrid",
+                          help="visual mode: hybrid (Route B Three.js 3D Storybook + Manim, default) or manim (pure 2D Manim)")
+    dlg_scaf.add_argument("--storybook", choices=["bedroom_shadow", "night_walk", "study_desk", "none"], default="bedroom_shadow",
+                          help="built-in Three.js 3D storybook stage template for Part 1 (hybrid mode)")
+    dlg_scaf.add_argument("--hero-prop", default="toy_dino.glb",
+                          help="reusable .glb prop filename in three_robot/storybook_assets/ (default: toy_dino.glb)")
+    dlg_scaf.add_argument("--split-shot", type=int, default=None,
+                          help="shot id where video crossfades from 3D Storybook to Manim explanation (default: auto midpoint)")
+    dlg_scaf.add_argument("--workers", type=int, default=3,
+                          help="default parallel WebGL workers for 3D Storybook rendering (default: 3)")
+    dlg_ren = dlg_sub.add_parser("render", help="render dual-voice audio + Route B 3D Storybook & Manim (or Pure Manim) + speaker subtitles into MP4")
+    dlg_ren.add_argument("folder", type=Path, help="dialogue episode folder")
+    dlg_ren.add_argument("--lang", choices=["zh", "en", "all"], default="zh")
+    dlg_ren.add_argument("--scene", default="DialogueFullScene", help="Manim Scene class name in dialogue_manim_<lang>.py")
+    dlg_ren.add_argument("--mode", choices=["auto", "hybrid", "manim"], default="auto",
+                         help="auto (follow storyboard.json), hybrid (force Route B 3D+Manim), or manim (pure Manim)")
+    dlg_ren.add_argument("--workers", type=int, default=None,
+                         help="override parallel Chrome WebGL workers for 3D Storybook rendering (default: storyboard or 3)")
+    dlg_ren.add_argument("--skip-tts", action="store_true", help="reuse existing build/voice*.wav and timeline*.json")
+    dlg_ren.add_argument("--no-cover", action="store_true", help="skip the 1.0s opening title card")
+    dlg_assets = dlg_sub.add_parser("assets", help="list reusable .glb 3D props and built-in Three.js storybook stage templates")
+    dlg_assets.add_argument("--json", dest="as_json", action="store_true", help="machine-readable JSON output")
     args = parser.parse_args(argv)
+    if args.command == "dialogue":
+        from .dialogue import (
+            list_storybook_assets,
+            list_storybook_templates,
+            render_dialogue_episode,
+            scaffold_dialogue_episode,
+        )
+
+        if args.dialogue_command == "assets":
+            payload = {
+                "assets": list_storybook_assets(),
+                "templates": list_storybook_templates(),
+            }
+            if args.as_json:
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
+            else:
+                print("📦 可复用 3D 道具资产库 (three_robot/storybook_assets/):")
+                if not payload["assets"]:
+                    print("   （暂无 .glb 道具）")
+                for a in payload["assets"]:
+                    print(f"   - {a['name']:24s} {a['size_kb']:7.1f} KB  ({a['url']})")
+                print("\n🎬 内置 Three.js 3D 绘本舞台模板 (Route B):")
+                for k, info in payload["templates"].items():
+                    props_str = ", ".join(info.get("default_props") or []) or "procedural"
+                    print(f"   - {k:16s} {info['title']}  [props: {props_str}]")
+                    print(f"     {info['description']}")
+            return 0
+        if args.dialogue_command == "scaffold":
+            res = scaffold_dialogue_episode(
+                args.script,
+                args.out,
+                preset=args.preset,
+                tts_mode=args.tts,
+                title=args.title,
+                mode=args.mode,
+                storybook=args.storybook,
+                hero_prop=args.hero_prop,
+                split_shot=args.split_shot,
+                workers=args.workers,
+            )
+            print(f"已生成双角色对话脚手架：{res['out_dir']}")
+            mode_tag = (
+                f"hybrid (3D={res['storybook']}, hero={res['hero_prop']}, split_shot=#{res['hybrid_split_shot']})"
+                if res["mode"] == "hybrid"
+                else "manim (pure 2D)"
+            )
+            print(f"标题：{res['title']} | 模式：{mode_tag} | 预设：{res['preset']} | 角色：{res['speakers']} | 台词镜数：{res['turns']}")
+            print(f"Manim 动画脚本：{res['manim_script']}")
+            print(f"  -> .venv/bin/vagent dialogue render {res['out_dir']} --lang {res['lang']}")
+            return 0
+        if args.dialogue_command == "render":
+            langs = ["zh", "en"] if args.lang == "all" else [args.lang]
+            for lg in langs:
+                if args.lang == "all" and lg == "en":
+                    sb = json.loads((args.folder / "storyboard.json").read_text(encoding="utf-8"))
+                    if not all(s.get("narration_en") for s in sb.get("shots", [])):
+                        continue
+                out = render_dialogue_episode(
+                    args.folder,
+                    lang=lg,
+                    scene_name=args.scene,
+                    skip_tts=args.skip_tts,
+                    show_cover=not args.no_cover,
+                    mode=args.mode,
+                    workers=args.workers,
+                )
+                extra = f", 3D->Manim@{out['split_t']:.1f}s" if out.get("mode") == "hybrid" and out.get("split_t") else ""
+                print(f"✅ 已生成竖屏对话视频 ({lg}, {out.get('mode', 'manim')}{extra}): {out['video']}  ({out['duration']:.1f}s, {out['sub_cues']} 条字幕)")
+                print(f"   QA 网格图：{out['qa_grid']}")
+            return 0
     if args.command == "qa":
         if args.qa_command == "measure":
             from .qa.look_metrics import main as look_main

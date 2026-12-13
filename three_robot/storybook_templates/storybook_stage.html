@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Vagent Reusable 3D Storybook Stage (Route B)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1080px; height: 1920px; overflow: hidden;
+      background: #050914;
+      font-family: -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+    }
+    canvas { display: block; position: absolute; inset: 0; }
+    /* Top dual-speaker bar calibrated 1:1 to Manim's PortraitDialogueScene (y = +6.55 -> 174px center) */
+    #voice-bar {
+      position: absolute; top: 130px; left: 0; right: 0; height: 88px;
+      display: flex; align-items: center; justify-content: center; gap: 36px;
+      pointer-events: none; z-index: 10;
+    }
+    .spk-pill {
+      width: 306px; height: 86px; border-radius: 43px;
+      background: rgba(14, 23, 42, 0.86);
+      border: 2px solid rgba(78, 104, 153, 0.62);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 30px;
+    }
+    .spk-left { display: flex; align-items: center; gap: 14px; }
+    .spk-dot { width: 18px; height: 18px; border-radius: 50%; }
+    .spk-name { font-size: 28px; font-weight: 700; color: #F4F7FB; letter-spacing: 0.5px; }
+    .spk-bars { display: flex; align-items: center; gap: 7px; height: 42px; }
+    .spk-bars span { display: block; width: 4px; height: 10px; border-radius: 2px; opacity: 0.25; }
+    .link-dash { width: 118px; border-top: 2px dashed rgba(78, 104, 153, 0.45); }
+    #sub-scrim {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 520px;
+      background: linear-gradient(to bottom, rgba(5, 8, 17, 0.0), rgba(5, 8, 17, 0.68) 42%, rgba(5, 8, 17, 0.84));
+      pointer-events: none; z-index: 5;
+    }
+    #callouts-layer { position: absolute; inset: 0; pointer-events: none; z-index: 12; }
+    .callout {
+      position: absolute; padding: 10px 22px; border-radius: 999px;
+      font-size: 26px; font-weight: 700; letter-spacing: 0.4px;
+      opacity: 0; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      white-space: nowrap;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/three_nm/three/build/three.module.js",
+        "three/addons/": "/three_nm/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="voice-bar">
+    <div id="pill-left" class="spk-pill">
+      <div class="spk-left"><span id="dot-left" class="spk-dot"></span><span id="lbl-left" class="spk-name">Mom</span></div>
+      <div id="bars-left" class="spk-bars"><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+    <div class="link-dash"></div>
+    <div id="pill-right" class="spk-pill">
+      <div class="spk-left"><span id="dot-right" class="spk-dot"></span><span id="lbl-right" class="spk-name">Son</span></div>
+      <div id="bars-right" class="spk-bars"><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+  </div>
+  <div id="callouts-layer"></div>
+  <div id="sub-scrim"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    window.__bootError = '';
+    try {
+      const params = new URLSearchParams(location.search);
+      const lang = params.get('lang') || 'zh';
+      const isEn = lang === 'en';
+      const W = 1080, H = 1920;
+
+      const plan = await fetch('/plan.json').then((r) => r.json());
+      const sbSpec = plan.storybook_3d || {};
+      const template = String(sbSpec.template || 'bedroom_shadow');
+      const propsCfg = sbSpec.props || {};
+      const heroFile = String(propsCfg.hero || 'toy_dino.glb');
+      const lampFile = String(propsCfg.lamp || 'desk_lamp.glb');
+
+      const shots = plan.shots || [];
+      const shotsById = {};
+      for (const s of shots) shotsById[Number(s.id)] = s;
+      const dur = Number(plan.duration || 30);
+      const splitShotId = Number(sbSpec.split_shot || plan.hybrid_split_shot || 0);
+      const splitT = splitShotId && shotsById[splitShotId] ? Number(shotsById[splitShotId].start) : dur;
+
+      // Setup dual-speaker top bar dynamically from `plan.cast`
+      const cast = plan.cast || {};
+      const spkIds = Object.keys(cast).filter((k) => k !== 'narrator').slice(0, 2);
+      const leftId = spkIds[0] || 'mom';
+      const rightId = spkIds[1] || 'son';
+      const leftInfo = cast[leftId] || { label: '妈妈', label_en: 'Mom', color: '#FFD166' };
+      const rightInfo = cast[rightId] || { label: '儿子', label_en: 'Son', color: '#38BDF8' };
+      const leftCol = String(leftInfo.color || '#FFD166');
+      const rightCol = String(rightInfo.color || '#38BDF8');
+
+      document.getElementById('lbl-left').textContent = isEn ? (leftInfo.label_en || leftId) : (leftInfo.label || leftId);
+      document.getElementById('lbl-right').textContent = isEn ? (rightInfo.label_en || rightId) : (rightInfo.label || rightId);
+      document.getElementById('dot-left').style.background = leftCol;
+      document.getElementById('dot-right').style.background = rightCol;
+      const barsLeft = [...document.querySelectorAll('#bars-left span')];
+      const barsRight = [...document.querySelectorAll('#bars-right span')];
+      barsLeft.forEach((b) => { b.style.background = leftCol; });
+      barsRight.forEach((b) => { b.style.background = rightCol; });
+
+      // Optional declarative floating callouts from `storybook_3d.callouts`
+      const calloutLayer = document.getElementById('callouts-layer');
+      const calloutEls = (sbSpec.callouts || []).map((c, idx) => {
+        const el = document.createElement('div');
+        el.className = 'callout';
+        el.id = `callout_${idx}`;
+        el.textContent = isEn ? (c.text_en || c.text || '') : (c.text || '');
+        const col = c.color || '#FFD166';
+        el.style.color = col;
+        el.style.border = `2px solid ${col}`;
+        el.style.background = c.bg || 'rgba(13, 24, 42, 0.90)';
+        if (c.top != null) el.style.top = `${c.top}px`;
+        if (c.bottom != null) el.style.bottom = `${c.bottom}px`;
+        if (c.left != null) el.style.left = `${c.left}px`;
+        if (c.right != null) el.style.right = `${c.right}px`;
+        if (c.centerX) { el.style.left = '50%'; el.style.transform = 'translateX(-50%)'; }
+        calloutLayer.appendChild(el);
+        return { el, start: Number(c.start || 0), end: Number(c.end || 0) };
+      });
+
+      const b2t = (x, y, z) => new THREE.Vector3(x, z, -y);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(1);
+      renderer.setSize(W, H, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 0.96;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      document.body.prepend(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x050914);
+      scene.fog = new THREE.FogExp2(0x060b18, 0.045);
+
+      // PMREM cinema studio reflections
+      (function attachEnv() {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        const env = new THREE.Scene();
+        env.background = new THREE.Color(0x0c1428);
+        const addP = (col, inten, w, h, pos) => {
+          const m = new THREE.Mesh(
+            new THREE.PlaneGeometry(w, h),
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(col).multiplyScalar(inten), side: THREE.DoubleSide }),
+          );
+          m.position.set(...pos);
+          m.lookAt(0, 0, 0);
+          env.add(m);
+        };
+        addP(0xffddb0, 2.2, 4.5, 4.0, [-4.0, 2.2, 3.2]);
+        addP(0x7cc8ff, 2.0, 4.0, 4.5, [4.2, 3.2, -2.6]);
+        addP(0xd8e8ff, 1.4, 6.0, 2.4, [0.0, 5.2, 1.0]);
+        const rt = pmrem.fromScene(env, 0.04);
+        pmrem.dispose();
+        scene.environment = rt.texture;
+      })();
+
+      const camera = new THREE.PerspectiveCamera(65.47, W / H, 0.08, 60);
+      const loader = new GLTFLoader();
+      const loadGlbSafe = async (file) => {
+        if (!file) return null;
+        const url = file.startsWith('/') ? file : `/storybook_assets/${file}`;
+        try {
+          const gltf = await new Promise((res, rej) => loader.load(url, res, undefined, rej));
+          gltf.scene.traverse((ch) => {
+            if (ch.isMesh) {
+              ch.castShadow = true;
+              ch.receiveShadow = true;
+              if (ch.material && ch.material.isMeshStandardMaterial) {
+                ch.material.roughness = Math.max(0.34, ch.material.roughness || 0.34);
+                ch.material.envMapIntensity = 0.65;
+              }
+            }
+          });
+          return gltf.scene;
+        } catch (e) {
+          console.warn('GLB load failed:', url, e);
+          return null;
+        }
+      };
+
+      function makeWoodTexture(baseHex, grainHex) {
+        const c = document.createElement('canvas');
+        c.width = 512; c.height = 512;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = baseHex;
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.strokeStyle = grainHex;
+        for (let i = 0; i < 160; i++) {
+          ctx.globalAlpha = 0.08 + Math.random() * 0.14;
+          ctx.lineWidth = 1 + Math.random() * 3.5;
+          ctx.beginPath();
+          const y = Math.random() * 512;
+          ctx.moveTo(0, y);
+          ctx.bezierCurveTo(170, y + (Math.random() - 0.5) * 16, 340, y + (Math.random() - 0.5) * 16, 512, y);
+          ctx.stroke();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+      }
+
+      function addBox(w, h, d, bx, by, bz, mat, rotZ = 0, cast = true, recv = true) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+        m.position.copy(b2t(bx, by, bz));
+        m.rotation.y = rotZ;
+        m.castShadow = cast;
+        m.receiveShadow = recv;
+        scene.add(m);
+        return m;
+      }
+
+      function smoothstep(u) {
+        const x = Math.max(0, Math.min(1, u));
+        return x * x * (3 - 2 * x);
+      }
+      function sampleTrack(keys, t) {
+        if (!keys.length) return new THREE.Vector3();
+        if (t <= keys[0][0]) return new THREE.Vector3(...keys[0][1]);
+        for (let i = 0; i < keys.length - 1; i++) {
+          const [t0, p0] = keys[i], [t1, p1] = keys[i + 1];
+          if (t <= t1) {
+            const u = smoothstep((t - t0) / Math.max(1e-4, t1 - t0));
+            return new THREE.Vector3(p0[0] + (p1[0] - p0[0]) * u, p0[1] + (p1[1] - p0[1]) * u, p0[2] + (p1[2] - p0[2]) * u);
+          }
+        }
+        return new THREE.Vector3(...keys[keys.length - 1][1]);
+      }
+
+      let updateTemplate = () => {};
+
+      if (template === 'night_walk') {
+        // ── Template 2: Moonlit Walk Parallax Stage ──
+        scene.background = new THREE.Color(0x070f24);
+        scene.fog = new THREE.FogExp2(0x081229, 0.022);
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 60), new THREE.MeshStandardMaterial({ color: 0x101c30, roughness: 0.92 }));
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        const pathMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 55), new THREE.MeshStandardMaterial({ color: 0x1c2b44, roughness: 0.85 }));
+        pathMesh.rotation.x = -Math.PI / 2;
+        pathMesh.position.set(0, 0.01, -20);
+        scene.add(pathMesh);
+
+        // Glowing Full Moon high in the night sky
+        const moon = new THREE.Mesh(
+          new THREE.SphereGeometry(1.8, 32, 24),
+          new THREE.MeshBasicMaterial({ color: 0xfff2c2 }),
+        );
+        moon.position.set(2.8, 12.5, -36);
+        scene.add(moon);
+        const moonHalo = new THREE.Mesh(
+          new THREE.SphereGeometry(3.2, 24, 16),
+          new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending }),
+        );
+        moonHalo.position.copy(moon.position);
+        scene.add(moonHalo);
+
+        // Roadside 3D stylized pine trees lining the evening walk
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a311e, roughness: 0.88 });
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x154a42, roughness: 0.78 });
+        for (let z = -3; z >= -36; z -= 3.2) {
+          for (const side of [-1, 1]) {
+            const g = new THREE.Group();
+            const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.8, 10), trunkMat);
+            tr.position.y = 0.4;
+            const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.5, 12), leafMat);
+            c1.position.y = 1.35;
+            const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.48, 1.2, 12), leafMat);
+            c2.position.y = 2.05;
+            g.add(tr, c1, c2);
+            g.position.set(side * (1.85 + ((Math.abs(z) * 17) % 10) * 0.08), 0, z);
+            scene.add(g);
+          }
+        }
+        const moonDir = new THREE.DirectionalLight(0xa8caff, 1.35);
+        moonDir.position.set(4, 14, -18);
+        scene.add(moonDir);
+        scene.add(new THREE.HemisphereLight(0x3a5b94, 0x0b1220, 0.65));
+
+        updateTemplate = (t) => {
+          const u = Math.min(1, t / Math.max(1, splitT));
+          const walkZ = 2.2 - u * 16.0;
+          camera.position.set(0.0, 1.35 + 0.04 * Math.sin(t * 2.6), walkZ);
+          camera.lookAt(0.45, 2.2, walkZ - 14.0);
+        };
+      } else {
+        // ── Template 1 & 3: Cozy Bedroom Shadow Stage / Study Desk Showcase ──
+        const isBedroom = template === 'bedroom_shadow';
+        const WALL_Y = 2.20;
+        const LAMP_BULB_B = [-0.98, 0.24, 0.24];
+        const DINO_MID_B = [-0.32, 0.98, 0.22];
+        const DINO_LAMP_B = [-0.60, 0.65, 0.30];
+        const DINO_WALL_B = [0.28, 1.58, 0.28];
+
+        const matWood = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#552e16', '#291306'), roughness: 0.44, envMapIntensity: 0.55 });
+        const matWall = new THREE.MeshStandardMaterial({ color: isBedroom ? 0x9aa4bc : 0x26344d, roughness: 0.88, envMapIntensity: 0.35 });
+        const matTrim = new THREE.MeshStandardMaterial({ color: 0xbab1a0, roughness: 0.55 });
+        const matBlockGold = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#cc9034', '#855312'), roughness: 0.46 });
+        const matBlockCoral = new THREE.MeshStandardMaterial({ color: 0xb83f35, roughness: 0.50 });
+        const matBlockBlue = new THREE.MeshStandardMaterial({ color: 0x2a5f9e, roughness: 0.50 });
+
+        addBox(5.6, 0.12, 3.2, 0.0, 0.70, -0.06, matWood, 0, false, true);
+        addBox(9.5, 6.5, 0.16, 0.0, WALL_Y + 0.08, 2.20, matWall, 0, false, true);
+        addBox(9.5, 0.17, 0.03, 0.0, WALL_Y - 0.015, 0.085, matTrim, 0, false, true);
+
+        if (isBedroom) {
+          const matFrame = new THREE.MeshStandardMaterial({ color: 0x422412, roughness: 0.40 });
+          const matPoster = new THREE.MeshStandardMaterial({ color: 0x0d1838, roughness: 0.72 });
+          const matStar = new THREE.MeshStandardMaterial({ color: 0xffdf73, emissive: 0xffd250, emissiveIntensity: 0.85 });
+          addBox(0.72, 0.88, 0.04, -0.55, WALL_Y - 0.02, 2.75, matFrame, 0, true, true);
+          addBox(0.62, 0.78, 0.01, -0.55, WALL_Y - 0.042, 2.75, matPoster, 0, false, true);
+          const moonM = new THREE.Mesh(new THREE.SphereGeometry(0.10, 20, 14), matStar);
+          moonM.scale.set(1, 1, 0.18);
+          moonM.position.copy(b2t(-0.44, WALL_Y - 0.048, 2.92));
+          scene.add(moonM);
+
+          addBox(0.95, 0.045, 0.22, 0.82, WALL_Y - 0.12, 2.55, matWood, 0, true, true);
+          addBox(0.065, 0.28, 0.16, 0.56, WALL_Y - 0.11, 2.71, matBlockCoral, 0, true, true);
+          addBox(0.065, 0.24, 0.16, 0.65, WALL_Y - 0.11, 2.69, matBlockGold, 0, true, true);
+          addBox(0.065, 0.31, 0.16, 0.74, WALL_Y - 0.11, 2.725, matBlockBlue, 0, true, true);
+
+          addBox(0.56, 0.22, 0.34, DINO_MID_B[0], DINO_MID_B[1], 0.11, matBlockGold, 0, true, true);
+          addBox(0.22, 0.22, 0.22, 1.38, 1.48, 0.11, matBlockCoral, 0.24, true, true);
+          addBox(0.18, 0.18, 0.18, 1.63, 1.56, 0.09, matBlockBlue, -0.35, true, true);
+          addBox(0.16, 0.16, 0.16, 1.45, 1.50, 0.30, matBlockGold, 0.55, true, true);
+        }
+
+        const [heroRoot, lampRoot] = await Promise.all([
+          loadGlbSafe(heroFile),
+          isBedroom ? loadGlbSafe(lampFile) : Promise.resolve(null),
+        ]);
+        if (heroRoot) {
+          heroRoot.position.copy(b2t(...(isBedroom ? DINO_MID_B : [0.0, 0.90, 0.0])));
+          scene.add(heroRoot);
+        }
+        if (lampRoot) {
+          lampRoot.traverse((ch) => { if (ch.isMesh) ch.castShadow = false; });
+          scene.add(lampRoot);
+        }
+
+        const spotPos = b2t(LAMP_BULB_B[0] + 0.04, LAMP_BULB_B[1] + 0.04, LAMP_BULB_B[2] + 0.01);
+        const spotTarget = new THREE.Object3D();
+        spotTarget.position.copy(b2t(0.85, WALL_Y, 1.38));
+        scene.add(spotTarget);
+
+        const spot = new THREE.SpotLight(0xffbf6b, 48.0, 14.0, THREE.MathUtils.degToRad(38.0), 0.45, 1.55);
+        spot.position.copy(spotPos);
+        spot.target = spotTarget;
+        spot.castShadow = true;
+        spot.shadow.mapSize.set(2048, 2048);
+        spot.shadow.camera.near = 0.25;
+        spot.shadow.camera.far = 9.0;
+        spot.shadow.bias = -0.0005;
+        spot.shadow.radius = 5.5;
+        scene.add(spot);
+
+        const coneLen = 3.3;
+        const coneGeom = new THREE.ConeGeometry(1.62, coneLen, 36, 1, true);
+        coneGeom.translate(0, -coneLen / 2, 0);
+        coneGeom.rotateX(Math.PI / 2);
+        const coneMesh = new THREE.Mesh(
+          coneGeom,
+          new THREE.MeshBasicMaterial({ color: 0xffd28a, transparent: true, opacity: 0.038, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
+        );
+        coneMesh.position.copy(spotPos);
+        coneMesh.lookAt(spotTarget.position);
+        scene.add(coneMesh);
+
+        const moonLight = new THREE.DirectionalLight(0x6b9eff, 0.52);
+        moonLight.position.copy(b2t(2.6, -0.6, 3.2));
+        scene.add(moonLight);
+        scene.add(new THREE.HemisphereLight(0x3a5280, 0x1a1008, 0.36));
+        const deskFill = new THREE.PointLight(0xffcc84, 1.25, 4.5, 1.8);
+        deskFill.position.copy(b2t(-0.65, -0.45, 0.55));
+        scene.add(deskFill);
+
+        // Use custom keyframes from `storybook_3d.keyframes` if supplied, else smooth automatic beat curve!
+        const customHero = sbSpec.keyframes?.hero || null;
+        const customCam = sbSpec.keyframes?.camera || null;
+        const customTgt = sbSpec.keyframes?.target || null;
+
+        const heroKeys = customHero || [
+          [0.0, DINO_MID_B],
+          [splitT * 0.65, DINO_MID_B],
+          [splitT * 0.78, DINO_LAMP_B],
+          [splitT * 0.90, DINO_WALL_B],
+          [splitT + 1.0, DINO_MID_B],
+        ];
+        const camKeys = customCam || [
+          [0.0, [-0.32, -2.65, 1.08]],
+          [splitT * 0.25, [0.06, -2.08, 1.15]],
+          [splitT * 0.52, [-0.36, -2.42, 0.92]],
+          [splitT * 0.78, [-0.34, -2.94, 1.24]],
+          [splitT + 1.0, [-0.30, -2.82, 1.12]],
+        ];
+        const tgtKeys = customTgt || [
+          [0.0, [0.05, 1.65, 1.05]],
+          [splitT * 0.25, [0.55, 2.20, 1.16]],
+          [splitT * 0.52, [-0.18, 1.10, 0.56]],
+          [splitT * 0.78, [0.16, 1.86, 1.34]],
+          [splitT + 1.0, [0.12, 1.75, 1.10]],
+        ];
+
+        updateTemplate = (t) => {
+          const dp = sampleTrack(heroKeys, t);
+          const cp = sampleTrack(camKeys, t);
+          const tp = sampleTrack(tgtKeys, t);
+          if (heroRoot) {
+            heroRoot.position.copy(b2t(dp.x, dp.y, dp.z));
+            if (!isBedroom) heroRoot.rotation.y = t * 0.45;
+          }
+          camera.position.copy(b2t(cp.x, cp.y, cp.z));
+          camera.lookAt(b2t(tp.x, tp.y, tp.z));
+        };
+      }
+
+      // Active-speaker top bar + callout opacity updater
+      const pillL = document.getElementById('pill-left');
+      const pillR = document.getElementById('pill-right');
+      const windows = shots.map((s) => [Number(s.start || 0), Number(s.voice_end || s.end || 0), String(s.speaker || '')]);
+
+      function updateUI(t) {
+        let active = '';
+        for (const [t0, t1, sp] of windows) {
+          if (t >= t0 && t <= t1 + 0.08) { active = sp; break; }
+        }
+        const setP = (el, bars, col, isOn) => {
+          el.style.borderColor = isOn ? col : 'rgba(78, 104, 153, 0.62)';
+          el.style.borderWidth = isOn ? '3px' : '2px';
+          el.style.background = isOn ? 'rgba(255, 255, 255, 0.09)' : 'rgba(14, 23, 42, 0.86)';
+          bars.forEach((b, idx) => {
+            const h = isOn ? (12 + 24 * (0.5 + 0.5 * Math.sin(t * 11.5 + idx * 1.35))) : 9;
+            b.style.height = `${h.toFixed(1)}px`;
+            b.style.opacity = isOn ? '0.96' : '0.25';
+          });
+        };
+        setP(pillL, barsLeft, leftCol, active === leftId);
+        setP(pillR, barsRight, rightCol, active === rightId);
+
+        for (const c of calloutEls) {
+          const vis = (t >= c.start && t <= c.end) ? Math.min(1, (t - c.start) / 0.35, (c.end - t) / 0.35) : 0;
+          c.el.style.opacity = String(Math.max(0, vis).toFixed(3));
+        }
+      }
+
+      window.__seek = (t) => {
+        const sec = Number(t);
+        updateTemplate(sec);
+        updateUI(sec);
+        renderer.render(scene, camera);
+        return true;
+      };
+      window.__seek(0.0);
+      window.__ready = true;
+    } catch (err) {
+      window.__bootError = String(err && err.stack ? err.stack : err);
+      console.error(err);
+    }
+  </script>
+</body>
+</html>

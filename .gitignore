@@ -34,6 +34,14 @@ tests/robot-*/review/*抽帧*/
 # Local experiments and prototypes (keep production Three.js 3D engine & city GLB assets tracked)
 three_robot/*
 !three_robot/engine/
+# Only the built-in dialogue stage and default props ship with the renderer.
+!three_robot/storybook_templates/
+three_robot/storybook_templates/*
+!three_robot/storybook_templates/storybook_stage.html
+!three_robot/storybook_assets/
+three_robot/storybook_assets/*
+!three_robot/storybook_assets/toy_dino.glb
+!three_robot/storybook_assets/desk_lamp.glb
 !three_robot/assets/
 three_robot/assets/*
 !three_robot/assets/rainy_city/
