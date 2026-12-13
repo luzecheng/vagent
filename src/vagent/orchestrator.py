@@ -46,6 +46,7 @@ WorldTheme = Literal[
     "macro_warroom",
     "zen_ink_pavilion",
     "bio_horizon",
+    "cloud_observatory",
 ]
 
 WORLD_THEMES: tuple[WorldTheme, ...] = (
@@ -58,6 +59,7 @@ WORLD_THEMES: tuple[WorldTheme, ...] = (
     "macro_warroom",
     "zen_ink_pavilion",
     "bio_horizon",
+    "cloud_observatory",
 )
 
 _WORLD_THEME_META: dict[WorldTheme, dict[str, Any]] = {
@@ -147,6 +149,13 @@ _WORLD_THEME_META: dict[WorldTheme, dict[str, Any]] = {
             "ink", "pavilion", "serenity", "eastern wisdom", "calligraphy",
         ),
     },
+    "cloud_observatory": {
+        "label_zh": "云海天文台（星空/探索/远见）",
+        "desc": "天文、宇宙探索、深空观测与长期愿景",
+        "keywords": ("云海天文台", "天文台", "星盘", "星空", "银河", "星系", "望远镜", "行星", "宇宙",
+                     "光年", "天文学", "星轨", "深空探索", "astronomy", "observatory", "galaxy",
+                     "telescope", "planet", "stargazing", "solar system", "deep space"),
+    },
     "bio_horizon": {
         "label_zh": "洁净科研实验室（生命科学/脑科学/具身智能）",
         "desc": "健康长寿、脑科学、医学前沿、具身智能/机器人工程",
@@ -198,6 +207,10 @@ _WORLD_THEME_ALIASES: dict[str, WorldTheme] = {
     "ink": "zen_ink_pavilion",
     "pavilion": "zen_ink_pavilion",
     "guoxue": "zen_ink_pavilion",
+    "cloud_observatory": "cloud_observatory",
+    "observatory": "cloud_observatory",
+    "云海天文台": "cloud_observatory",
+    "天文台": "cloud_observatory",
     "bio_horizon": "bio_horizon",
     "bio": "bio_horizon",
     "lab": "bio_horizon",
@@ -216,7 +229,7 @@ def select_world_theme(
     *,
     override: str | None = None,
 ) -> tuple[WorldTheme, str, str]:
-    """Select one of the 8 topic-adaptive 3D world themes and return ``(theme, label_zh, reason)``."""
+    """Select one of the topic-adaptive 3D world themes and return ``(theme, label_zh, reason)``."""
     if override and str(override).strip().lower() not in {"", "auto", "none"}:
         norm = normalize_world_theme(override)
         if norm is not None:
@@ -252,6 +265,7 @@ def select_world_theme(
         "macro_warroom",
         "zen_ink_pavilion",
         "bio_horizon",
+        "cloud_observatory",
     ):
         if scores[cand] > best_score and scores[cand] >= 1.5:
             best_theme = cand

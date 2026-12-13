@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "serve": "python3 -m http.server 4173",
-    "check": "node --check prototype.js"
+    "check": "node --test ../tests/test_camera_performance.mjs"
   },
   "dependencies": {
     "lottie-web": "^5.13.0",

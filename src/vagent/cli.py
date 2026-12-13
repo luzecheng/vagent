@@ -194,6 +194,7 @@ def main(argv=None) -> int:
             "macro_warroom",
             "zen_ink_pavilion",
             "bio_horizon",
+            "cloud_observatory",
         ],
         default="auto",
         help="override 3D world theme (default: auto topic detection)",

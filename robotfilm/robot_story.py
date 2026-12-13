@@ -1650,8 +1650,9 @@ class Film(WordsFilm):
                                       t, ak, shift=-self.W * (0.12 if self.portrait else 0.0))
         if b.get("drift"):                       # leaves or paper drifting across a still shot, near the lens
             self._drift(cr, b["drift"], lt, t)
-        self._foreground(cr, t)
-        self._draw_cinema_vignette(cr, i)
+        if not getattr(self, "qa_full_stage", False):
+            self._foreground(cr, t)
+            self._draw_cinema_vignette(cr, i)
         self._words(cr, i, t)
         # Closing 0.65s cinema midnight fade-out (smooth finish instead of hard cut; opt-out via CLOSING_FADE=False)
         if getattr(self.ep, "CLOSING_FADE", True):
@@ -2308,11 +2309,20 @@ def run_visual_preflight_gates(
         film.draw(cairo.Context(surf), ts)
         return surf
 
+    def _words_surface(slug: str, ts: float) -> cairo.ImageSurface:
+        # Full-stage reflections, rim lights and metalwork can be as bright as subtitles.
+        # Measure the same foreground pass in isolation, retaining the real clipping bounds.
+        if not getattr(film, "qa_full_stage", False):
+            return _get_surface(slug, ts)
+        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
+        film._words(cairo.Context(surf), film.shot_at(ts), ts)
+        return surf
+
     # Gate 1: Cover title/subtitle edge clipping
     cover_entry = next((item for item in samples if item[0].endswith("_cover")), samples[0] if samples else None)
     if cover_entry is not None:
         slug, label, ts = cover_entry
-        surf = _get_surface(slug, ts)
+        surf = _words_surface(slug, ts)
         y0, y1 = (int(0.12 * H), int(0.56 * H)) if film.portrait else (int(0.55 * H), int(0.96 * H))
         edge_px = max(12, int(round(18 * film.u)))
         l_rows, r_rows = _edge_bright_rows(surf, y0, y1, edge_px)
@@ -2331,7 +2341,7 @@ def run_visual_preflight_gates(
             continue
         if not _has_active_sub(film, ts):
             continue
-        surf = _get_surface(slug, ts)
+        surf = _words_surface(slug, ts)
         l_rows, r_rows = _edge_bright_rows(surf, sub_y0, sub_y1, sub_edge_px, min_r=210, min_g=200, min_b=120)
         if l_rows >= 14 or r_rows >= 14:
             errors.append({
@@ -2368,6 +2378,7 @@ def run_visual_preflight_gates(
 
     # Gate 6: Visual look-metrics telemetry on body frames (non-blocking warnings for tone/contrast/empty stage)
     look_metrics: dict[str, dict] = {}
+    look_profile = getattr(film, "qa_look_profile", "robot_night")
     try:
         from vagent.qa.look_metrics import evaluate_gates as eval_look, measure_cairo_surface
 
@@ -2376,7 +2387,7 @@ def run_visual_preflight_gates(
                 continue
             surf = _get_surface(slug, ts)
             m = measure_cairo_surface(surf)
-            ev = eval_look(m, profile="robot_night")
+            ev = eval_look(m, profile=look_profile)
             look_metrics[slug] = m
             for w_item in ev["warnings"]:
                 warnings.append({
@@ -2430,6 +2441,7 @@ def run_visual_preflight_gates(
         "errors": errors,
         "warnings": warnings,
         "continuity": continuity,
+        "look_profile": look_profile,
         "look_metrics": look_metrics,
         "world_bg_stability": world_bg_stability,
     }
@@ -2791,6 +2803,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
     ap.add_argument("--lang", choices=["zh", "en", "all"], default="all")
+    ap.add_argument("--skip-antigravity", action="store_true",
+                    help="skip the Antigravity review during rendering")
     ap.add_argument("--preview", action="store_true")
     ap.add_argument("--sheet", action="store_true")
     ap.add_argument("--qa-frames", action="store_true",
@@ -2884,7 +2898,10 @@ def _render(folder, args):
         print(format_text(report), file=sys.stderr)
         raise SystemExit(2)
     review_langs = ["zh", "en"] if args.lang == "all" else [args.lang]
-    if not args.sheet and not args.qa_frames and os.environ.get("VAGENT_SKIP_ANTIGRAVITY", "").lower() not in {"1", "true", "yes"}:
+    skip_antigravity = args.skip_antigravity or (
+        os.environ.get("VAGENT_SKIP_ANTIGRAVITY", "").lower() in {"1", "true", "yes"}
+    )
+    if not args.sheet and not args.qa_frames and not skip_antigravity:
         _antigravity_gate(folder, review_langs)
     from vagent.run_manifest import update as update_manifest
     source_path = folder / "script_zh.txt"
@@ -2975,6 +2992,7 @@ def _render(folder, args):
             if actor_mode == "three3d":
                 ground_ratio = float(getattr(film, "ground", H * 0.71)) / max(1.0, float(getattr(film, "H", H)))
                 cover_st, cover_dur = film._sky_overlay_cover_window()
+                film.qa_full_stage = use_fast3d
                 qa_samples = qa_preflight_samples(film, max_samples=8)
                 film.three3d_actor = prepare_three3d_actor(
                     folder, tl, beats, lang, W, H, source_voice,
@@ -2984,12 +3002,16 @@ def _render(folder, args):
                     cover_end=cover_st + cover_dur,
                     clip_start=clip_start,
                     qa_times=[ts for _, _, ts in qa_samples],
+                    qa_full_stage=use_fast3d,
                     fast_hook=use_fast_hook,
                 )
                 if getattr(film.three3d_actor, "plan_path", None) and film.three3d_actor.plan_path.is_file():
                     try:
                         _plan_data = json.loads(film.three3d_actor.plan_path.read_text(encoding="utf-8"))
                         from .fast_compose import _has_opening_editorial
+                        if use_fast3d:
+                            from vagent.qa.look_metrics import robot_look_profile
+                            film.qa_look_profile = robot_look_profile(_plan_data)
                         if _has_opening_editorial(_plan_data.get("layout_segments"), 0.0, cover_end=cover_st + cover_dur):
                             film.show_cover = False
                     except (OSError, ValueError, TypeError, json.JSONDecodeError):

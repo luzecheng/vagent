@@ -74,6 +74,24 @@ PROFILES: dict[str, dict[str, dict[str, Any]]] = {
     },
 }
 
+# Daylight has a higher black floor and a brighter midtone than moonlight.
+# Keep the same clipping, contrast, detail and stage readability checks.
+PROFILES["robot_morning"] = {
+    **PROFILES["robot_night"],
+    "lumaP5": _gate(0.02, 0.32, 0.06, "晨景暗部细节丢失", "晨景缺乏深色层次"),
+    "lumaP50": _gate(0.20, 0.63, 0.10, "晨景整体偏暗", "晨景整体过亮，检查主体对比度"),
+    "shadowWarmth": _gate(None, 0.32, 0.18, "", "晨景阴影偏色过重"),
+}
+
+
+def robot_look_profile(plan: dict) -> str:
+    theme = plan.get("world_theme")
+    mode = (plan.get("world_spec") or {}).get("city_mode")
+    if theme == "morning_metropolis" or (theme == "rainy_metropolis" and mode == "morning_clear"):
+        return "robot_morning"
+    return "robot_night"
+
+
 SUMMARY_KEYS = (
     "lumaP5", "lumaP50", "lumaP95", "clipPct",
     "satMean", "shadowWarmth", "cornerCentre",

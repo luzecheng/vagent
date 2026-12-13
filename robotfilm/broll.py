@@ -168,6 +168,8 @@ def build_hero_broll_prompt(
             "morning mist, layered ink mountain silhouettes, distant classical pavilion on a ridge, calm mirror lake "
             "with gentle concentric ripples, serene slow gliding camera, shallow depth of field"
         )
+    elif world_theme == "cloud_observatory":
+        visual = "Astronomical observatory above a sea of clouds, moving brass armillary, sunrise through copper arches"
     elif world_theme == "bio_horizon":
         visual = (
             "Ultra-cinematic 9:16 vertical luminous Nordic life-sciences glass cleanroom dome, ice-white and bio-mint "
@@ -537,6 +539,10 @@ _PROCEDURAL_PALETTES: dict[str, dict[str, str]] = {
         "beam_b": "#38bdf8",
         "vault_edge": "#94a3b8",
         "accent": "#fb7185",
+    },
+    "cloud_observatory": {
+        "bg0": "#071527", "bg1": "#174159", "bg2": "#482e30",
+        "beam_a": "#f8b35a", "beam_b": "#72e3fe", "vault_edge": "#fde4b3", "accent": "#ffcf80",
     },
     "morning_metropolis": {
         "bg0": "#0f2444",

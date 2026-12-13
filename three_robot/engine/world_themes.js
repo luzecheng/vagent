@@ -596,7 +596,7 @@ export function createQuantumVaultStage3D(scene, plan = {}) {
         vec3 N = normalize(vNormalV);
         vec3 V = normalize(vViewPos);
         float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndv, 2.3) * uRimStrength;
+        float fresnel = pow(max(0.0, 1.0 - ndv), 2.3) * uRimStrength;
         float topLight = 0.35 + 0.65 * clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
         vec3 col = uBaseColor * topLight + uRimColor * fresnel * 0.85;
         gl_FragColor = vec4(col, uOpacity);
@@ -811,7 +811,7 @@ export function createQuantumVaultStage3D(scene, plan = {}) {
       uniform float uDepthFade;
       varying vec2 vUv;
       void main() {
-        float h = pow(sin(vUv.x * 3.14159265), 2.1);
+        float h = pow(max(0.0, sin(vUv.x * 3.14159265)), 2.1);
         float v = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.20, vUv.y);
         float scan = 0.80 + 0.20 * sin(vUv.y * 16.0 - uTime * 2.1);
         float skyBand = smoothstep(0.32, 0.54, vUv.y) * smoothstep(0.95, 0.72, vUv.y);
@@ -929,7 +929,7 @@ export function createQuantumVaultStage3D(scene, plan = {}) {
       uniform float uGain;
       varying vec2 vUv;
       void main() {
-        float across = pow(sin(vUv.x * 3.14159265), 2.0);
+        float across = pow(max(0.0, sin(vUv.x * 3.14159265)), 2.0);
         float pulse = 0.48 + 0.52 * pow(0.5 + 0.5 * sin(vUv.y * 24.0 - uTime * 2.8), 3.0);
         float fade = smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.10, vUv.y);
         gl_FragColor = vec4(uColor, across * pulse * fade * uGain);
@@ -2359,7 +2359,7 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
                 glbWindowMats.push(cm);
               }
             } else if (nm.includes('beacon')) {
-              glbBeaconMats.push({ mat: cm, ph: Math.random() * Math.PI * 2 });
+              glbBeaconMats.push({ mat: cm, ph: rng() * Math.PI * 2 });
             }
             return cm;
           });
@@ -2438,7 +2438,7 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
       uniform float uGain;
       varying vec2 vUv;
       void main() {
-        float h = exp(-pow((vUv.y - 0.24) / 0.26, 2.0));
+        float h = exp(-pow(abs((vUv.y - 0.24) / 0.26), 2.0));
         float wave = 0.82 + 0.18 * sin(vUv.x * 16.0 - uTime * 0.45 + vUv.y * 5.0);
         float wisp = 0.84 + 0.16 * cos(vUv.x * 9.0 + uTime * 0.30);
         vec3 col = mix(uColorA, uColorB, clamp(vUv.x + 0.12 * sin(uTime * 0.25), 0.0, 1.0));
@@ -2600,12 +2600,12 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
         float depthFade = smoothstep(0.02, 0.34, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
 
         // 6 elongated vertical reflection columns aligned beneath flanking & mid skyscrapers
-        float c1 = exp(-pow((sx + 0.24) / 0.055, 2.0)); // Left flanking warm windows + neon
-        float c2 = exp(-pow((sx + 0.16) / 0.032, 2.0)); // Left blade sign streak
-        float c3 = exp(-pow((sx + 0.05) / 0.048, 2.0)); // Mid-left tower warm reflection
-        float c4 = exp(-pow((sx - 0.07) / 0.052, 2.0)); // Mid-right stepped tower reflection
-        float c5 = exp(-pow((sx - 0.17) / 0.036, 2.0)); // Right slanted crown cyan streak
-        float c6 = exp(-pow((sx - 0.26) / 0.058, 2.0)); // Right flanking glass tower reflection
+        float c1 = exp(-pow(abs((sx + 0.24) / 0.055), 2.0)); // Left flanking warm windows + neon
+        float c2 = exp(-pow(abs((sx + 0.16) / 0.032), 2.0)); // Left blade sign streak
+        float c3 = exp(-pow(abs((sx + 0.05) / 0.048), 2.0)); // Mid-left tower warm reflection
+        float c4 = exp(-pow(abs((sx - 0.07) / 0.052), 2.0)); // Mid-right stepped tower reflection
+        float c5 = exp(-pow(abs((sx - 0.17) / 0.036), 2.0)); // Right slanted crown cyan streak
+        float c6 = exp(-pow(abs((sx - 0.26) / 0.058), 2.0)); // Right flanking glass tower reflection
 
         vec3 col = vec3(0.0);
         col += uWarm * (c1 * 0.24 + c3 * 0.18 + c4 * 0.16) * (0.72 + 0.28 * sin(vUv.y * 28.0));
@@ -2639,7 +2639,8 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     nearPosts.push({ g, bx: side * 2.68 });
   }
 
-  const rainCount = 150;
+  const cinema = plan.cinematic !== false;
+  const rainCount = !isMorning && cinema ? 500 : 150;
   const rainRng = mulberry32(555);
   const rainData = [];
   const rainPositions = new Float32Array(rainCount * 6);
@@ -2768,6 +2769,7 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
     railEdgeMat.opacity = clamp01((isMorning ? 0.14 : 0.42) * s.rimGain);
     juncLedMat.color.copy(s.cPillarSecondary);
     roofPropsGroup.position.x = -cx * 0.48;
+    if (cinema) roofPropsGroup.visible = false;
     nearRimMat.color.copy(s.cPillarPrimary);
     nearRimMat.opacity = clamp01((isMorning ? 0.12 : 0.42) * s.rimGain * s.nearInt);
     for (const np of nearPosts) np.g.position.x = np.bx - cx * 0.45;
@@ -2818,7 +2820,13 @@ export function createRainyMetropolisStage3D(scene, plan = {}) {
       pos[i * 6 + 5] = r.z;
     }
     rainGeo.attributes.position.needsUpdate = true;
-    updateBokeh(t, bokehStrength);
+    if (cinema && isMorning) {
+      skylineRimLight.intensity *= .31;
+      skylineCounterRim.intensity *= .36;
+      floorMat.color.setHex(0xc4a594);
+      if (photoSkylineMat) photoSkylineMat.opacity = .86;
+    }
+    updateBokeh(t, cinema ? 0 : bokehStrength);
   }
 
   return { group: stageGroup, update, ready };
@@ -2908,7 +2916,7 @@ function makeBookshelfTexture(seed = 42) {
   return tex;
 }
 
-const ATELIER_LIGHTING_PRESETS = {
+export const ATELIER_LIGHTING_PRESETS = {
   establish_cool: {
     skyTop: new THREE.Color(0x16111c), skyMid: new THREE.Color(0x3f262a), skyLow: new THREE.Color(0x7e4d34),
     fog: new THREE.Color(0x201415), fogDensity: 0.020,
@@ -3035,7 +3043,7 @@ export function createWarmAtelierStage3D(scene, plan = {}) {
       uniform float uSkyDim;
       varying vec2 vUv;
       void main() {
-        float w = pow(sin(vUv.x * 3.14159265), 2.4);
+        float w = pow(max(0.0, sin(vUv.x * 3.14159265)), 2.4);
         float l = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, 0.15, vUv.y);
         float breathe = 0.85 + 0.15 * sin(uTime * 1.0 + vUv.x * 4.0);
         float skyBand = smoothstep(0.32, 0.54, vUv.y) * smoothstep(0.95, 0.72, vUv.y);
@@ -3295,7 +3303,7 @@ export function createEditorialStudioStage3D(scene, plan = {}) {
       uniform float uSkyDim;
       varying vec2 vUv;
       void main() {
-        float w = pow(sin(vUv.x * 3.14159265), 1.9);
+        float w = pow(max(0.0, sin(vUv.x * 3.14159265)), 1.9);
         float v = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.12, vUv.y);
         float breathe = 0.90 + 0.10 * sin(uTime * 0.8 + vUv.x * 3.0);
         float skyBand = smoothstep(0.32, 0.54, vUv.y) * smoothstep(0.95, 0.72, vUv.y);
@@ -3722,7 +3730,7 @@ export function createMacroWarroomStage3D(scene, plan = {}) {
         vec3 N = normalize(vNormalV);
         vec3 V = normalize(vViewPos);
         float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndv, 2.5) * uRimStrength;
+        float fresnel = pow(max(0.0, 1.0 - ndv), 2.5) * uRimStrength;
         float lat = smoothstep(0.055, 0.0, abs(fract(vUv.y * 12.0) - 0.5)) * 0.18;
         float lon = smoothstep(0.045, 0.0, abs(fract(vUv.x * 20.0) - 0.5)) * 0.14;
         vec3 col = uBaseColor + uRimColor * (fresnel * 0.85 + (lat + lon) * uRimStrength * 0.42);
@@ -4963,7 +4971,7 @@ export function createBioHorizonStage3D(scene, plan = {}) {
       uniform float uGain;
       varying vec2 vUv;
       void main() {
-        float w = pow(sin(vUv.x * 3.14159265), 2.2);
+        float w = pow(max(0.0, sin(vUv.x * 3.14159265)), 2.2);
         float l = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.12, vUv.y);
         float pulse = 0.86 + 0.14 * sin(uTime * 0.9 + vUv.x * 3.5);
         vec3 col = mix(uColorA, uColorB, vUv.y);

@@ -10,7 +10,7 @@ from robotfilm.three_actor import ENGINE_DIR, engine_fingerprint
 from vagent.orchestrator import WORLD_THEMES, plan_episode, route_script, select_world_theme
 
 
-def test_select_world_theme_matches_all_nine_domains():
+def test_select_world_theme_matches_all_ten_domains():
     assert set(WORLD_THEMES) == {
         "midnight_forest",
         "quantum_vault",
@@ -21,6 +21,7 @@ def test_select_world_theme_matches_all_nine_domains():
         "macro_warroom",
         "zen_ink_pavilion",
         "bio_horizon",
+        "cloud_observatory",
     }
 
     t_tech, _, _ = select_world_theme("比特币开发者加快后量子数字签名升级，不再单独依赖椭圆曲线密码学。")

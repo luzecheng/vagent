@@ -76,6 +76,10 @@ def engine_fingerprint() -> str:
         "choreographer.js",
         "stage_world.js",
         "world_themes.js",
+        "cinema.js",
+        "observatory.js",
+        "performance.js",
+        "set_dressing.js",
         "holo_panel.js",
         "index.html",
         "render_actor.mjs",
@@ -277,6 +281,7 @@ def prepare_three3d_actor(
     cover_end: float = 1.55,
     clip_start: float = 0.0,
     qa_times: list[float] | None = None,
+    qa_full_stage: bool = False,
     fast_hook: bool = False,
 ) -> Three3DActor:
     """Build speech_plan.json and render transparent 3D robot PNGs via Three.js + Chrome CDP."""
@@ -297,11 +302,12 @@ def prepare_three3d_actor(
         episode_folder=Path(folder),
         fast_hook=fast_hook,
     )
-    roi = compute_stage_roi(plan, width, height)
+    full_stage = bool(qa_times and qa_full_stage)
+    roi = None if full_stage else compute_stage_roi(plan, width, height)
     key = compute_cache_key(plan, width, height, fps, roi=roi)
     cache_root = Path(folder) / "robot2" / f"three3d_cache_{lang}" / key
     if qa_times:
-        out_dir = cache_root / "qa"
+        out_dir = cache_root / ("qa_stage" if full_stage else "qa")
     else:
         out_dir = cache_root / "frames"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -327,6 +333,8 @@ def prepare_three3d_actor(
         cmd.extend(["--clip", f"{roi['x']},{roi['y']},{roi['w']},{roi['h']}"])
     qa_map: dict[int, Path] = {}
     if qa_times:
+        if full_stage:
+            cmd.append("--stage-world")
         norm_times = [round(max(0.0, float(ts)), 4) for ts in qa_times]
         cmd.extend(["--times", ",".join(f"{ts:.4f}" for ts in norm_times)])
         for idx, ts in enumerate(norm_times):

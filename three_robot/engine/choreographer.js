@@ -1,3 +1,4 @@
+import { expression, articulate, cameraBeat } from './performance.js';
 import * as THREE from '../node_modules/three/build/three.module.js';
 
 function clamp01(x) {
@@ -625,8 +626,7 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights, sh
   const pCur = evalArchetype(cur.archetype, t, sp, peak, cur.hand_side || -1);
   const pose = blendPoses(pPrev, pCur, mix);
 
-  const breath = Math.sin(t * 2.05);
-  const contrapposto = Math.sin(t * 0.62);
+
 
   const walk = st.walk;
   const prof = st.prof; // 1.0 = clean forward road walk; 0.0 = turned to face audience standing & talking
@@ -679,6 +679,17 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights, sh
         pose[k] = lerp(pose[k], val, semW);
       }
     }
+  }
+
+  const face = cur.performance && expression(cur, t, sp, standFactor*(1-edW)*(1-holoW), semW);
+  const breath = face ? face.breath : Math.sin(t * 2.05);
+  const contrapposto = face ? face.shift : Math.sin(t * 0.62);
+  if (face) {
+    pose.gazeX += face.x;
+    pose.gazeY += face.y;
+    pose.headZ += face.tilt;
+    pose.headX += face.nod;
+    pose.spineZ -= .038*contrapposto*(1-prof);
   }
 
   // Robot screen-relative world offset: exact `rx - cx` locks boots 1:1 with the 3D road!
@@ -779,6 +790,8 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights, sh
     rig.armL.indexFinger.rotation.x = lerp(rig.armL.fingers.rotation.x, 0.05, lIdxPoint);
   }
 
+  if (face) articulate(rig, face, t, sp, semW);
+
   // 4. Legs: Real 8-keyframe biomechanical walk OR relaxed contrapposto standing stance
   const standLeftSoft = Math.max(0, contrapposto) * 0.07;
   const standRightSoft = Math.max(0, -contrapposto) * 0.07;
@@ -813,8 +826,9 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights, sh
     gazeY: pose.gazeY * (1.0 - prof),
     mood,
     warmth: Math.max(pose.warmth * (1.0 - prof), 0.16 * prof),
-    browRaiseL: sem ? sem.browRaiseL * semW : 0.0,
-    browRaiseR: sem ? sem.browRaiseR * semW : 0.0,
+    squint: face?.squint, smile: face?.smile,
+    browRaiseL: (sem ? sem.browRaiseL * semW : 0.0) + (face?.left || 0),
+    browRaiseR: (sem ? sem.browRaiseR * semW : 0.0) + (face?.right || 0),
   });
 
   // Chest Arc Core optical bloom
@@ -837,7 +851,12 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights, sh
   const camSpec = plan?.world_spec?.camera || {};
   const lockFraming = (!showActor) || Boolean(camSpec.lock_framing);
   const framingScale = (f) => (f === 'closeup' ? 1.0 : f === 'medium' ? 0.52 : 0.0);
-  const dollyMix = mix;
+  // A move to a portrait travels much farther than a pose cross-fade.
+  const portraitMove = cur.performance && prev !== cur && prev.framing !== cur.framing &&
+    (prev.framing === 'closeup' || cur.framing === 'closeup');
+  const dollyMix = portraitMove
+    ? smoothstep(cur.start, cur.start + Math.min(2.1, (cur.end-cur.start)*.65), t)
+    : mix;
   const rawZoom = lockFraming
     ? 0.0
     : Math.max(
@@ -856,9 +875,11 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights, sh
   const stageTargetY = (gRatio - 0.5) * spanY;
 
   // Medium / TED Close-Up (waist-up push-in with bokeh depth separation)
-  const medSpanY = isPortrait ? 1.72 / 0.30 : 1.72 / 0.52;
+  // Leave the lower caption band clear while the sky scene is explaining a concept.
+  const reserveCaptions = isPortrait && plan.reserve_caption_space;
+  const medSpanY = isPortrait ? 1.72 / (reserveCaptions ? 0.245 : 0.30) : 1.72 / 0.52;
   const medCamZ = (medSpanY * 0.5) / Math.tan(halfFovRad);
-  const medTargetY = isPortrait ? (0.76 - 0.5) * medSpanY + 0.28 : 1.12;
+  const medTargetY = reserveCaptions ? 0.203 * medSpanY : (isPortrait ? 0.26 * medSpanY + 0.28 : 1.12);
 
   // Closeup (chest-up tight shot): showcases OLED visor eyes, mouth waveform & sincere gestures
   const closeCamZ = isPortrait ? 2.72 : 2.15;
@@ -872,7 +893,7 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights, sh
     targetY = lerp(stageTargetY, medTargetY, u);
   } else {
     const u = smoothstep(0.52, 1.0, zoom);
-    camZ = lerp(medCamZ, closeCamZ, u);
+    camZ = cur.performance ? Math.exp(lerp(Math.log(medCamZ), Math.log(closeCamZ), u)) : lerp(medCamZ, closeCamZ, u);
     targetY = lerp(medTargetY, closeTargetY, u);
   }
 
@@ -933,12 +954,15 @@ export function applyEpisodeChoreography({ t, plan, robotObj, camera, lights, sh
   if (fx.contactShadow) fx.contactShadow.visible = showActor && zoom < 0.35 && edW < 0.25;
   const baseOrbitX = showActor ? holoOrbitX : 0.0;
   const baseLookX = showActor ? holoLookX : 0.0;
-  camera.position.set(baseOrbitX + rigDx, camY + rigDy, camZ + microDolly + rigDz);
-  camera.lookAt(baseLookX + rigLookX, targetY + rigLookY, 0);
+  const beat = cameraBeat(cur,t,st,camZ,zoom,
+    lockFraming ? 0 : motionScale*(1-edW)*(1-.7*holoW), reserveCaptions ? 1 : 0);
+  camera.position.set(baseOrbitX + rigDx + beat.x, camY + rigDy + beat.y, camZ + microDolly + rigDz + beat.z);
+  camera.lookAt(baseLookX + rigLookX + beat.pan, targetY + rigLookY, 0);
 
   return {
     st,
     sp,
+    focusOffset: beat.focus,
     prevMood: prev.mood || 'calm',
     curMood: cur.mood || 'calm',
     moodMix: mix,

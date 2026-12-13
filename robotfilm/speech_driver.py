@@ -708,6 +708,7 @@ def _derive_default_world_state(
     else:
         camera_rig = "orbit_drift" if (idx % 2 == 1) else "dolly_focus"
 
+    camera_rig = plan_shot.get("suggested_camera", camera_rig)
     # 3. Atmosphere, depth motion & sky-zone legibility protection
     base = WORLD_STATE_DEFAULTS[lighting]
     if layout_mode == "editorial":
@@ -1666,6 +1667,10 @@ def build_speech_plan(
     beats_list: list[dict[str, Any]] = []
     n_shots = max(1, len(shots_raw))
     explicit_framings: list[bool] = []
+    semantic = bool(getattr(beats_mod, "THREE3D_SEMANTIC_DIRECTION", False))
+    if semantic:
+        from vagent.episode.semantics import direction, scene_cues, shot_text
+        cues = scene_cues(shots_raw) if has_sky_overlay else [None] * len(shots_raw)
     for idx, s in enumerate(shots_raw):
         st = float(s.get("start", 0.0))
         en = float(s.get("end", duration))
@@ -1676,6 +1681,17 @@ def build_speech_plan(
             beat = beats_raw[idx] if isinstance(beats_raw[idx], dict) else {}
         else:
             beat = {}
+        camera = None
+        if semantic:
+            defaults = direction(shot_text(s), cues[idx], opening=idx == 0, closing=idx == n_shots - 1)
+            camera = defaults.pop("camera_rig", None)
+            if has_sky_overlay and any(cues) and idx < n_shots - 1:
+                defaults.setdefault("layout_mode", "sky_stage")
+            if (beat.get("layout_mode") or s.get("layout_mode") or beat.get("three3d_framing")
+                    or beat.get("editorial_asset") or beat.get("evidence_card") or lock_framing_on):
+                defaults = {}
+                camera = None
+            beat = {**defaults, **beat}
         beats_list.append(beat)
         archetype, mood, gaze = _classify_shot_archetype(idx, n_shots, s, beat, has_sky_overlay)
         raw_framing = str(beat.get("three3d_framing") or "").strip().lower()
@@ -1695,6 +1711,8 @@ def build_speech_plan(
             "has_quote": bool(str(s.get("quote") or "").strip()),
             "hand_side": -1 if (idx % 2 == 0) else 1,
         })
+        if camera:
+            plan_shots[-1]["suggested_camera"] = camera
         shot_starts.append(st)
 
     # P5 TED-talk framing micro-variation: smoothly push into waist-up `medium` on 1-2 stationary
@@ -1775,10 +1793,16 @@ def build_speech_plan(
         cover_end=0.28 if fast_hook_on else rel_cover_end,
         walk_segments=segments,
     )
+    if getattr(beats_mod, "THREE3D_CINEMATIC", True):
+        from .cinematography import direct_shots
+        direct_shots(plan_shots, shots_raw, beats_list, segments, semantic_cues, peaks,
+                     locked=lock_framing_on or not resolved_world_spec["camera"]["motion_scale"]
+                     or not getattr(beats_mod, "THREE3D_AUTO_CAMERA", True))
     blinks = _compute_blink_times(duration, shot_starts)
 
     out_plan: dict[str, Any] = {
         "version": 6,
+        "reserve_caption_space": semantic and has_sky_overlay,
         "fps": int(fps),
         "width": int(width),
         "height": int(height),
@@ -1791,6 +1815,7 @@ def build_speech_plan(
         "fast_hook": bool(fast_hook_on),
         "default_framing": default_framing,
         "world_theme": world_theme,
+        "cinematic": bool(getattr(beats_mod, "THREE3D_CINEMATIC", True)),
         "world_spec": resolved_world_spec,
         "world_timeline": world_timeline,
         "multi_layout_enabled": bool(multi_layout),

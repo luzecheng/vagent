@@ -31,6 +31,7 @@
     import { loadCustomRobotGlb } from './glb_loader.js';
     import { applyEpisodeChoreography } from './choreographer.js';
     import { createMidnightStage3D } from './stage_world.js';
+    import { createCinema } from './cinema.js';
     import { createHoloPanelSystem } from './holo_panel.js';
 
     const params = new URLSearchParams(location.search);
@@ -82,6 +83,7 @@
     scene.add(warmFill);
 
     const plan = await fetch(planUrl).then((r) => r.json());
+    const cinematic = stageWorldMode && plan.cinematic !== false;
     const bgOnlyParam = params.get('bg_only');
     const showActorParam = params.get('show_actor');
     let showActor = true;
@@ -116,12 +118,17 @@
         }
       }
       scene.add(stageWorld.group);
+      stageWorld.captureLight?.(renderer, robotObj.root);
     }
     const holoPanel = createHoloPanelSystem(scene);
 
     const lights = { hemi, keyLight, moonRim, warmFill };
+    const cinema = cinematic && createCinema({
+      scene, camera, renderer, stageWorld, plan, robotObj, lights, showActor, W, H,
+    });
 
     function renderAt(t) {
+      if (cinema) cinema.reset();
       const state = applyEpisodeChoreography({
         t: Number(t),
         plan,
@@ -160,7 +167,8 @@
           plan,
         });
       }
-      renderer.render(scene, camera);
+      if (cinema) cinema.render(Number(t), state);
+      else renderer.render(scene, camera);
     }
 
     window.__plan = plan;

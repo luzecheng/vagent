@@ -39,6 +39,7 @@ ROOM_TONE_THEMES: tuple[str, ...] = (
     "macro_warroom",
     "zen_ink_pavilion",
     "bio_horizon",
+    "cloud_observatory",
 )
 
 
@@ -240,7 +241,7 @@ def synthesize_room_tone(
         shimmer_l = _fft_bandpass(p_l, 1600.0, 3600.0, sr) * (0.20 + 0.16 * np.sin(2.0 * np.pi * 0.22 * t))
         shimmer_r = _fft_bandpass(p_r, 1650.0, 3700.0, sr) * (0.20 + 0.16 * np.sin(2.0 * np.pi * 0.22 * t + 1.1))
         stereo = np.stack([air_l + shimmer_l * 0.32, air_r + shimmer_r * 0.32], axis=1)
-    elif theme == "morning_metropolis":
+    elif theme in {"morning_metropolis", "cloud_observatory"}:
         # Crisp open-air morning rooftop breeze + distant airy sunlit city hum (zero rain)
         breeze_l = _fft_bandpass(p_l, 220.0, 1400.0, sr) * (0.72 + 0.28 * np.sin(2.0 * np.pi * 0.11 * t))
         breeze_r = _fft_bandpass(p_r, 240.0, 1480.0, sr) * (0.72 + 0.28 * np.sin(2.0 * np.pi * 0.11 * t + 0.7))

@@ -10,6 +10,7 @@
  *     that cast warm golden rim/fill highlights onto the 3D robot as it walks past!
  *   - Subtle drifting golden fireflies & soft cinema edge vignette
  */
+import { createObservatory } from './observatory.js';
 import * as THREE from '../node_modules/three/build/three.module.js';
 import {
   createBioHorizonStage3D,
@@ -436,7 +437,7 @@ function buildStreetLamp(haloTex, poolTex) {
       varying vec3 vViewPos;
       void main() {
         float edge = pow(abs(dot(normalize(vNormalView), normalize(vViewPos))), 1.35);
-        float vertical = smoothstep(0.0, 0.25, vUv.y) * pow(vUv.y, 1.15);
+        float vertical = smoothstep(0.0, 0.25, vUv.y) * pow(max(0.0, vUv.y), 1.15);
         float a = edge * vertical * uIntensity;
         gl_FragColor = vec4(uColor, a);
       }
@@ -634,6 +635,7 @@ const FOREST_WORLD_PRESETS = {
 
 export function createMidnightStage3D(scene, plan) {
   const theme = String((plan && plan.world_theme) || 'midnight_forest').toLowerCase();
+  if (theme === 'cloud_observatory') return createObservatory(scene, plan);
   if (theme === 'quantum_vault') {
     return createQuantumVaultStage3D(scene, plan);
   }
@@ -702,7 +704,7 @@ export function createMidnightStage3D(scene, plan) {
           ? mix(uLow, uMid, smoothstep(0.0, 0.48, h))
           : mix(uMid, uTop, smoothstep(0.48, 1.0, h));
         // Subtle horizon twilight glow right behind the mountain silhouette
-        float horizonGlow = exp(-pow((h - 0.06) / 0.14, 2.0)) * 0.14;
+        float horizonGlow = exp(-pow(abs((h - 0.06) / 0.14), 2.0)) * 0.14;
         col += uLow * horizonGlow;
         // Portrait sky-stage readability guard (keeps y=385..985 cards & captions crisp)
         float safeBand = smoothstep(0.24, 0.44, h) * (1.0 - smoothstep(0.68, 0.88, h));
@@ -909,7 +911,7 @@ export function createMidnightStage3D(scene, plan) {
       uniform vec3 uColor;
       varying vec2 vUv;
       void main() {
-        float h = exp(-pow((vUv.y - 0.34) / 0.24, 2.0));
+        float h = exp(-pow(abs((vUv.y - 0.34) / 0.24), 2.0));
         gl_FragColor = vec4(uColor, h * 0.32);
         #include <colorspace_fragment>
       }
@@ -936,8 +938,7 @@ export function createMidnightStage3D(scene, plan) {
   nearHills.group.position.set(0, 0, -10.5);
   midGroup.add(nearHills.group);
 
-  const pineForest = buildPineForest(nearHills.pts, 0.15, 91);
-  nearHills.group.add(pineForest);
+  if (plan.cinematic === false) nearHills.group.add(buildPineForest(nearHills.pts, 0.15, 91));
 
   // 6. Wet Asphalt Stage Road (soft broad cinema wet-asphalt reflection without harsh pinpoint glare)
   const { map: roadMap, roughnessMap: roadRough } = makeAsphaltTextures();

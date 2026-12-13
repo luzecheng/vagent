@@ -139,6 +139,7 @@ export class VisorFaceV2 {
     browTilt = 0,
     browRaiseL = 0,
     browRaiseR = 0,
+    squint = 0, smile = 0,
   }) {
     const { ctx, w, h } = this;
     ctx.clearRect(0, 0, w, h);
@@ -159,7 +160,7 @@ export class VisorFaceV2 {
     const gy = -gazeY * 34;
     const eyeY = h * 0.44 + gy;
     const eyeSpan = 148;
-    const open = Math.max(0.06, 1.0 - blink * 0.94);
+    const open = Math.max(0.06, 1.0 - blink * 0.94 - squint);
 
     // Vivid sky-cyan shifting gently toward warm cream-aqua on warm/sincere moments
     const r = Math.round(92 + warmth * 82);
@@ -215,7 +216,7 @@ export class VisorFaceV2 {
       ctx.save();
       ctx.translate(cx, eyeY);
       ctx.shadowColor = glowColor;
-      ctx.shadowBlur = 34;
+      ctx.shadowBlur = this.cinematic ? 15 : 34;
 
       if (mood === 'happy' && blink < 0.35) {
         // Joyful Pixar crescent smile-eyes
@@ -237,7 +238,7 @@ export class VisorFaceV2 {
         ctx.stroke();
       } else {
         const rx = mood === 'think' ? 52 : 58;
-        const ryBase = mood === 'empathy' ? 40 : mood === 'think' ? 36 : 52;
+        const ryBase = mood === 'empathy' ? 40 : mood === 'think' ? 36 : (this.cinematic ? 58 : 52);
         const ry = ryBase * open * (1 + mouth * 0.05);
 
         // Luminous outer iris glow
@@ -246,13 +247,33 @@ export class VisorFaceV2 {
         ctx.ellipse(0, 0, rx, Math.max(5, ry), 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Bright core inner glow
-        ctx.shadowBlur = 8;
-        ctx.fillStyle = '#ebfcff';
-        ctx.beginPath();
-        ctx.ellipse(gx * 0.07, gy * 0.08 - ry * 0.04, rx * 0.72, Math.max(3, ry * 0.64), 0, 0, Math.PI * 2);
-        ctx.fill();
-
+        // A translucent iris and two fixed catchlights stay legible even on a moving visor.
+        if (this.cinematic) {
+          ctx.save();
+          ctx.clip();
+          ctx.shadowBlur = 0;
+          ctx.scale(1, Math.max(.1, open));
+          const iris = ctx.createLinearGradient(0, -52, 0, 52);
+          iris.addColorStop(0, '#0b4d7c');
+          iris.addColorStop(.57, '#14aed1');
+          iris.addColorStop(1, '#a2fffb');
+          ctx.fillStyle = iris;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, rx*.89, ryBase*.94, 0, 0, 2*Math.PI);
+          ctx.fill();
+          ctx.fillStyle = '#02112d';
+          ctx.beginPath();
+          ctx.ellipse(gx*.38 - side*3, gy*.4-4, rx*.60, ryBase*.68, 0, 0, 2*Math.PI);
+          ctx.fill();
+          ctx.restore();
+        } else {
+          // Bright core inner glow
+          ctx.shadowBlur = 8;
+          ctx.fillStyle = '#ebfcff';
+          ctx.beginPath();
+          ctx.ellipse(gx * 0.07, gy * 0.08 - ry * 0.04, rx * 0.72, Math.max(3, ry * 0.64), 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
         // Double Pixar specular catchlights for soulful eye contact
         if (open > 0.35) {
           ctx.shadowBlur = 0;
@@ -308,7 +329,7 @@ export class VisorFaceV2 {
 
     const topPts = [];
     const botPts = [];
-    const smileFactor = mood === 'happy' ? 18 : mood === 'think' ? 2 : 10;
+    const smileFactor = (mood === 'happy' ? 18 : mood === 'think' ? 2 : 10) + 7 * smile;
     for (let i = 0; i <= sampleCount; i++) {
       const u = i / sampleCount;
       const x = (u - 0.5) * 2 * mouthHalfW;
@@ -726,7 +747,8 @@ export function createVagentRobotV2() {
     indexFinger.add(idxMesh);
     hand.add(indexFinger);
 
-    // Remaining 3 grouped rounded fingers
+    // Grouped gesture plus independent knuckle pivots
+    const digits = [];
     const fingers = new THREE.Group();
     fingers.position.set(0, -0.078, 0);
     hand.add(fingers);
@@ -734,8 +756,12 @@ export function createVagentRobotV2() {
       const fx = side * (0.002 + f * 0.017);
       const flen = f === 0 ? 0.044 : f === 1 ? 0.040 : 0.033;
       const finger = new THREE.Mesh(new THREE.CapsuleGeometry(0.0105, flen, 8, 12), ceramicMat);
-      finger.position.set(fx, -flen * 0.60, 0);
-      fingers.add(finger);
+      const pivot = new THREE.Group();
+      pivot.position.x = fx;
+      finger.position.y = -flen * .60;
+      pivot.add(finger);
+      fingers.add(pivot);
+      digits.push(pivot);
     }
 
     const thumb = new THREE.Group();
@@ -746,7 +772,7 @@ export function createVagentRobotV2() {
     thumb.add(thumbMesh);
     hand.add(thumb);
 
-    return { shoulder, elbow, wrist, hand, fingers, indexFinger, thumb };
+    return { shoulder, elbow, wrist, hand, fingers, indexFinger, thumb, digits };
   }
 
   const armL = buildArm(1);
@@ -813,7 +839,7 @@ export function createVagentRobotV2() {
       coreHalo,
       coreLight,
       contactShadow,
-      armorMat: ceramicMat,
+      visorMat, titaniumTrimMat, chestCore, armorMat: ceramicMat,
       helmetMat,
     },
   };
