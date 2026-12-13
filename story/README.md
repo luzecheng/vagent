@@ -27,6 +27,14 @@ story/
    (`story_portrait.mp4` and `story_en_landscape.mp4`; all four with `--portrait`), contact sheets, `timeline.json`. TTS is the slow part
    (cached per sentence, so a rerun after a visual change takes about two minutes).
 
+### 固定讲述者的音色
+
+在本机 `config/local.yaml` 中，将 `tts.zh.reference_voice` 设为讲述者的 `tts.zh.voice`（例如两项都填 `cv2:me`）。CosyVoice 会全程使用该讲述者的参考 WAV 和逐字稿，普通句、连读段和重试采用同一种 zero-shot 合成方式。句子的重音、停顿和疑问语气仍可自然变化。换参考录音或逐字稿会使用新的缓存。
+
+### 连读中文口播
+
+在同一段落的连续镜头上设置相同的 `"voice_group_zh": "追问"`，例如给三个相连的短问句使用这个值。生成中文旁白时，vagent 会将这段原文连同标点一次送入语音引擎，用字级对齐确定各镜头和字幕的时间。使用 `cv2:` 音色时，连读结合参考录音及其配套逐字稿。换说话人、换幕或指定停顿会分开录制。返修组内某个镜头会重新合成对应的整段连读。
+
 ## Repair one Robot narration line
 
 ```bash

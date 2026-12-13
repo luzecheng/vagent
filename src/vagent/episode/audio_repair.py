@@ -33,11 +33,20 @@ def _legacy_takes(rows: list[dict], audio: np.ndarray, config: dict, lang: str) 
     pcm = (audio * 32768).astype("<i2").tobytes()
     cursor = 0
     records = []
+    # A newly locked voice uses its own cache namespace. Recover the boundaries of
+    # pre-manifest recordings from old takes, but only when their PCM matches.
+    historical = {}
+    if getattr(provider, "reference_profile", None):
+        for file in cache.dir.glob("*.json"):
+            meta = cache.get_json(file.stem)
+            if meta and meta.get("voice") == spec["voice"] and meta.get("speed") == speed:
+                historical.setdefault(meta.get("text"), []).append(file.stem)
     for row in rows:
         text = spoken_text(row["text"], lang)
         instruct, _ = _effective_instruct(provider, text, lang, spec["voice"], spec.get("instruct", ""))
-        for legacy in (False, True):
-            digest = _cache_digest(provider, text, lang, spec["voice"], speed, instruct, legacy=legacy)
+        digests = [_cache_digest(provider, text, lang, spec["voice"], speed, instruct, legacy=legacy)
+                   for legacy in (False, True)]
+        for digest in dict.fromkeys([*digests, *historical.get(text, [])]):
             meta = cache.get_json(digest)
             wav = cache.path(digest, ".wav")
             if not meta or not wav.is_file():
@@ -60,7 +69,7 @@ def _legacy_takes(rows: list[dict], audio: np.ndarray, config: dict, lang: str) 
 
 
 def _takes(folder: Path, board: dict, lang: str, config: dict) -> tuple[dict, list[dict], dict[int, Speech]]:
-    from story.narrate import narration_layout, sentence_shots, sentence_spans
+    from story.narrate import narration_layout, narration_spans, sentence_shots
 
     suffix = "" if lang == "zh" else "_en"
     voice_file = folder / "build" / f"voice{suffix}.wav"
@@ -75,7 +84,7 @@ def _takes(folder: Path, board: dict, lang: str, config: dict) -> tuple[dict, li
     full, bounds = narration_layout(shots, lang)
     rows = [
         {"id": i, "text": full[start:end].strip(), "shot_ids": sentence_shots(full, bounds, shots, start, end)}
-        for i, (start, end) in enumerate(sentence_spans(full, lang), 1)
+        for i, (start, end, _) in enumerate(narration_spans(full, bounds, shots, lang), 1)
     ]
     records = timeline.get("sentences")
     if records is None:

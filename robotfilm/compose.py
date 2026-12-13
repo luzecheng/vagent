@@ -247,15 +247,22 @@ class Film:
 
     # ---------- words ----------
     def _cover(self, cr, t):
-        cover = self.tl.get("cover") or {}
+        from story.captions import cover_labels
+        cover = cover_labels(self.tl, getattr(self, "lang", self.tl.get("lang", "zh")))
         end = self.shots[0]["start"] + narration.LEAD_IN
-        exit_k = ramp(t, end - 0.8, end)
+        fast = getattr(getattr(self, "ep", None), "FAST_HOOK", False)
+        if fast and t >= .78:
+            return
+        exit_k = ramp(t, .38, .78) if fast else ramp(t, end - 0.8, end)
         a = 1 - exit_k
         if a <= 0 or not cover.get("title"):
             return
         W, H, u = self.W, self.H, self.u
         shade = cairo.LinearGradient(0, 0, 0, H * 0.5) if self.portrait else cairo.LinearGradient(0, H, 0, H * 0.55)
         shade.add_color_stop_rgba(0, 0, 0, 0, 0.75 * a)
+        if self.portrait and cover.get("question"):
+            shade.add_color_stop_rgba(.45, .022, .045, .085, .68 * a)
+            shade.add_color_stop_rgba(.73, .022, .045, .085, .58 * a)
         shade.add_color_stop_rgba(1, 0, 0, 0, 0)
         cr.set_source(shade)
         cr.paint()
@@ -266,6 +273,10 @@ class Film:
         title_top = float(getattr(getattr(self, "ep", None), "COVER_TITLE_TOP", PW["title_top"] if self.portrait else 0.86))
         title_max_w = min(W * (title_width if self.portrait else 0.8), safe_w)
         rows, size = quote_lines(cr, cover["title"], title_max_w, title_size * u)
+        if self.portrait and cover.get("question"):
+            if len(rows) > 2 and " " in cover["title"]:
+                rows, size = smart_fit_rows(cr, cover["title"], 86*u, title_max_w*.95)
+            size = min(size, .18*H / (1.3*len(rows)))
         # Keep frame t=0 crisp & centered for cover PNG/artwork; float gently upward as it exits into Act 1
         title_lift = -22.0 * u * (exit_k ** 1.6)
         glow_breath = a * (0.88 + 0.12 * math.sin(t * 4.2)) if t > 0.0 else a

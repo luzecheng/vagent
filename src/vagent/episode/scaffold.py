@@ -306,8 +306,22 @@ def scaffold_episode(
     estimate = estimate_duration_zh(active_script)
 
     shot_texts: list[str] = []
-    for para in paragraphs:
-        shot_texts.extend(_pack_paragraph_into_shots(para, max_chars=max_chars_per_shot))
+    voice_groups = []
+    group_length = 0
+    for number, para in enumerate(paragraphs, 1):
+        parts = _pack_paragraph_into_shots(para, max_chars=max_chars_per_shot)
+        shot_texts.extend(parts)
+        # Short declarative lines benefit from the preceding line's context.
+        # narration_spans also separates acts, cast changes and explicit holds.
+        group = f"paragraph_{number}" if len(para) <= 70 else None
+        if (voice_groups and voice_groups[-1] and group_length + len(para) <= 48
+                and min(len(para), group_length) <= 16
+                and paragraphs[number - 2].endswith(("。", "；")) and para.endswith(("。", "；"))):
+            group = voice_groups[-1]
+            group_length += len(para)
+        else:
+            group_length = len(para)
+        voice_groups.extend([group] * len(parts))
 
     shots: list[dict[str, Any]] = []
     total = len(shot_texts)
@@ -320,6 +334,8 @@ def scaffold_episode(
             "narration": text,
             "diagram_zh": _pick_diagram_zh(text, idx, total),
         }
+        if voice_groups[idx]:
+            shot["voice_group_zh"] = voice_groups[idx]
         # Surface short punchy closing or bold-like sentences as gold quote suggestion on first/last shot
         if idx in (0, total - 1) and len(text) <= 28:
             shot["quote"] = text.rstrip("。！？!?")

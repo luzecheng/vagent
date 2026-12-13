@@ -458,3 +458,21 @@ def test_a_street_lamp_is_drawn_whole_or_not_at_all():
         top = int(st.horizon - 300 * st.s)
         band = px[top:int(st.horizon) + 5, :200] if post_x < 0 else px[top:int(st.horizon) + 5, 880:]
         assert band[..., 3].max() == 0, f"part of a lamp drawn with its post at x={post_x}"
+
+
+def test_connected_chinese_reading_preserves_boundaries():
+    from story.narrate import narration_layout, narration_spans, sentence_shots
+
+    shots = [
+        {"id": i, "narration": f"第{i}句？", "narration_en": "A question?", "voice_group_zh": "追问",
+         "act": act, "speaker": speaker, "hold": hold}
+        for i, (act, speaker, hold) in enumerate([
+            ("a", "A", 0), ("a", "A", 1), ("a", "A", 0), ("b", "A", 0), ("b", "B", 0)
+        ], 1)
+    ]
+    for lang, expected in [("zh", [[1, 2], [3], [4], [5]]), ("en", [[1], [2], [3], [4], [5]])]:
+        full, bounds = narration_layout(shots, lang)
+        spans = narration_spans(full, bounds, shots, lang)
+        assert [sentence_shots(full, bounds, shots, a, b) for a, b, _ in spans] == expected
+        reconstructed = "".join(full[a:b] for a, b, _ in spans)
+        assert reconstructed.replace(" ", "") == full.replace(" ", "")

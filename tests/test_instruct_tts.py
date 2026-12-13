@@ -437,3 +437,46 @@ def test_story_listening_uses_transcript_of_already_checked_pcm(monkeypatch):
     monkeypatch.setattr(asr, "transcribe", unexpected_decode)
     assert not listen([("Keep practicing.", np.zeros(SR, np.float32))], "en",
                       alignment=[{"heard": "Keep practicing."}])
+
+
+def test_reference_voice_is_stable_across_tags_retries_and_old_caches(tmp_path, monkeypatch):
+    import soundfile as sf
+    from vagent.tts import cosyvoice, get_provider
+
+    prompts = tmp_path / "engines/prompts"
+    prompts.mkdir(parents=True)
+    sf.write(prompts / "me.wav", np.zeros(SR, np.float32), SR)
+    (prompts / "me.txt").write_text("这是参考。")
+    monkeypatch.setattr(cosyvoice, "PROJECT", tmp_path)
+    spec = {"provider": "cosyvoice", "voice": "cv2:me", "reference_voice": "cv2:me"}
+    locked = get_provider(spec, "")
+    adaptive = get_provider({**spec, "reference_voice": None}, "")
+    assert locked.cache_identity() != adaptive.cache_identity()
+    assert get_provider({**spec, "voice": "cv2:mom"}, "").reference_voice is None
+
+    store = cachemod.Cache(tmp_path, "takes")
+    payloads = []
+
+    def dispatch(payload):
+        payloads.append(payload.copy())
+        sf.write(payload["out"], np.zeros(SR, np.float32), SR)
+        return {"ok": True}
+
+    monkeypatch.setattr(locked, "_dispatch", dispatch)
+    monkeypatch.setattr(narration, "_assess_take", lambda *args: {
+        "heard": "", "err": 0, "needs_retry": True, "score": (0, 1, 0),
+        "phonetic_diffs": [], "pitch_drift": 1.0,
+    })
+    monkeypatch.setattr(narration, "_align", lambda *args: None)
+    monkeypatch.setattr(narration, "_reference_f0_hz", lambda *args: 128.0)
+    monkeypatch.setenv("VAGENT_TTS_ASR_RETRY", "1")
+    for line in ["怎么做？", "同一个讲述者接着自然地介绍这个问题。"]:
+        take = narration._synth_cached(locked, line, "zh", "cv2:me", 1., store, instruct="激动", asr_retry_max=1)
+        assert locked.reference_profile in take.notes
+        assert narration._synth_cached(locked, line, "zh", "cv2:me", 1., store).from_cache
+    locked.synth("[emotion: 惊讶]真的？", "zh", "cv2:me", 1., instruct="惊讶")
+    assert [p["seed"] for p in payloads] == [42, 43, 42, 43, 42]
+    assert all(p["voice"] == "cv2:me" and "instruct" not in p for p in payloads)
+    assert payloads[-1]["text"] == "真的？"
+    (prompts / "me.txt").write_text("这是更新的参考。")
+    assert get_provider(spec, "").cache_identity() != locked.cache_identity()

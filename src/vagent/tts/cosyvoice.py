@@ -7,9 +7,11 @@ Whisper word timestamps when faster-whisper is installed.
 from __future__ import annotations
 
 import atexit
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import selectors
 import subprocess
 import tempfile
@@ -32,8 +34,18 @@ class CosyVoiceProvider:
 
     def __init__(self, model: str = "cosyvoice2", timeout_s: float | None = None,
                  log_path: str | Path | None = None, seed: int | None = None,
-                 keepalive_s: float | None = None):
+                 keepalive_s: float | None = None, reference_voice: str | None = None):
         self.model = model
+        self.reference_voice = reference_voice
+        self.reference_profile = None
+        if reference_voice:
+            kind, _, name = reference_voice.partition(":")
+            if kind != "cv2" or not name or Path(name).name != name:
+                raise ValueError("reference_voice requires a cv2: speaker with a WAV and transcript")
+            prompt = PROJECT / "engines/prompts"
+            digests = [hashlib.sha256((prompt / f"{name}.{ext}").read_bytes()).hexdigest()
+                       for ext in ("wav", "txt")]
+            self.reference_profile = f"zero_shot:{reference_voice}:{':'.join(digests)}"
         self._proc: subprocess.Popen | None = None
         self.timeout_s = float(timeout_s if timeout_s is not None else os.environ.get("VAGENT_COSYVOICE_TIMEOUT_S", "120"))
         configured_log = log_path or os.environ.get("VAGENT_COSYVOICE_LOG")
@@ -48,7 +60,10 @@ class CosyVoiceProvider:
         )
 
     def cache_identity(self) -> dict:
-        return {"provider": self.name, "model": self.model, "seed": self.seed, "rev": 2}
+        identity = {"provider": self.name, "model": self.model, "seed": self.seed, "rev": 2}
+        if self.reference_profile:
+            identity["reference_profile"] = self.reference_profile
+        return identity
 
     def prepare_text(self, text: str, lang: str) -> str:
         """Keep letters together through CosyVoice's Chinese punctuation conversion."""
@@ -155,7 +170,10 @@ class CosyVoiceProvider:
             out = Path(tmp) / "clip.wav"
             payload = {"text": self.prepare_text(text, lang), "voice": voice, "speed": speed,
                        "seed": effective_seed, "out": str(out)}
-            if instruct:
+            if voice == self.reference_voice:
+                # The worker also accepts inline style tags. Strip those on direct provider calls.
+                payload["text"] = re.sub(r"^(?:\s*\[(?:instruct|emotion):[^\]]*\]\s*)+", "", payload["text"])
+            elif instruct:
                 payload["instruct"] = instruct
             reply = self._dispatch(payload)
             if not reply.get("ok"):
@@ -169,5 +187,8 @@ class CosyVoiceProvider:
         if rate != SR:
             audio = resample_poly(audio, SR, rate).astype(np.float32)
         start, end = speech_bounds(audio)
+        notes = ["timing from audible span; refine with Whisper alignment"]
+        if voice == self.reference_voice:
+            notes.append(self.reference_profile)
         return Speech(audio, proportional_timings(text, lang, start, end), False, engine=f"cosyvoice:{voice}",
-                      notes=["timing from audible span; refine with Whisper alignment"])
+                      notes=notes)

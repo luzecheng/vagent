@@ -78,6 +78,8 @@ def _effective_instruct(provider, text: str, lang: str, voice: str, instruct: st
     standalone questions like ``什么是复利？`` (5 chars), that causes upward pitch float
     (+4 to +6 semitones). Falling back to zero-shot preserves the prompt's acoustic prosody.
     """
+    if voice == getattr(provider, "reference_voice", None):
+        return "", False
     if not instruct or lang != "zh":
         return instruct, False
     if getattr(provider, "name", "") != "cosyvoice" or not str(voice).startswith("cv2:"):
@@ -238,10 +240,11 @@ def _retry_pronunciation(text: str, previous: dict, current: dict) -> str:
             except Exception:
                 pass
         word = text[pos:end]
-        # Never inject an artificial pause right inside a short Chinese clause where the word already starts a clause
-        if not word.isascii() and len(word) <= 4:
-            return text
         before, after = text[:pos].rstrip(), text[end:].lstrip()
+        # Keep short clause openings connected. A repeated mid-clause error
+        # can still be isolated, provided it occupies a complete word.
+        if not word.isascii() and (len(word) == 1 or not before or not before[-1].isalnum()):
+            continue
         left = "，" if before and before[-1].isalnum() else ""
         right = "，" if after and after[0].isalnum() else ""
         if left or right:
@@ -275,6 +278,9 @@ def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cach
                   instruct: str = "", asr_retry_max: int | None = None,
                   asr_retry_threshold: float | None = None, *, refresh: bool = False) -> Speech:
     eff_instruct, grounded_short = _effective_instruct(provider, text, lang, voice, instruct)
+    profile = getattr(provider, "reference_profile", None) if lang == "zh" else None
+    if profile:
+        from ..qa.speaker import measure
     digest = _cache_digest(provider, text, lang, voice, speed, eff_instruct)
     prepare_text = getattr(provider, "prepare_text", None)
     align_text = prepare_text(text, lang) if prepare_text is not None else text
@@ -295,6 +301,11 @@ def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cach
 
     if meta and wav.exists() and not _prompt_is_newer_than(voice, wav, eff_instruct):
         audio, _ = sf.read(wav, dtype="float32")
+        if profile and measure(audio, profile)[0].get("flagged"):
+            meta = None
+    else:
+        meta = None
+    if meta:
         speech = Speech(
             audio,
             [Unit(**u) for u in meta["units"]],
@@ -339,6 +350,13 @@ def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cach
         nonlocal quality_s
         start = perf_counter()
         result = _assess_take(take.audio, text, lang, threshold, ref_f0)
+        if profile and result is not None:
+            stats, _ = measure(take.audio, profile)
+            if stats:
+                take.notes.append(f"CAMPPlus reference={stats['reference']:.4f}")
+                mismatch, *scores = result["score"]
+                result["score"] = (mismatch, stats["flagged"], *scores, -stats["reference"])
+                result["needs_retry"] |= stats["flagged"]
         quality_s += perf_counter() - start
         if result is None:
             return None

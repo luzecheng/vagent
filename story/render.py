@@ -403,7 +403,9 @@ def wrap(cr, s, size, max_w, keep=()):
             def cost(k):
                 widest = max(text_width(cr, s[:k].strip(), size), text_width(cr, s[k:].strip(), size))
                 natural = s[k - 1] in PAUSE_AFTER or s[k] in PAUSE_BEFORE
-                return widest + (0 if natural else 0.25 * max_w)
+                from .captions import split_cost
+                phrase = split_cost(s, k) if " " in s and re.search("[a-zA-Z]", s) else 0
+                return widest + (0 if natural else 0.25 * max_w) + phrase * .13 * max_w
             k = min(fitting, key=cost)
             return [s[:k].strip(), s[k:].strip()]
     width = max_w
@@ -572,9 +574,20 @@ def _render_language(folder, sb, lang, args, *, reuse=None):
     audio, timeline = narration.narrate(sb, config, log=lambda m: print(m, flush=True), draft=args.draft, lang=lang,
                                         alignment_out=alignment, reuse=reuse)
     spoken = timeline.pop("_spoken")
+    if lang == "zh" and not args.draft:
+        from vagent.qa.speaker import audit_track
+
+        for score in audit_track(audio, timeline["sentences"]):
+            index = score["id"] - 1
+            alignment[index]["speaker_check"] = score
+            timeline["sentences"][index]["speaker_check"] = score
     key = "" if lang == "zh" else f"_{lang}"
     timeline["cover"] = {"title": sb.get(f"cover_title{key}", sb.get(f"title{key}", "")),
                          "subtitle": sb.get(f"cover_subtitle{key}", "")}
+    if sb.get("episode_number"):
+        timeline["cover"]["episode"] = sb["episode_number"]
+    if sb.get(f"cover_question{key}"):
+        timeline["cover"]["question"] = sb[f"cover_question{key}"]
     (folder / f"alignment{tag}.json").write_text(json.dumps({
         "sentences": alignment,
         "exact_sentences": sum(1 for row in alignment if row["exact"]),
@@ -626,7 +639,7 @@ def _render_language(folder, sb, lang, args, *, reuse=None):
 
 
 def write_qa(path: Path, flagged: list) -> None:
-    lines = ["# 配音回听（Whisper 逐句比对 + F0 音高稳定检测）", ""]
+    lines = ["# 配音回听", ""]
     if not flagged:
         lines.append("✅ 每一句发音与音高都稳定一致，没有听出读错、漏字或尾音上漂。")
     for f in flagged:
@@ -635,6 +648,9 @@ def write_qa(path: Path, flagged: list) -> None:
             extras.append("拼音差异: " + ", ".join(f["phonetic"]))
         if f.get("pitch"):
             extras.append("音高提示: " + f["pitch"])
+        if f.get("speaker_check"):
+            score = f["speaker_check"]
+            extras.append(f"音色偏移，参考相似度 {score['reference']}，上句相似度 {score['previous']}")
         if f.get("rhythm"):
             extras.append("缩写停顿 " + ", ".join(f["rhythm"]))
         extra_str = f"；{'；'.join(extras)}" if extras else ""
