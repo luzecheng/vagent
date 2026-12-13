@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<title>VAgent Animation Studio</title>
+<style>
+body{margin:0;background:#121c2c;overflow:hidden}canvas{display:block}
+#film{position:absolute;inset:0;background:radial-gradient(ellipse 78% 70% at 50% 42%,transparent 48%,#120d241f 82%,#1c122d69),linear-gradient(transparent 67%,#0b152343 80%,#07131f9c);pointer-events:none}
+#title,#end,#cc{text-align:center;position:absolute;left:0;right:0;color:#fff7df;text-shadow:0 .42vw .95vw #32190782,0 .1vw 1.8vw #3015146b}
+#title{top:9%;font:italic bold 11vw/1.06 Georgia,serif;letter-spacing:-.34vw}
+#title small{display:block;font-size:6.2vw;letter-spacing:.05vw;line-height:1.3}
+#title b{font:900 12vw/.99 'Arial Rounded MT Bold',Arial,sans-serif;letter-spacing:-.5vw;color:#ffe183}
+#end{top:21%;font:italic bold 12vw Georgia,serif}
+#cc{font:600 5.05vw/1.24 'Avenir Next',sans-serif;bottom:13%;left:6%;right:6%;color:white;text-shadow:0 .24vw .4vw #160e0c,0 .06vw 1.18vw #061119,0 .1vw 2.4vw #060e16;letter-spacing:-.08vw;text-wrap:balance;-webkit-text-stroke:.085vw #3d241aa3}
+#fade{position:absolute;inset:0;background:#0a1423}
+#title{left:7%;right:7%;text-wrap:balance;color:#ffe19b;text-shadow:0 .35vw .4vw #341e24,0 .42vw 2vw #1e1019;overflow-wrap:anywhere}
+#cc{overflow-wrap:anywhere}
+:lang(zh) #title{font:900 10vw/1.2 'PingFang SC',sans-serif;letter-spacing:.04em}
+:lang(zh) #cc{font:600 5.3vw/1.3 'PingFang SC',sans-serif}
+</style><body>
+<div id="film"><div id="title"></div><div id="end">The End</div><div id="cc"></div></div><div id="fade"></div>
+<script>window.addEventListener("error",e=>window.__bootError=e.message);window.addEventListener("unhandledrejection",e=>window.__bootError=String(e.reason))</script>
+<script type="importmap">{"imports":{"three":"/three_nm/three/build/three.module.js"}}</script><script type="module" src="./player.js"></script></body></html>

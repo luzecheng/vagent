@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>VAgent Animation Studio</title>
+<style>
+body{margin:0;overflow:hidden;background:#17122c;color:#fff6cc}
+section,#fade{position:fixed;inset:0}
+section{background:radial-gradient(ellipse,transparent 42%,#100e2730 80%,#08082388),linear-gradient(#0d082743,transparent 28%,transparent 64%,#150c2173 79%,#100b22bd)}
+header,footer,#label,#cc{text-align:center;position:absolute;left:4%;right:4%}
+header,footer{top:7%;font:bold 10.6vw/.98 Georgia;letter-spacing:-.35vw;text-shadow:0 .45vw .35vw #411725,0 0 2.6vw #200c26;text-wrap:balance}
+#headline{color:#ffdf8a}#subtitle{color:#fff3dc;font:italic 5.4vw/1.1 Georgia;letter-spacing:0;margin-top:2.7vw}
+#label{top:7%;font:bold 6.5vw/1.08 Georgia;text-wrap:balance;color:#ffdf91;text-shadow:0 .35vw .35vw #412040,0 0 2vw #150e31}
+#label:before,#label:after{content:" ✦ ";font-size:.72em;vertical-align:9%}
+#cc{bottom:12.6%;font:700 5.25vw/1.24 'Avenir Next',sans-serif;letter-spacing:-.105vw;text-wrap:balance;text-shadow:0 .23vw .45vw #0c0a20,0 .14vw 1.67vw #0b0825,0 0 2.8vw #0f0921;-webkit-text-stroke:.104vw #251031}
+footer{top:13%;font-style:italic;color:#ffe4a6}
+#fade{background:#100e22}
+</style><body><section><header id="title"><div id="headline"></div><div id="subtitle"></div></header>
+<div id="label"><span id="word"></span></div><footer id="end">The End</footer><div id="cc"></div></section><div id="fade"></div>
+<script>window.addEventListener('error',e=>window.__bootError=e.message);window.addEventListener('unhandledrejection',e=>window.__bootError=String(e.reason))</script>
+<script type="importmap">{"imports":{"three":"/three_nm/three/build/three.module.js"}}</script><script type="module" src="./bedroom.js"></script></body></html>

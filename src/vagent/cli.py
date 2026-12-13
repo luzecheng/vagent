@@ -243,6 +243,9 @@ def main(argv=None) -> int:
     qa_ab.add_argument("--crop", action="append", default=[])
     qa_ab.add_argument("--nearest", action="store_true")
     qa_ab.add_argument("--reveal", action="store_true")
+    from .animation import cli as animation_cli
+    animation_cli.register(sub)
+
     dlg_cmd = sub.add_parser("dialogue", help="portrait (1080x1920) dual-role dialogue videos (Route B Three.js 3D Storybook + Manim Hybrid or Pure Manim)")
     dlg_sub = dlg_cmd.add_subparsers(dest="dialogue_command", required=True)
     dlg_scaf = dlg_sub.add_parser("scaffold", help="parse a two-character dialogue script into storyboard.json + Route B 3D Storybook & Manim starter")
@@ -275,6 +278,8 @@ def main(argv=None) -> int:
     dlg_assets = dlg_sub.add_parser("assets", help="list reusable .glb 3D props and built-in Three.js storybook stage templates")
     dlg_assets.add_argument("--json", dest="as_json", action="store_true", help="machine-readable JSON output")
     args = parser.parse_args(argv)
+    if args.command == "animation":
+        return animation_cli.run(args)
     if args.command == "dialogue":
         from .dialogue import (
             list_storybook_assets,
