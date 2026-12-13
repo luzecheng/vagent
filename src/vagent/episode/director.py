@@ -229,6 +229,11 @@ def plan_six_acts(
     if duration <= 0.0:
         duration = max(float(s.get("end", 0.0)) for s in shots)
 
+    from .semantics import demonstration_acts
+    demonstrations = demonstration_acts(shots, lang, title)
+    if demonstrations:
+        return demonstrations
+
     n = len(shots)
     n_acts = min(6, max(2, n if n <= 4 else (5 if n <= 8 else 6)))
 
@@ -270,21 +275,26 @@ def plan_six_acts(
             builder = "compare_gauges"
         elif any(k in blob.lower() for k in ("虚荣", "攀比", "眼光", "背后", "水面", "昂贵", "vanity", "appearances", "real cost", "beneath", "hidden")) and "iceberg_reveal" not in used_builders:
             builder = "iceberg_reveal"
-        elif any(k in blob.lower() for k in ("循环", "更多", "不得不", "失去", "earn more", "trade away", "spiral", "loop", "keep up")) and "three_step_loop" not in used_builders:
+        elif any(k in blob.lower() for k in ("循环", "反过来", "反馈", "spiral", "loop", "reinforce", "feedback")) and "three_step_loop" not in used_builders:
             builder = "three_step_loop"
         elif any(k in blob.lower() for k in ("标准", "需求", "对比", "平衡", "standard", "utility", "enough", "balance", "compare", "instead")) and "balance_fulcrum" not in used_builders:
             builder = "balance_fulcrum"
         elif any(k in blob.lower() for k in ("原则", "问自己", "减少", "投入", "学习", "rule", "ask yourself", "cut", "pragmat", "focus", "step")) and "checklist_cards" not in used_builders:
             builder = "checklist_cards"
         else:
-            # Fill from rich diverse rotation
-            for cand in ("compare_gauges", "iceberg_reveal", "balance_fulcrum", "three_step_loop", "checklist_cards", "direct_vs_detour"):
-                if cand not in used_builders:
-                    builder = cand
-                    break
-            else:
-                builder = "checklist_cards"
+            builder = "direct_vs_detour" if re.search(r"弯路|捷径|detour|shortcut", blob, re.I) else "phrase"
+        minimum = {"balance_fulcrum": 2, "three_step_loop": 3, "checklist_cards": 3, "iceberg_reveal": 2}
+        if len(clauses) < minimum.get(builder, 0):
+            builder = "phrase"
         used_builders.add(builder)
+
+        if builder == "phrase":
+            from .semantics import focus_terms
+            lines = [(sub["start"], sub["text"]) for shot in grp for sub in shot.get("subs", [])]
+            lines = lines or [(t_start, blob)]
+            acts.append(dict(index=idx + 1, builder=builder, t_start=t_start, t_end=t_end,
+                             lang=lang, title=title, lines=lines, turn=None, terms=focus_terms(lines, lang)))
+            continue
 
         acts.append({
             "index": idx + 1,
@@ -305,6 +315,8 @@ def _emit_act_code(act: dict[str, Any], *, is_first: bool, is_last: bool, panel_
     """Emit compile-safe, zero-overflow Manim code lines for one act using manim_kit builders."""
     idx = act["index"]
     builder = act["builder"]
+    if "lines" in act:
+        return [f"        play_demonstration(self, {act!r})"]
     lang = act["lang"]
     clauses = act["clauses"] or [act["title"] or ("核心要点" if lang == "zh" else "Key Insight")]
     blob = act["text"]
@@ -324,8 +336,8 @@ def _emit_act_code(act: dict[str, Any], *, is_first: bool, is_last: bool, panel_
 
     if builder == "cursor_correction":
         kicker = _clean_short(act["title"] or ("核心洞察" if lang == "zh" else "CORE INSIGHT"), lang=lang, max_len=24 if lang == "en" else 12)
-        wrong = c(0, "表层消费陷阱" if lang == "zh" else "Chasing Status", max_zh=12, max_en=24)
-        right = c(1, "真实需求更低成本" if lang == "zh" else "Utility Costs Far Less", max_zh=12, max_en=26)
+        wrong = c(0, kicker, max_zh=12, max_en=24)
+        right = c(1, kicker, max_zh=12, max_en=26)
         cursor_lbl = "本质" if lang == "zh" else "TRUTH"
         sub_note = c(2, c(1, right, 16, 36), max_zh=18, max_en=42)
         lines += [
@@ -344,11 +356,10 @@ def _emit_act_code(act: dict[str, Any], *, is_first: bool, is_last: bool, panel_
             f"        self.go({var}['progress'].animate(rate_func=linear).set_value(1.0), run_time={min(3.4, max(1.6, dur * 0.36)):.2f})",
         ]
     elif builder == "compare_gauges":
-        n1, n2 = nums if nums else (("实用需求", "面子排场") if lang == "zh" else ("Utility", "Status"))
-        l_tag = "真实需求" if lang == "zh" else "REAL NEED"
-        r_tag = "面子溢价" if lang == "zh" else "STATUS TAX"
-        l_note = c(0, "满足核心体验" if lang == "zh" else "Covers daily need", max_zh=10, max_en=22)
-        r_note = c(1, "买给别人看的" if lang == "zh" else "Paid for others' eyes", max_zh=10, max_en=22)
+        n1, n2 = nums
+        l_tag, r_tag = "A", "B"
+        l_note = c(0, n1, max_zh=10, max_en=22)
+        r_note = c(1, n2, max_zh=10, max_en=22)
         lines += [
             f"        {var} = build_compare_gauges(",
             f"            left_tag={l_tag!r}, left_ratio=0.42,",
@@ -366,17 +377,16 @@ def _emit_act_code(act: dict[str, Any], *, is_first: bool, is_last: bool, panel_
         ]
     elif builder == "iceberg_reveal":
         surf_lbl = c(0, "表面排场" if lang == "zh" else "Surface Image", max_zh=9, max_en=18)
-        surf_sub = "显性消费" if lang == "zh" else "VISIBLE COST"
-        wl = "隐性代价" if lang == "zh" else "HIDDEN COST"
-        l1 = c(1, "透支人生时间" if lang == "zh" else "Time & Energy Drain", max_zh=11, max_en=22)
-        l2 = c(2, "被他人眼光绑架" if lang == "zh" else "Other People's Eyes", max_zh=11, max_en=22)
-        l3 = c(3, "失去真正自由" if lang == "zh" else "Lost Real Freedom", max_zh=11, max_en=22)
+        surf_sub = "表面" if lang == "zh" else "VISIBLE"
+        wl = "背后" if lang == "zh" else "BELOW"
+        layers = [(c(i, "", max_zh=11, max_en=22), color)
+                  for i, color in enumerate(("#FF7373", "#FFD166", "#38BDF8"), 1) if i < len(clauses)]
         lines += [
             f"        {var} = build_iceberg_reveal(",
             f"            surface_label={surf_lbl!r},",
             f"            surface_sub={surf_sub!r},",
             f"            waterline_label={wl!r},",
-            f"            layers=[({l1!r}, C_RED), ({l2!r}, C_GOLD), ({l3!r}, '#38BDF8')],",
+            f"            layers={layers!r},",
             "        )",
             f"        self.sync_to({t0:.2f})",
             f"        self.go(FadeIn({var}['static'], shift=UP * 0.14), run_time=0.55)",
@@ -387,7 +397,7 @@ def _emit_act_code(act: dict[str, Any], *, is_first: bool, is_last: bool, panel_
     elif builder == "balance_fulcrum":
         left_lbl = c(0, "真实需求" if lang == "zh" else "Real Needs", max_zh=8, max_en=16)
         right_lbl = c(1, "他人眼光" if lang == "zh" else "Others' Eyes", max_zh=8, max_en=16)
-        base_lbl = c(2, "谁在决定你的标准？" if lang == "zh" else "Who Sets Your Standard?", max_zh=14, max_en=28)
+        base_lbl = c(2, act["title"], max_zh=14, max_en=28)
         lines += [
             f"        {var} = build_balance_fulcrum(",
             f"            left_label={left_lbl!r},",
@@ -402,7 +412,7 @@ def _emit_act_code(act: dict[str, Any], *, is_first: bool, is_last: bool, panel_
             f"        self.go({var}['tilt'].animate(rate_func=linear).set_value(0.55), run_time={min(2.6, max(1.3, dur * 0.35)):.2f})",
         ]
     elif builder == "three_step_loop":
-        l_title = "虚荣消耗循环" if lang == "zh" else "THE APPEARANCE TRAP"
+        l_title = _clean_short(act["title"], lang=lang, max_len=24)
         s1 = c(0, "维持排场" if lang == "zh" else "Keep Appearances", max_zh=8, max_en=16)
         s2 = c(1, "拼命赚钱" if lang == "zh" else "Trade More Time", max_zh=8, max_en=16)
         s3 = c(2, "失去生活" if lang == "zh" else "Lose Real Joy", max_zh=8, max_en=16)
@@ -421,9 +431,9 @@ def _emit_act_code(act: dict[str, Any], *, is_first: bool, is_last: bool, panel_
         ]
     elif builder == "direct_vs_detour":
         st_l = "你" if lang == "zh" else "You"
-        en_l = "满足" if lang == "zh" else "Freedom"
-        dir_l = c(0, "实用 · 直达" if lang == "zh" else "Utility • Direct", max_zh=10, max_en=18)
-        det_l = c(1, "排场 · 绕远" if lang == "zh" else "Status • Detour", max_zh=10, max_en=18)
+        en_l = "目标" if lang == "zh" else "Goal"
+        dir_l = c(0, "直达" if lang == "zh" else "Direct", max_zh=10, max_en=18)
+        det_l = c(1, "绕远" if lang == "zh" else "Detour", max_zh=10, max_en=18)
         lines += [
             f"        {var} = build_direct_vs_detour(",
             f"            start_label={st_l!r}, end_label={en_l!r},",
@@ -504,11 +514,13 @@ def generate_manim_sky_script(
         "    sys.path.insert(0, str(ROOT))",
         "",
         "from manim import Create, FadeIn, GrowFromEdge, LEFT, UP, linear",
+        "from robotfilm.semantic_sky import play_demonstration",
         "from robotfilm.manim_kit import (",
         "    C_GOLD,",
         "    C_MINT,",
         "    C_RED,",
         "    SkyStageScene,",
+        "    configure_sky_stage,",
         "    build_balance_fulcrum,",
         "    build_checklist_cards,",
         "    build_compare_gauges,",
@@ -520,11 +532,12 @@ def generate_manim_sky_script(
         ")",
         "",
         "",
+        "configure_sky_stage()",
         "class SkyExplainFull(SkyStageScene):",
         f"    DURATION = {duration + 0.10:.2f}",
         "",
         "    def construct(self) -> None:",
-        f"        self.fade_in_panel(at={panel_in_t:.2f}, run_time=0.45)",
+        f"        self.fade_in_panel(at={panel_in_t:.2f}, run_time=0.45, ambient_dust=False)",
         "",
     ]
 
@@ -539,6 +552,7 @@ def generate_manim_sky_script(
             )
         )
 
+    body.append("        self.sync_to(self.DURATION)")
     source = "\n".join(header + body)
     ast.parse(source)  # Guaranteed syntactically valid Python before writing!
 
@@ -595,7 +609,12 @@ def run_qa_self_heal(
                 qa_data = {}
 
         errors = list(qa_data.get("errors") or [])
-        if res.returncode == 0 and qa_data.get("ok", False):
+        recovery = report_path.with_name(f"sky_recovery_{lang}.json")
+        if script_path.is_file() and not recovery.is_file():
+            errors.append({"code": "SKY_UNVERIFIED", "message": "缺少动画预检记录"})
+        elif recovery.is_file() and json.loads(recovery.read_text(encoding="utf-8")).get("degraded") is not False:
+            errors.append({"code": "SKY_DEGRADED", "message": "动画降级，需修复原始分镜"})
+        if res.returncode == 0 and qa_data.get("ok", False) and not errors:
             return {
                 "ok": True,
                 "attempts": attempt,

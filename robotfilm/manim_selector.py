@@ -549,6 +549,8 @@ def _render_sky_script(script_path: Path, scene: str, cache_dir: Path, target_fp
         return None
     fingerprint = hashlib.sha256()
     inputs = [script_path, Path(__file__).with_name("manim_kit.py")]
+    if "robotfilm.semantic_sky" in script_path.read_text(encoding="utf-8"):
+        inputs.append(Path(__file__).with_name("semantic_sky.py"))
     if timeline_path is not None:
         inputs.append(timeline_path)
     for source in inputs:
