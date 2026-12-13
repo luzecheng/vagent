@@ -128,6 +128,14 @@ def main(argv=None) -> int:
     repair_target.add_argument("--at", type=float, help="time in seconds on the original video")
     repair_audio.add_argument("--wav", type=Path, help="a local recording of the selected sentence")
     repair_audio.add_argument("--out", type=Path, help="new revision folder")
+    series = ep_sub.add_parser("series", help="批量生成分集视频，重新运行时跳过已完成的语言")
+    series.add_argument("script", type=Path)
+    series.add_argument("--out", required=True, type=Path)
+    series.add_argument("--en-script", type=Path)
+    series.add_argument("--lang", choices=["zh", "en", "all"], default="all")
+    series.add_argument("--plan", action="store_true", help="只检查分集并写入 series.json 队列")
+    series.add_argument("--retries", type=int, default=1)
+    series.add_argument("--archive", action="store_true", help="整理成功集，保留音频和分镜源文件")
     ep_scaf = ep_sub.add_parser("scaffold", help="scaffold a schema-valid storyboard.json + robot2/beats.py (or full --auto director run)")
     ep_scaf.add_argument("script", nargs="?", help="raw script .txt/.md path (or - for stdin)")
     ep_scaf.add_argument("--text", help="raw script text inline")
@@ -402,6 +410,21 @@ def main(argv=None) -> int:
             print(text, end="")
         return 0 if result["status"] in {"ok", "needs_review"} else 1
     if args.command == "episode":
+        if args.episode_command == "series":
+            from .episode.series import run_series
+            try:
+                state = run_series(args.script.read_text(encoding="utf-8-sig"), args.out,
+                                   english=args.en_script.read_text(encoding="utf-8-sig") if args.en_script else None,
+                                   langs=("zh", "en") if args.lang == "all" else (args.lang,),
+                                   retries=args.retries, plan=args.plan, archive=args.archive)
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                print(str(exc), file=sys.stderr)
+                return 1
+            jobs = list(state["jobs"].values())
+            done = sum(j["status"] == "done" for j in jobs)
+            print(f"{done}/{len(jobs)} 完成  {args.out / 'series.json'}")
+            return 0 if args.plan or all(j["status"] == "done" for j in jobs
+                                         if args.lang in ("all", j["lang"])) else 1
         if args.episode_command == "scaffold":
             from .episode.scaffold import default_output_dir, extract_title_and_paragraphs, scaffold_episode
 

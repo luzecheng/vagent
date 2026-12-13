@@ -1946,6 +1946,7 @@ def clip_timeline(timeline: dict, start: float, end: float) -> dict:
         shots.append(shot)
     out["shots"] = shots
     out["duration"] = round(end - start, 3)
+    out["voice_offset"] = timeline.get("voice_offset", 0) + start
     return out
 
 
@@ -2923,6 +2924,7 @@ def _render(folder, args):
         tag = "" if lang == "zh" else f"_{lang}"
         name, W, H = FORMATS[lang]
         tl = normalize_timeline(merged_timeline(folder, lang))
+        original_takes = tl.get("sentences", [])
         tts_eng = tl.get("tts_engine") if isinstance(tl.get("tts_engine"), dict) else {}
         if lang == "zh" and (tts_eng.get("mode") == "fast" or tts_eng.get("provider") == "kokoro"):
             print(
@@ -3314,6 +3316,27 @@ def _render(folder, args):
             f"{mp4_meta['color_space']}, audio={'ok' if mp4_meta['has_audio'] else 'missing'}",
             flush=True,
         )
+        if lang == "zh" and not args.preview and not req_clip_start and req_clip_end is None:
+            from vagent.qa.speaker import audit_track, profile_of
+            from vagent.tts.base import SR
+
+            if any(profile_of(s.get("notes", [])) for s in original_takes):
+                pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(out),
+                                               "-vn", "-ar", str(SR), "-ac", "1", "-f", "f32le", "-"])
+                checks = audit_track(np.frombuffer(pcm, dtype="<f4"), original_takes, offset=clip_start)
+                report = folder / "build/speaker_final_zh.json"
+                report.write_text(json.dumps(checks, ensure_ascii=False, indent=2), encoding="utf-8")
+                flagged = [row["id"] for row in checks if row["flagged"]]
+                if flagged:
+                    raise ValueError(f"成片音色需要复核，录音段 {flagged}，详见 {report}")
+        if not args.preview and use_fast3d and not req_clip_start and req_clip_end is None:
+            from story.captions import write_srt
+            write_srt(tl, folder / f"字幕_{lang}.srt")
+            from .final_review import inspect_movie
+            audit = inspect_movie(out, tl, lang, folder / "robot2/review", stage=stage_mp4,
+                                  subtitle_y=float(getattr(beats, "SUBTITLE_Y", .775)))
+            if audit["warnings"]:
+                print(f"Review sampled frames ({lang}): {audit['warnings']}", flush=True)
         deriv_arg = getattr(args, "derivatives", None)
         run_derivs = (
             bool(deriv_arg)

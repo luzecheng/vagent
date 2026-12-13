@@ -8,6 +8,15 @@ clean_output = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(clean_output)
 
 
+def test_animation_studio_project_survives_robot_cleanup(tmp_path, monkeypatch):
+    for name in ("animation.json", "studio.html", "publish_notes.md", "animation_en.mp4"):
+        (tmp_path / name).write_text("x")
+    monkeypatch.setattr(clean_output, "_trash_paths", lambda paths: (_ for _ in ()).throw(AssertionError(paths)))
+    assert not clean_output.is_episode(tmp_path)
+    clean_output.clean(tmp_path, go=True)
+    assert len(list(tmp_path.iterdir())) == 4
+
+
 def test_keeps_only_publishable_deliverables(tmp_path, monkeypatch):
     d = tmp_path / "2026-11-11_x"
     for rel in ("publish_notes.md", "script_zh.txt", "script_en.txt", "storyboard.json", "build/voice.wav", "robot2/robot2_portrait.mp4",

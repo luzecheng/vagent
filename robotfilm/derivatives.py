@@ -17,6 +17,7 @@ import argparse
 import importlib.util
 import json
 import math
+import os
 import re
 import subprocess
 import tempfile
@@ -105,8 +106,14 @@ def pick_best_highlight_window(
     *,
     min_s: float = 15.0,
     max_s: float = 25.0,
+    voice=None,
 ) -> dict[str, Any]:
     """Select the highest-impact 15-25s sentence-aligned highlight clip from an episode timeline."""
+    if not 0 < min_s <= max_s:
+        raise ValueError("Invalid highlight duration range")
+    if timeline.get("sentences") and timeline.get("duration"):
+        from .highlights import select
+        return select(timeline, min_s, max_s, _score_subtitle_text, voice)
     duration = float(timeline.get("duration") or 0.0)
     items = _flatten_subs(timeline)
     if duration <= 0.0 and items:
@@ -168,13 +175,14 @@ def pick_best_highlight_window(
                 score += 0.6
 
             if best is None or score > best["score"]:
-                pad_pre = 0.16
-                pad_post = 0.34
+                pad_pre = min(.16, max(0, t0-items[i-1]["end"])*.45) if i else .16
+                pad_post = min(.22, max(0, items[j+1]["start"]-t1)*.45) if j+1 < n else .22
                 c_start = max(0.0, t0 - pad_pre)
                 c_end = min(duration, t1 + pad_post)
                 # Keep padded span cleanly <= max_s
                 if c_end - c_start > max_s:
-                    c_end = min(duration, c_start + max_s)
+                    c_start = max(0, t1 - max_s)
+                    c_end = t1
                 # Choose punchiest sentence inside window as the hook caption (extended to sentence end!)
                 best_idx = max(
                     range(len(window_items)),
@@ -219,11 +227,13 @@ def cut_highlight_clip(
     """Cut a standalone social-ready 15-25s highlight reel with smooth audio/video fades & BT.709 tags."""
     out_mp4 = Path(out_mp4)
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
-    dur = max(1.0, float(end) - float(start))
-    fade_out_st = max(0.0, dur - 0.45)
+    dur = float(end) - float(start)
+    if dur <= 0:
+        raise ValueError("Empty highlight")
+    fade_out_st = max(0.0, dur - 0.16)
 
-    vf = f"fade=t=in:st=0:d=0.14:color=#04060E,fade=t=out:st={fade_out_st:.3f}:d=0.45:color=#04060E,{BT709_VF}"
-    af = f"afade=t=in:st=0:d=0.08,afade=t=out:st={max(0.0, dur - 0.35):.3f}:d=0.35"
+    vf = f"fade=t=in:st=0:d=0.14:color=#04060E,fade=t=out:st={fade_out_st:.3f}:d=0.16:color=#04060E,{BT709_VF}"
+    af = f"afade=t=in:st=0:d=0.035,afade=t=out:st={max(0.0, dur - 0.06):.3f}:d=0.06"
 
     def _run_encode(use_vt: bool) -> subprocess.CompletedProcess[str]:
         codec_args = (
@@ -377,7 +387,8 @@ def _derive_cover_copy(
     beats_mod: Any = None,
     highlight_meta: dict[str, Any] | None = None,
 ) -> dict[str, str]:
-    cover = timeline.get("cover") or {}
+    from story.captions import cover_labels
+    cover = cover_labels(timeline, lang)
     title = str(cover.get("title") or "").strip()
     subtitle = str(cover.get("subtitle") or "").strip()
     kicker = cover.get("kicker") or getattr(beats_mod, "COVER_KICKER", None)
@@ -385,8 +396,11 @@ def _derive_cover_copy(
         kicker = kicker.get(lang) or kicker.get("zh") or kicker.get("en")
     kicker_str = str(kicker or "").strip()
     if not kicker_str:
-        kicker_str = "深度洞察 · 必看" if lang == "zh" else "KEY INSIGHT"
+        kicker_str = ("观点与生活" if lang == "zh" else "PERSPECTIVES") if cover.get("question") else (
+            "深度洞察 · 必看" if lang == "zh" else "KEY INSIGHT")
     hook = str((highlight_meta or {}).get("hook_line") or subtitle or "").strip()
+    if cover.get("question"):
+        hook = subtitle
     if not title:
         title = hook[:20] if hook else ("深度思考" if lang == "zh" else "Deep Insight")
     if not subtitle and hook and hook != title:
@@ -481,6 +495,12 @@ def render_ctr_cover_variants(
 
     # Oversized 2-Tone Punch Headline (Line 1 Crisp Snow-White, Line 2 Electric Gold!)
     title_rows, t_size = quote_lines(cr, copy_data["title"], safe_w, (132 if lang == "zh" else 118) * u)
+    # A large white robot may fill the usual lower-third capsule. Keep the label up with the headline.
+    from PIL import Image
+    with Image.open(base_frame_png) as hero:
+        band = hero.crop((int(W*.37), int(H*.78), int(W*.63), int(H*.84))).convert("L")
+        close_actor = sum(band.histogram()[205:]) > .08 * band.width * band.height
+    t_size = min(t_size, H * (.181 if close_actor else .235) / (1.26 * len(title_rows)))
     t_top = pill_y + pill_h + 52 * u
     for idx_r, row in enumerate(title_rows):
         col = GOLD if (idx_r == len(title_rows) - 1 and len(title_rows) > 1) or len(title_rows) == 1 else WHITE
@@ -505,7 +525,7 @@ def render_ctr_cover_variants(
         box_h = len(s_rows) * line_h + 36 * u
         box_w = W * 0.86
         box_x = cx - box_w * 0.5
-        box_y = H * 0.805 - box_h * 0.5
+        box_y = (t_top + len(title_rows)*t_size*1.26 + 19*u if close_actor else H * 0.805 - box_h * 0.5)
         _rounded_rect(cr, box_x, box_y, box_w, box_h, 22 * u)
         cr.set_source_rgba(0.03, 0.05, 0.12, 0.82)
         cr.fill_preserve()
@@ -545,6 +565,7 @@ def render_ctr_cover_variants(
         smart_fit_rows(cr, hook_txt, 38 * u, card_w - 96 * u) if hook_txt else ([], 38 * u)
     )
     h_rows_b = h_rows_b[:2]
+    t_size_b = min(t_size_b, (H * .36 - 210*u - len(h_rows_b)*h_size_b*1.36)/(1.28*len(t_rows_b)))
 
     card_h = (
         76 * u
@@ -662,6 +683,8 @@ def generate_episode_derivatives(
     beats_mod: Any = None,
     min_clip_s: float = 15.0,
     max_clip_s: float = 25.0,
+    output_dir: Path | None = None,
+    hero_png: Path | None = None,
 ) -> dict[str, Any]:
     """Generate 1 viral 15-25s highlight clip + 2 high-CTR thumbnail variants for an episode."""
     t0 = time.perf_counter()
@@ -676,15 +699,37 @@ def generate_episode_derivatives(
         raise FileNotFoundError(f"Source portrait MP4 not found: {source_mp4}")
 
     if timeline is None:
-        timeline = merged_timeline(folder, lang)
+        timeline = (merged_timeline(folder, lang) if (folder / "storyboard.json").is_file()
+                    else json.loads((folder / f"timeline{tag}.json").read_text()))
+        # Archived timelines predate FAST_HOOK trimming. Accept only a matching measured duration.
+        seconds = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+            "format=duration", "-of", "csv=p=0", str(source_mp4)]))
+        subs = timeline["shots"][0].get("subs") or []
+        shift = subs[0]["start"] - .28 if subs else 0
+        delta = timeline["duration"] - seconds
+        if abs(delta) > .08:
+            if shift <= .1 or abs(delta-shift) > .08:
+                raise ValueError("Timeline and source duration differ. Supply an aligned timeline.")
+            from .robot_story import clip_timeline
+            timeline = clip_timeline(timeline, shift, timeline["duration"])
     if beats_mod is None:
         beats_mod = _load_beats_if_present(folder)
 
-    out_dir = folder / "robot2" / "derivatives"
+    out_dir = Path(output_dir).resolve() if output_dir else folder / "robot2" / "derivatives"
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Pick best 15-25s golden-quote window
-    highlight_meta = pick_best_highlight_window(timeline, min_s=min_clip_s, max_s=max_clip_s)
+    from .highlights import verify_tail
+    import soundfile as sf
+    from vagent.tts.base import SR
+    voice_file = folder / "build" / f"voice{tag}.wav"
+    voice = None
+    if voice_file.is_file() and timeline.get("sentences"):
+        samples, rate = sf.read(voice_file, dtype="float32")
+        if rate == SR and samples.ndim == 1:
+            voice = samples
+    timeline = {**timeline, "lang": lang}
+    highlight_meta = pick_best_highlight_window(timeline, min_s=min_clip_s, max_s=max_clip_s, voice=voice)
 
     # 2. Extract clean hero frame (prefer stage_mp4 if present so top area is 100% clutter-free!)
     layout_segments = _load_layout_segments(folder, lang, stage_mp4=stage_mp4)
@@ -693,7 +738,7 @@ def generate_episode_derivatives(
     hero_src = Path(stage_mp4) if has_clean_stage else source_mp4
 
     with tempfile.TemporaryDirectory(prefix="vagent-deriv-") as tmp:
-        hero_frame = extract_hero_stage_frame(hero_src, hero_ts, Path(tmp) / "hero_frame.png")
+        hero_frame = hero_png or extract_hero_stage_frame(hero_src, hero_ts, Path(tmp) / "hero_frame.png")
         covers = render_ctr_cover_variants(
             hero_frame,
             timeline,
@@ -714,6 +759,7 @@ def generate_episode_derivatives(
         cover_png=covers[0],
     )
 
+    highlight_meta["audio_check"] = verify_tail(clip_out, highlight_meta, voice, timeline.get("voice_offset", 0))
     meta_out = out_dir / f"highlight_meta_{lang}.json"
     full_meta = {
         **highlight_meta,
@@ -724,7 +770,9 @@ def generate_episode_derivatives(
         "codec": clip_stats["codec"],
         "elapsed_s": round(time.perf_counter() - t0, 3),
     }
-    meta_out.write_text(json.dumps(full_meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    portable = dict(full_meta, source_mp4=os.path.relpath(source_mp4, out_dir),
+                    highlight_mp4=clip_out.name, covers=[p.name for p in covers])
+    meta_out.write_text(json.dumps(portable, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return full_meta
 
 

@@ -165,7 +165,9 @@ def _align_supplied_en_script(
 
     n_shots = len(zh_shots)
     buckets: list[list[str]] = [[] for _ in range(n_shots)]
-    if len(en_sents) >= n_shots:
+    if len(en_paras) == n_shots:
+        buckets = [[line] for line in en_paras]
+    elif len(en_sents) >= n_shots:
         # Proportional distribution by Chinese shot character weight
         zh_weights = [max(1, len(s["narration"])) for s in zh_shots]
         total_w = float(sum(zh_weights))
@@ -180,15 +182,14 @@ def _align_supplied_en_script(
             buckets[i] = en_sents[sent_idx:target_end]
             sent_idx = target_end
     else:
-        # Fewer English sentences than ZH shots: pack 1:1 and merge extra ZH shots or duplicate cleanly
-        for i, sent in enumerate(en_sents):
-            buckets[min(n_shots - 1, i)].append(sent)
+        # Do not silently repeat the last line to fill missing shots.
+        raise ValueError(f"英文稿只有 {len(en_sents)} 句，请按 {n_shots} 个分镜分段")
 
     aligned = []
     for i, sh in enumerate(zh_shots):
         txt = " ".join(buckets[i]).strip()
         if not txt:
-            txt = en_sents[min(len(en_sents) - 1, i)]
+            raise ValueError(f"第 {i+1} 个英文分镜缺少台词")
         clauses = _extract_clauses(txt, "en")
         aligned.append({
             "id": sh["id"],
@@ -696,19 +697,6 @@ def write_publish_notes(
     return out
 
 
-def _auto_approve_voice_review(folder: Path) -> None:
-    """Verify or mark voice_review_zh.json passed using Vagent's official voice_review checksum contract."""
-    from . import voice_review
-
-    try:
-        voice_review.check(folder)
-        return
-    except ValueError:
-        pass
-    if (folder / "build" / "voice.wav").is_file() and (folder / "timeline.json").is_file():
-        voice_review.mark(folder, "passed")
-
-
 def run_autonomous_director(
     script_text: str,
     out_dir: Path,
@@ -724,6 +712,7 @@ def run_autonomous_director(
     use_llm: bool = True,
     overwrite: bool = False,
     max_chars_per_shot: int = 58,
+    series_item: dict | None = None,
 ) -> dict[str, Any]:
     """Run the full 5-stage Autonomous Director workflow from raw script to finished bilingual MP4s."""
     t0 = time.perf_counter()
@@ -732,23 +721,24 @@ def run_autonomous_director(
 
     # Stage 1: Scaffold base Chinese storyboard + 3D Fast3D beats.py
     print(f"[Director 1/5] Scaffolding storyboard & beats in {out_dir}...", flush=True)
-    scaf = scaffold_episode(
-        script_text,
-        out_dir,
-        title=title,
-        actor=actor,
-        with_beats=True,
-        max_chars_per_shot=max_chars_per_shot,
-        overwrite=overwrite,
-    )
-    sb_path = Path(scaf["storyboard_path"])
+    sb_path = out_dir / "storyboard.json"
+    if not (series_item and sb_path.is_file()):
+        scaf = scaffold_episode(
+            script_text, out_dir, title=title, actor=actor, with_beats=True,
+            max_chars_per_shot=max_chars_per_shot, overwrite=overwrite,
+        )
+        sb_path = Path(scaf["storyboard_path"])
     sb = json.loads(sb_path.read_text(encoding="utf-8"))
-    title_zh = scaf["title"]
-    title_en = title_zh
+    if series_item:
+        sb["episode_number"] = series_item["number"]
+        sb["cover_subtitle"] = series_item["subtitle"]
+        sb_path.write_text(json.dumps(sb, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    title_zh = sb["title"]
+    title_en = sb.get("title_en", title_zh)
 
     # Attach idiomatic spoken English transcreation when `en` is requested
     active_langs = list(langs)
-    if "en" in active_langs:
+    if "en" in active_langs and not (series_item and all(s.get("narration_en") for s in sb["shots"])):
         en_pack = None
         if en_script_text:
             en_pack = _align_supplied_en_script(en_script_text, sb["shots"])
@@ -784,6 +774,8 @@ def run_autonomous_director(
                 sb["script_en"] = str(en_script_path)
             sb_path.write_text(json.dumps(sb, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         else:
+            if active_langs == ["en"]:
+                raise RuntimeError("英文转写不可用，请检查本地转写服务或提供英文稿")
             print("[Director 1/5] English transcreation unavailable offline; continuing with zh only.", flush=True)
             active_langs = [l for l in active_langs if l != "en"]
 
@@ -792,7 +784,7 @@ def run_autonomous_director(
     if beats_path.is_file():
         b_txt = beats_path.read_text(encoding="utf-8")
         overlay_entries = []
-        for lg in active_langs:
+        for lg in (("zh", "en") if series_item else active_langs):
             overlay_entries.append(
                 f'    "{lg}": {{"script": "robot2/manim_sky_{lg}.py", "scene": "SkyExplainFull", '
                 f'"fps": 30, "x": 40, "y": 385, "width": 1000, "height": 600, "alpha": 1.0}},'
@@ -816,7 +808,9 @@ def run_autonomous_director(
     tts_res = _run_python_module("story.render", [str(out_dir), "--stills", "--lang", lang_flag, "--tts", tts])
     if tts_res.returncode != 0:
         raise RuntimeError(f"TTS stage failed ({tts_res.returncode}):\n{tts_res.stderr[-1200:] or tts_res.stdout[-1200:]}")
-    _auto_approve_voice_review(out_dir)
+    if "zh" in active_langs:
+        from . import voice_review
+        voice_review.check(out_dir)
 
     # Stage 3: Semantic 6-Act manim_kit bilingual sky script synthesis
     manim_plans: dict[str, Any] = {}
@@ -841,6 +835,10 @@ def run_autonomous_director(
             f"(attempts={qa_results[lg]['attempts']}, repairs={len(qa_results[lg]['repairs'])})",
             flush=True,
         )
+
+    for lg, result in qa_results.items():
+        if not result["ok"]:
+            raise RuntimeError(f"{lg} 画面预检失败，详见 {result.get('report_path')}，{result['errors']}")
 
     # Stage 5: Fast3D Commercial IP Render + Auto-Derivatives + Optional Clean Archiving
     print(f"[Director 5/5] Rendering Fast3D Commercial IP videos + derivatives (lang={lang_flag})...", flush=True)
@@ -869,19 +867,28 @@ def run_autonomous_director(
             except (OSError, json.JSONDecodeError):
                 pass
 
+    if series_item:
+        for other in {"zh", "en"} - set(active_langs):
+            for parent in (out_dir / "robot2", out_dir):
+                path = parent / "derivatives" / f"highlight_meta_{other}.json"
+                if path.exists():
+                    deriv_summaries[other] = json.loads(path.read_text())
+                    break
     pub_path = write_publish_notes(out_dir, title_zh=title_zh, title_en=title_en, derivatives=deriv_summaries)
 
     archived = False
     if archive:
         cleaner = REPO_ROOT / "skill" / "make-video" / "clean_output.py"
         if cleaner.is_file():
-            c_cmd = [sys.executable, str(cleaner), str(out_dir), "--go"]
+            c_cmd = [sys.executable, str(cleaner), str(out_dir), "--go", "--keep-source"]
             if keep_audio:
                 c_cmd.append("--keep-audio")
             subprocess.run(c_cmd, check=True)
             archived = True
             # Refresh derivative paths after clean_output.py promotes robot2/derivatives -> derivatives/
             for lg, dv in deriv_summaries.items():
+                if dv.get("source_mp4"):
+                    dv["source_mp4"] = str(out_dir / Path(dv["source_mp4"]).name)
                 for key in ("highlight_mp4",):
                     if dv.get(key):
                         cand = out_dir / "derivatives" / Path(dv[key]).name
@@ -900,7 +907,7 @@ def run_autonomous_director(
         tag = "" if lg == "zh" else f"_{lg}"
         p_top = out_dir / f"robot2{tag}_portrait.mp4"
         p_r2 = out_dir / "robot2" / f"robot2{tag}_portrait.mp4"
-        final_p = p_top if p_top.is_file() else p_r2
+        final_p = p_r2 if p_r2.is_file() else p_top
         if final_p.is_file():
             outputs.append(str(final_p))
 
