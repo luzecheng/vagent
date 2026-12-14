@@ -183,6 +183,7 @@ const MIME = {
   '.jpeg': 'image/jpeg',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
+  '.hdr': 'image/vnd.radiance',
 };
 
 function startServer(planPath, glbPath) {

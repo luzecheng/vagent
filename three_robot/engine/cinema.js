@@ -8,6 +8,8 @@ const STOCK = {
   morning_metropolis: [0xffd5a2, 0xffcf8e, 0xdcb595, .072, .60],
   rainy_metropolis:   [0x9de1ff, 0xff927b, 0x54589a, .14, .72],
   midnight_forest:    [0xaccfff, 0x82daff, 0x274362, .15, .51],
+  midnight_road_real: [0xffb358, 0x9ac6ff, 0x1a1410, .00, .24],
+  lakeside_pier_real: [0xffd5a0, 0xffb866, 0x261810, .00, .20],
   warm_atelier:       [0xffcf97, 0xffad55, 0x995137, .14, .60],
   zen_ink_pavilion:   [0xe0f2ea, 0xffdfaa, 0x568a89, .12, .35],
   quantum_vault:      [0xb3ddff, 0x649fff, 0x284591, .14, .47],
@@ -232,7 +234,8 @@ export function createCinema({scene, camera, renderer, stageWorld, plan, robotOb
   const {keyLight,moonRim,hemi} = lights;
   const ground = showActor ? groundRig(scene, robotObj, keyLight, renderer, stageWorld) : null;
   finishCeramic(robotObj,edge);
-  const dress = theme === "cloud_observatory" ? () => {} : dressSet(stageWorld.group, theme);
+  const skipDress = theme === "cloud_observatory" || theme === "lakeside_golden" || theme === "lakeside_cobalt" || theme.endsWith("_real") || theme === "real_plate";
+  const dress = skipDress ? () => {} : dressSet(stageWorld.group, theme);
   const initial = [keyLight, moonRim, hemi].map(l => ({
     pos:l.position.clone(), color:l.color.clone(), power:l.intensity,
   }));

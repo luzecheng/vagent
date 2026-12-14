@@ -11,6 +11,8 @@
  *   - Subtle drifting golden fireflies & soft cinema edge vignette
  */
 import { createObservatory } from './observatory.js';
+import { createLakesideWorldStage3D } from './lakeside_world.js';
+import { createRealPlateStage3D, isRealPlateTheme } from './real_plate_world.js';
 import * as THREE from '../node_modules/three/build/three.module.js';
 import {
   createBioHorizonStage3D,
@@ -633,8 +635,14 @@ const FOREST_WORLD_PRESETS = {
   },
 };
 
-export function createMidnightStage3D(scene, plan) {
+export function createMidnightStage3D(scene, plan, renderer = null) {
   const theme = String((plan && plan.world_theme) || 'midnight_forest').toLowerCase();
+  if (theme === 'lakeside_golden' || theme === 'lakeside_cobalt') {
+    return createLakesideWorldStage3D(scene, plan, renderer);
+  }
+  if (isRealPlateTheme(theme)) {
+    return createRealPlateStage3D(scene, plan, renderer);
+  }
   if (theme === 'cloud_observatory') return createObservatory(scene, plan);
   if (theme === 'quantum_vault') {
     return createQuantumVaultStage3D(scene, plan);

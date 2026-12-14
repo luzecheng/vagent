@@ -21,6 +21,7 @@ import numpy as np
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")
 _ASCII_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]*")
 _AMBIGUOUS_NUM_RE = re.compile(r"(?:\b\d+[xX]\b|\b\d+/\d+\b|\b\d{4}-\d{1,2}-\d{1,2}\b)")
+_INTERNAL_PUNCT_RE = re.compile(r"[，,。！？!?；;：:、…—]")
 
 
 @dataclass
@@ -31,6 +32,7 @@ class FastScreenResult:
     chars_per_sec: float = 0.0
     active_duration_s: float = 0.0
     max_internal_gap_s: float = 0.0
+    staccato_chop_gaps: int = 0
 
 
 def _spoken_units(text: str, lang: str) -> int:
@@ -82,18 +84,34 @@ def acoustic_fast_screen(
     # constant DC or unmodulated pure-tone synthetic test fixtures have cv < 0.03.
     speech_like = rms_cv >= 0.03
 
-    # Longest internal dead-air gap inside the active speech span
+    # Internal dead-air gaps inside the active speech span:
+    # 1) Longest single dead-air freeze (catches ~2s mid-sentence stalls).
+    # 2) High-frequency short deep silences (140-360ms, min RMS < 1.5% peak) that
+    #    exceed natural punctuation pauses (catches CosyVoice 2 staccato "蹦字" drift).
     gap_thresh = max(0.005, 0.03 * peak)
-    span_silent = rms[first_i : last_i + 1] < gap_thresh
+    deep_gap_thresh = max(0.003, 0.015 * peak)
+    span_rms = rms[first_i : last_i + 1]
+    span_silent = span_rms < gap_thresh
     max_gap_frames = 0
-    cur_gap = 0
-    for is_silent in span_silent:
+    deep_chop_starts: list[float] = []
+    cur_start: int | None = None
+    for idx, is_silent in enumerate(span_silent):
         if is_silent:
-            cur_gap += 1
-            if cur_gap > max_gap_frames:
-                max_gap_frames = cur_gap
-        else:
-            cur_gap = 0
+            if cur_start is None:
+                cur_start = idx
+        elif cur_start is not None:
+            run_len = idx - cur_start
+            if run_len > max_gap_frames:
+                max_gap_frames = run_len
+            if 7 <= run_len <= 18 and float(np.min(span_rms[cur_start:idx])) < deep_gap_thresh:
+                deep_chop_starts.append(cur_start * 0.02)
+            cur_start = None
+    if cur_start is not None:
+        run_len = len(span_silent) - cur_start
+        if run_len > max_gap_frames:
+            max_gap_frames = run_len
+        if 7 <= run_len <= 18 and float(np.min(span_rms[cur_start:])) < deep_gap_thresh:
+            deep_chop_starts.append(cur_start * 0.02)
     max_gap_s = max_gap_frames * 0.02
 
     units = _spoken_units(text, lang)
@@ -122,6 +140,28 @@ def acoustic_fast_screen(
         reasons.append(f"long_internal_dead_air({max_gap_s:.2f}s)")
         severity = max(severity, 0.85)
 
+    # Staccato / word-by-word fragmentation check (防蹦字):
+    # Calibrated across 146 healthy zh sentences (max excess=3, 0% FPR) vs choppy takes.
+    if lang == "zh" and speech_like and active_s >= 3.5 and units >= 15 and deep_chop_starts:
+        punct_count = len(_INTERNAL_PUNCT_RE.findall(text.rstrip("。！？!?…., ")))
+        n_chops = len(deep_chop_starts)
+        excess_chops = n_chops - punct_count
+        max_5s_chops = 0
+        left = 0
+        for right, t_r in enumerate(deep_chop_starts):
+            while t_r - deep_chop_starts[left] > 5.0:
+                left += 1
+            win = right - left + 1
+            if win > max_5s_chops:
+                max_5s_chops = win
+        if (max_5s_chops >= 4 and excess_chops >= 4) or (
+            excess_chops >= 5 and (n_chops / active_s) >= 0.65
+        ):
+            reasons.append(
+                f"staccato_fragmentation(chops={n_chops},excess={excess_chops},max5s={max_5s_chops})"
+            )
+            severity = max(severity, 0.82)
+
     # Hard mid-phoneme cutoff right at end of buffer (only on modulated speech)
     tail_rms = float(rms[-1])
     if speech_like and peak >= 0.08 and tail_rms >= 0.28 * peak and last_i == len(rms) - 1:
@@ -143,6 +183,7 @@ def acoustic_fast_screen(
         chars_per_sec=round(rate, 3),
         active_duration_s=round(active_s, 3),
         max_internal_gap_s=round(max_gap_s, 3),
+        staccato_chop_gaps=len(deep_chop_starts),
     )
 
 

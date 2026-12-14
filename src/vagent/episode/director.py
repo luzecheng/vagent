@@ -496,12 +496,14 @@ def generate_manim_sky_script(
     *,
     lang: str = "zh",
     title: str = "",
+    frameless: bool = True,
 ) -> dict[str, Any]:
     """Generate a compile-verified, Whisper-synced 6-act ``robot2/manim_sky_<lang>.py`` using manim_kit."""
     folder = Path(folder).resolve()
     duration = max(4.0, float(timeline.get("duration") or 0.0))
     acts = plan_six_acts(timeline, lang=lang, title=title)
-    panel_in_t = 1.55
+    panel_in_t = 5.95 if frameless else 1.55
+    panel_style = "frameless" if frameless else "soft"
 
     header = [
         f'"""Auto-directed 6-Act Manim Sky Stage ({lang}, {duration:.2f}s) built with manim_kit."""',
@@ -538,7 +540,7 @@ def generate_manim_sky_script(
         f"    DURATION = {duration + 0.10:.2f}",
         "",
         "    def construct(self) -> None:",
-        f"        self.fade_in_panel(at={panel_in_t:.2f}, run_time=0.45, ambient_dust=False)",
+        f'        self.fade_in_panel(at={panel_in_t:.2f}, run_time=0.45, style="{panel_style}", ambient_dust=False)',
         "",
     ]
 
@@ -585,7 +587,7 @@ def run_qa_self_heal(
     folder: Path,
     lang: str,
     *,
-    actor: str = "three3d",
+    actor: str = "cycles_lakeside",
     max_attempts: int = 2,
     use_llm_repair: bool = False,
 ) -> dict[str, Any]:
@@ -705,7 +707,7 @@ def run_autonomous_director(
     en_script_text: str | None = None,
     langs: tuple[str, ...] = ("zh", "en"),
     tts: str = "final",
-    actor: str = "three3d",
+    actor: str = "cycles_lakeside",
     fast_hook: bool = True,
     archive: bool = False,
     keep_audio: bool = True,
@@ -779,27 +781,37 @@ def run_autonomous_director(
             print("[Director 1/5] English transcreation unavailable offline; continuing with zh only.", flush=True)
             active_langs = [l for l in active_langs if l != "en"]
 
-    # Ensure beats.py enables Fast3D full stage, optional FAST_HOOK, and bespoke 6-act MANIM_SKY_OVERLAY
+    # Ensure beats.py enables optional FAST_HOOK and bespoke 6-act MANIM_SKY_OVERLAY
     beats_path = out_dir / "robot2" / "beats.py"
     if beats_path.is_file():
         b_txt = beats_path.read_text(encoding="utf-8")
+        is_cycles = str(actor).lower() == "cycles_lakeside"
+        sky_fps = 20 if is_cycles else 30
+        sky_y = 125 if is_cycles else 385
+        sky_h = 580 if is_cycles else 600
         overlay_entries = []
         for lg in (("zh", "en") if series_item else active_langs):
             overlay_entries.append(
                 f'    "{lg}": {{"script": "robot2/manim_sky_{lg}.py", "scene": "SkyExplainFull", '
-                f'"fps": 30, "x": 40, "y": 385, "width": 1000, "height": 600, "alpha": 1.0}},'
+                f'"fps": {sky_fps}, "x": 40, "y": {sky_y}, "width": 1000, "height": {sky_h}, "alpha": 1.0}},'
             )
         overlay_block = (
-            "THREE3D_PACE = True\n"
+            f"THREE3D_PACE = {not is_cycles}\n"
             f"FAST_HOOK = {bool(fast_hook)}\n"
             "MANIM_AUTO = False\n"
-            "MANIM_DIAGRAM_FPS = 30\n"
+            f"MANIM_DIAGRAM_FPS = {sky_fps}\n"
             "MANIM_SKY_OVERLAY = {\n"
             + "\n".join(overlay_entries)
             + "\n}"
         )
         if "MANIM_SKY_OVERLAY" not in b_txt:
-            b_txt = b_txt.replace("THREE3D_PACE = True", overlay_block, 1)
+            anchor = f"THREE3D_PACE = {not is_cycles}"
+            if anchor in b_txt:
+                b_txt = b_txt.replace(anchor, overlay_block, 1)
+            elif "THREE3D_PACE = True" in b_txt:
+                b_txt = b_txt.replace("THREE3D_PACE = True", overlay_block, 1)
+            else:
+                b_txt = b_txt + "\n" + overlay_block + "\n"
             beats_path.write_text(b_txt, encoding="utf-8")
 
     # Stage 2: TTS synthesis + Whisper timing alignment
@@ -823,6 +835,7 @@ def run_autonomous_director(
             tl_data,
             lang=lg,
             title=title_zh if lg == "zh" else title_en,
+            frameless=(str(actor).lower() == "cycles_lakeside"),
         )
 
     # Stage 4: Automated --qa-frames visual self-check & self-healing loop

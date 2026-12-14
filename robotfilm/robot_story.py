@@ -2842,9 +2842,10 @@ def main(argv=None):
                     help="optional source-timeline start in seconds for a local short render")
     ap.add_argument("--director-strategy-dispatch", action=argparse.BooleanOptionalAction, default=True,
                     help="dispatch the local Visual Director strategy to renderers (default: enabled)")
-    ap.add_argument("--actor", choices=["auto", "2d", "three3d"], default="auto",
-                    help="robot actor renderer: auto (respects beats.ACTOR, default three3d), 2d (legacy Cairo puppet), "
-                         "or three3d (Three.js 3D commercial IP robot with audio-driven visor & semantic gestures)")
+    ap.add_argument("--actor", choices=["auto", "2d", "three3d", "cycles_lakeside"], default="auto",
+                    help="robot actor renderer: auto (respects beats.ACTOR, default cycles_lakeside), "
+                         "cycles_lakeside (100%% Blender Cycles unbroken lakeside stone-skipping + talking pier), "
+                         "three3d (Three.js 3D stage), or 2d (legacy Cairo puppet)")
     ap.add_argument("--render-mode", choices=["auto", "fast3d", "cairo"], default="auto",
                     help="compositing pipeline: auto (uses fast3d for three3d unless beats.THREE3D_FULL_STAGE=False), "
                          "fast3d (unified Three.js 3D midnight stage + FFmpeg hardware fast compose), "
@@ -2981,13 +2982,13 @@ def _render(folder, args):
             except (OSError, json.JSONDecodeError):
                 pass
         actor_opt = str(getattr(args, "actor", "auto") or "auto").lower()
-        actor_mode = str(getattr(beats, "ACTOR", "three3d") or "three3d").lower() if actor_opt == "auto" else actor_opt
+        actor_mode = str(getattr(beats, "ACTOR", "cycles_lakeside") or "cycles_lakeside").lower() if actor_opt == "auto" else actor_opt
         render_mode_opt = str(getattr(args, "render_mode", "auto") or "auto").lower()
         use_fast3d = (
-            actor_mode == "three3d"
+            actor_mode in {"three3d", "cycles_lakeside"}
             and (
                 render_mode_opt == "fast3d"
-                or (render_mode_opt == "auto" and bool(getattr(beats, "THREE3D_FULL_STAGE", True)))
+                or (render_mode_opt == "auto" and (actor_mode == "cycles_lakeside" or bool(getattr(beats, "THREE3D_FULL_STAGE", True))))
             )
         )
         if args.qa_frames:
@@ -3177,7 +3178,29 @@ def _render(folder, args):
                     bg_mode = "unified"
 
             actor_overlay_spec: dict[str, Any] | None = None
-            if bg_mode in {"bg_only", "decoupled"}:
+            opening_headline_ov: dict[str, Any] | None = None
+            is_cycles_lakeside = actor_mode == "cycles_lakeside"
+            if is_cycles_lakeside:
+                from .blender_cycles_episode import mix_hook_sfx_into_audio, prepare_cycles_lakeside_stage
+
+                cycles_res = prepare_cycles_lakeside_stage(
+                    folder, tl, beats, lang, W, H, source_voice,
+                    fps=fps,
+                    clip_start=0.0,
+                    duration=render_duration,
+                )
+                stage_mp4 = cycles_res["mp4"]
+                if cycles_res.get("sfx_wav") and Path(cycles_res["sfx_wav"]).is_file():
+                    mixed_with_hook = folder / "build" / f"robot2_{lang}_with_hook_sfx.wav"
+                    final = mix_hook_sfx_into_audio(
+                        final, Path(cycles_res["sfx_wav"]), mixed_with_hook, duration=render_duration
+                    )
+                if cycles_res.get("headline_mov") and Path(cycles_res["headline_mov"]).is_file():
+                    opening_headline_ov = {
+                        "path": str(cycles_res["headline_mov"]),
+                        "duration": float(cycles_res.get("hook_duration", 4.5)) + 0.05,
+                    }
+            elif bg_mode in {"bg_only", "decoupled"}:
                 print(f"rendering decoupled pure 3D World Background ({lang}, {W}x{H}@{fps}fps, mode={bg_mode})...", flush=True)
                 bg_res = prepare_world_background_mp4(
                     folder, tl, beats, lang, W, H, source_voice,
@@ -3241,6 +3264,8 @@ def _render(folder, args):
                 closing_fade=bool(getattr(beats, "CLOSING_FADE", True)),
                 fast_hook=use_fast_hook,
                 actor_overlay=actor_overlay_spec,
+                opening_headline_overlay=opening_headline_ov,
+                skip_hero_broll=is_cycles_lakeside,
             )
             print(
                 f"fast3d compose {lang}: codec={fast_stats['codec']}, subs={fast_stats['unique_sub_cues']} cues, "

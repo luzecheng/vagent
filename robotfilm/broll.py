@@ -94,6 +94,7 @@ HERO_BROLL_PROVIDERS: tuple[str, ...] = (
     "seedance",
     "wan_local",
     "local_clip",
+    "blender_physics",
     "procedural",
 )
 
@@ -230,6 +231,9 @@ class HeroBrollRequest:
     slot: str = "opening_hook"
     local_path: str | None = None
     seed: int | None = None
+    physics_scene: str | None = None
+    scene_params: dict[str, Any] | None = None
+    samples: int | None = None
 
 
 class HeroBrollProvider:
@@ -954,6 +958,57 @@ class ProceduralHeroProvider(HeroBrollProvider):
         return {"provider": self.name, "backend": "ffmpeg_fallback", "video": str(out_mp4)}
 
 
+class BlenderPhysicsProvider(HeroBrollProvider):
+    """Deterministic local Blender Cycles 3D physics Hero B-Roll renderer (zero API cost)."""
+
+    name = "blender_physics"
+
+    def __init__(self, *, blender_bin: str | None = None, samples: int | None = None) -> None:
+        self.blender_bin = blender_bin
+        self.samples = samples
+
+    def is_configured(self) -> bool:
+        from .blender_physics_broll import resolve_blender_bin
+
+        return resolve_blender_bin(self.blender_bin) is not None
+
+    def build_payload(self, req: HeroBrollRequest) -> dict[str, Any]:
+        from .blender_physics_broll import DEFAULT_BLENDER_SAMPLES, infer_physics_scene
+
+        scene_name = req.physics_scene or infer_physics_scene(req.prompt, req.world_theme)
+        return {
+            "provider": self.name,
+            "scene": scene_name,
+            "duration": clamp_hero_duration(req.duration),
+            "width": int(req.width),
+            "height": int(req.height),
+            "fps": int(req.fps),
+            "aspect_ratio": req.aspect_ratio,
+            "world_theme": req.world_theme,
+            "samples": int(req.samples or self.samples or DEFAULT_BLENDER_SAMPLES),
+            "scene_params": dict(req.scene_params or {}),
+        }
+
+    def generate(self, req: HeroBrollRequest, out_mp4: Path) -> dict[str, Any]:
+        from .blender_physics_broll import render_blender_physics_clip
+
+        if not self.is_configured():
+            raise RuntimeError("BlenderPhysicsProvider requires a local Blender installation")
+        payload = self.build_payload(req)
+        return render_blender_physics_clip(
+            out_mp4,
+            scene=payload["scene"],
+            width=payload["width"],
+            height=payload["height"],
+            fps=payload["fps"],
+            duration=payload["duration"],
+            world_theme=payload["world_theme"],
+            samples=payload["samples"],
+            scene_params=payload["scene_params"],
+            blender_bin=self.blender_bin,
+        )
+
+
 def get_hero_broll_provider(name: str, **kwargs: Any) -> HeroBrollProvider:
     """Instantiate a Hero B-Roll provider adapter by canonical name."""
     key = (name or "auto").strip().lower()
@@ -967,6 +1022,8 @@ def get_hero_broll_provider(name: str, **kwargs: Any) -> HeroBrollProvider:
         return WanLocalProvider(**kwargs)
     if key == "local_clip":
         return LocalClipProvider()
+    if key == "blender_physics":
+        return BlenderPhysicsProvider(**kwargs)
     if key == "procedural":
         return ProceduralHeroProvider(**kwargs)
     raise ValueError(f"Unknown Hero B-Roll provider: {name!r} (expected one of {HERO_BROLL_PROVIDERS})")
@@ -1248,7 +1305,11 @@ def prepare_hero_broll_slots(
             cand = Path(folder) / str(local_clip)
             local_clip = str(cand) if cand.is_file() else str(local_clip)
 
-        preferred_provider = str(spec.get("provider") or "auto")
+        physics_scene = spec.get("physics_scene")
+        scene_params = dict(spec.get("scene_params") or {})
+        samples = spec.get("samples")
+
+        preferred_provider = str(spec.get("provider") or ("blender_physics" if physics_scene else "auto"))
         provider = resolve_hero_provider(
             preferred_provider,
             local_path=str(local_clip) if local_clip else None,
@@ -1256,16 +1317,22 @@ def prepare_hero_broll_slots(
         if isinstance(provider, ProceduralHeroProvider) and use_ffmpeg_fallback:
             provider = ProceduralHeroProvider(use_ffmpeg_fallback=True)
 
+        cache_payload: dict[str, Any] = {
+            "provider": provider.name,
+            "prompt": prompt_bundle["prompt"],
+            "duration": dur,
+            "size": f"{width}x{height}@{fps}",
+            "local": str(local_clip or ""),
+            "world_theme": prompt_bundle["world_theme"],
+        }
+        if provider.name == "blender_physics" or physics_scene:
+            cache_payload["physics_scene"] = str(physics_scene or "")
+            cache_payload["scene_params"] = scene_params
+            cache_payload["samples"] = samples
+
         cache_key = hashlib.sha256(
             json.dumps(
-                {
-                    "provider": provider.name,
-                    "prompt": prompt_bundle["prompt"],
-                    "duration": dur,
-                    "size": f"{width}x{height}@{fps}",
-                    "local": str(local_clip or ""),
-                    "world_theme": prompt_bundle["world_theme"],
-                },
+                cache_payload,
                 sort_keys=True,
                 ensure_ascii=False,
             ).encode("utf-8")
@@ -1287,22 +1354,27 @@ def prepare_hero_broll_slots(
                 slot=slot_name,
                 local_path=str(local_clip) if local_clip else None,
                 seed=spec.get("seed"),
+                physics_scene=str(physics_scene) if physics_scene else None,
+                scene_params=scene_params or None,
+                samples=int(samples) if samples is not None else None,
             )
             gen_meta = provider.generate(req, out_mp4)
 
         overlay_path: str | None = None
-        headline = str(spec.get("headline") or "").strip()
+        headline = str((spec.get("headline_en") if lang == "en" else None) or spec.get("headline") or "").strip()
+        eyebrow = str((spec.get("eyebrow_en") if lang == "en" else None) or spec.get("eyebrow") or "")
+        subtitle = str((spec.get("subtitle_en") if lang == "en" else None) or spec.get("subtitle") or "")
         if headline and not use_ffmpeg_fallback:
             ov_hash = hashlib.sha256(
-                f"{headline}|{spec.get('eyebrow','')}|{spec.get('subtitle','')}|{dur}|{width}x{height}".encode("utf-8")
+                f"{lang}|{headline}|{eyebrow}|{subtitle}|{dur}|{width}x{height}".encode("utf-8")
             ).hexdigest()[:12]
             ov_mov = hero_dir / f"{slot_name}_headline_{ov_hash}.mov"
             if not (ov_mov.is_file() and ov_mov.stat().st_size > 1024):
                 render_hero_headline_overlay(
                     headline,
                     ov_mov,
-                    eyebrow=str(spec.get("eyebrow") or ""),
-                    subtitle=str(spec.get("subtitle") or ""),
+                    eyebrow=eyebrow,
+                    subtitle=subtitle,
                     width=width,
                     height=height,
                     duration=dur,

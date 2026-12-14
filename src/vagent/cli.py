@@ -142,7 +142,7 @@ def main(argv=None) -> int:
     ep_scaf.add_argument("--en-script", type=Path, help="optional English script .txt/.md path to align 1:1 with zh shots")
     ep_scaf.add_argument("--out", type=Path, help="target episode directory (default output/YYYY-MM-DD_<title>)")
     ep_scaf.add_argument("--title", help="override episode title")
-    ep_scaf.add_argument("--actor", choices=["three3d", "2d"], default="three3d")
+    ep_scaf.add_argument("--actor", choices=["cycles_lakeside", "three3d", "2d"], default="cycles_lakeside")
     ep_scaf.add_argument("--max-chars", type=int, default=58, help="target max characters per shot")
     ep_scaf.add_argument("--no-beats", action="store_true", help="skip generating robot2/beats.py")
     ep_scaf.add_argument("--overwrite", action="store_true", help="overwrite existing storyboard.json")
@@ -169,7 +169,7 @@ def main(argv=None) -> int:
     ep_hook.add_argument("folder", type=Path, help="scaffolded episode folder")
     ep_hook.add_argument("--choice", choices=["original", "1", "2", "3"], required=True,
                          help="original (verbatim source) or hook variant 1 / 2 / 3")
-    ep_hook.add_argument("--actor", choices=["three3d", "2d"], default="three3d")
+    ep_hook.add_argument("--actor", choices=["cycles_lakeside", "three3d", "2d"], default="cycles_lakeside")
     ep_hook.add_argument("--max-chars", type=int, default=58, help="target max characters per shot")
     ep_hook.add_argument("--no-beats", action="store_true", help="skip rewriting robot2/beats.py")
     ep_hook.add_argument("--hook-llm", action="store_true", help="regenerate hook variants with local CLI LLM if needed")

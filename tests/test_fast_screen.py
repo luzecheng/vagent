@@ -96,3 +96,68 @@ def test_precheck_tts_text_flags_mixed_english_and_ambiguous_multipliers():
     assert all(h["shot_id"] == 2 and h["code"] == "TTS001" for h in hints)
     assert any("中英混排" in h["message"] for h in hints)
     assert any("3x" in h["message"] for h in hints)
+
+
+def test_fast_screen_catches_staccato_fragmentation_and_allows_natural_pauses():
+    text = (
+        "人工智能真正令人兴奋的地方，不只是它能够告诉我们已经知道的答案，"
+        "而是它有可能帮助我们找到那些人类还不知道的答案。"
+    )  # 53 Han chars, only 2 internal commas
+
+    # Staccato take: 8 deep 200ms silences splitting speech into 0.7-1.0s fragments
+    chunks = []
+    for _ in range(8):
+        chunks.append(_speech_like(0.85))
+        chunks.append(np.zeros(int(0.20 * SR), dtype=np.float32))
+    chunks.append(_speech_like(1.0))
+    staccato = np.concatenate(chunks)
+    res_bad = acoustic_fast_screen(staccato, SR, text, "zh")
+    assert res_bad.ok is False
+    assert any("staccato_fragmentation" in r for r in res_bad.reasons)
+    assert res_bad.staccato_chop_gaps >= 7
+
+    # Healthy take: only 2 natural 240ms comma pauses matching the 2 commas in text
+    healthy = np.concatenate([
+        _speech_like(3.2),
+        np.zeros(int(0.24 * SR), dtype=np.float32),
+        _speech_like(3.4),
+        np.zeros(int(0.24 * SR), dtype=np.float32),
+        _speech_like(3.4),
+    ])
+    res_ok = acoustic_fast_screen(healthy, SR, text, "zh")
+    assert res_ok.ok is True
+    assert res_ok.reasons == []
+
+    # List sentence with 5 explicit commas/enumeration pauses should NOT false-positive
+    list_text = "如果把这种能力应用于医学、物理学、材料科学、生命科学，以及能源领域呢？"
+    list_chunks = []
+    for _ in range(5):
+        list_chunks.append(_speech_like(1.1))
+        list_chunks.append(np.zeros(int(0.22 * SR), dtype=np.float32))
+    list_chunks.append(_speech_like(1.1))
+    res_list = acoustic_fast_screen(np.concatenate(list_chunks), SR, list_text, "zh")
+    assert res_list.ok is True
+    assert res_list.reasons == []
+
+
+def test_split_zh_clause_for_fluency_balances_long_sentence_and_skips_short():
+    short = "复利就是让过去积累的成果成为下一次增长的基础。"
+    assert narration._split_zh_clause_for_fluency(short) is None
+
+    long_comma = (
+        "人工智能真正令人兴奋的地方，不只是它能够告诉我们已经知道的答案，"
+        "而是它有可能帮助我们找到那些人类还不知道的答案。"
+    )
+    res = narration._split_zh_clause_for_fluency(long_comma)
+    assert res is not None
+    part_a, part_b, pause_s = res
+    assert part_a == "人工智能真正令人兴奋的地方，不只是它能够告诉我们已经知道的答案，"
+    assert part_b == "而是它有可能帮助我们找到那些人类还不知道的答案。"
+    assert pause_s == 0.22
+
+    # Stitch helper preserves non-empty smooth audio and matches loudness
+    stitched = narration._trim_and_stitch_clauses(_speech_like(3.0, amp=0.25), _speech_like(2.5, amp=0.18), pause_s)
+    assert stitched.ndim == 1
+    assert len(stitched) > int(5.0 * SR)
+
+

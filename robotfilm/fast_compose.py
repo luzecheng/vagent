@@ -1051,7 +1051,17 @@ def extract_cover_artwork(
     """Generate a crisp 1080x1920 cover thumbnail by compositing cover_overlay.png onto frame 0 of stage_mp4."""
     out_cover_png = Path(out_cover_png)
     out_cover_png.parent.mkdir(parents=True, exist_ok=True)
-    if cover_info and Path(cover_info["path"]).is_file():
+    if opening_headline_overlay and Path(opening_headline_overlay["path"]).is_file():
+        hl_dur = float(opening_headline_overlay.get("duration", 4.55))
+        cmd.extend(["-i", str(opening_headline_overlay["path"])])
+        hl_idx = next_idx
+        next_idx += 1
+        chains.append(f"[{hl_idx}:v]fps={fps},format=rgba[hl_ov]")
+        chains.append(
+            f"[{cur_v}][hl_ov]overlay=0:0:enable='between(t,0,{hl_dur:.3f})':eof_action=pass:format=auto[v_hl]"
+        )
+        cur_v = "v_hl"
+    elif cover_info and Path(cover_info["path"]).is_file():
         cmd = [
             "ffmpeg", "-v", "error", "-y",
             "-i", str(stage_mp4),
@@ -1223,6 +1233,7 @@ def build_fast3d_ffmpeg_cmd(
     layout_clip_start: float | None = None,
     closing_fade: bool = True,
     use_videotoolbox: bool | None = None,
+    opening_headline_overlay: dict[str, Any] | None = None,
 ) -> tuple[list[str], str]:
     """Assemble the single-pass FFmpeg filter_complex command for Fast3D stage compositing."""
     use_vt = has_h264_videotoolbox() if use_videotoolbox is None else bool(use_videotoolbox)
@@ -1412,7 +1423,17 @@ def build_fast3d_ffmpeg_cmd(
                 cur_v = pip_out
 
     # 2. Optional Cairo golden hero cover overlay with smooth alpha fade-out
-    if cover_info and Path(cover_info["path"]).is_file():
+    if opening_headline_overlay and Path(opening_headline_overlay["path"]).is_file():
+        hl_dur = float(opening_headline_overlay.get("duration", 4.55))
+        cmd.extend(["-i", str(opening_headline_overlay["path"])])
+        hl_idx = next_idx
+        next_idx += 1
+        chains.append(f"[{hl_idx}:v]fps={fps},format=rgba[hl_ov]")
+        chains.append(
+            f"[{cur_v}][hl_ov]overlay=0:0:enable='between(t,0,{hl_dur:.3f})':eof_action=pass:format=auto[v_hl]"
+        )
+        cur_v = "v_hl"
+    elif cover_info and Path(cover_info["path"]).is_file():
         cover_end = float(cover_info["end"])
         fade_start = float(cover_info["fade_start"])
         fade_dur = float(cover_info["fade_dur"])
@@ -1499,6 +1520,8 @@ def compose_fast3d_mp4(
     fast_hook: bool = False,
     layout_segments: list[dict[str, Any]] | None = None,
     actor_overlay: dict[str, Any] | None = None,
+    opening_headline_overlay: dict[str, Any] | None = None,
+    skip_hero_broll: bool = False,
 ) -> dict[str, Any]:
     """Run the full Fast3D compositing stage (Cairo cover + Cairo subtitles + single FFmpeg HW mux)."""
     t0 = time.perf_counter()
@@ -1529,7 +1552,7 @@ def compose_fast3d_mp4(
     # Optional plugins declared on episode beats.py: HERO_BROLL (4s GenAI Hero slot) & EVIDENCE_CARDS (Vox cards)
     beats_mod = getattr(film, "ep", None) or getattr(film, "beats", None)
     ep_folder = Path(getattr(film, "folder", out_mp4.resolve().parent.parent))
-    hero_specs = getattr(beats_mod, "HERO_BROLL", None) if beats_mod is not None else None
+    hero_specs = None if skip_hero_broll else (getattr(beats_mod, "HERO_BROLL", None) if beats_mod is not None else None)
     if hero_specs:
         try:
             from .broll import prepare_hero_broll_slots
@@ -1626,7 +1649,7 @@ def compose_fast3d_mp4(
             seg_clip_offset,
             cover_end=float(cover_info["end"]) if cover_info else None,
         )
-        video_cover_info = None if has_opening_editorial else cover_info
+        video_cover_info = None if (has_opening_editorial or opening_headline_overlay) else cover_info
 
         sub_info = render_subtitle_stream(
             film,
@@ -1664,6 +1687,7 @@ def compose_fast3d_mp4(
             layout_segments=resolved_segments,
             layout_clip_start=seg_clip_offset,
             closing_fade=closing_fade,
+            opening_headline_overlay=opening_headline_overlay,
         )
         res = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if res.returncode != 0 and codec == "h264_videotoolbox":
@@ -1688,6 +1712,7 @@ def compose_fast3d_mp4(
                 layout_clip_start=seg_clip_offset,
                 closing_fade=closing_fade,
                 use_videotoolbox=False,
+                opening_headline_overlay=opening_headline_overlay,
             )
             subprocess.run(cmd_fb, check=True)
         elif res.returncode != 0:

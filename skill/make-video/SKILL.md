@@ -10,13 +10,13 @@ never upload, post or publish anything, and never send the videos anywhere.
 
 **Automatic script routing (default across all agents)**:
 - **VAgent Animation Studio** → full-screen 3D animated stories (动画工作室、3D 故事动画、like Oliver and the little robot). This takes priority for story animation requests even when dialogue is present. Leave explicit Robot and Route B requests on their respective paths.
-- **Single-speaker knowledge / commentary / news scripts** → **Robot** (Prop-Free 3D Ceramic Robot + Bespoke Below-the-Moon Manim/HTML5 Sky Stage, hard-locked default).
+- **Single-speaker knowledge / commentary / news scripts** → **Robot (`ACTOR = "cycles_lakeside"`, hard-locked default)**: 100% Full-Episode Blender Cycles Lakeside Cinema (**4.5s stone-skipping hook → unbroken camera glide onto the exact same cedar lakeside pier → audio-driven OLED lip-sync, dynamic eye gaze & 22-DOF full-body semantic TED-talk acting synced to spoken subtitles, with non-persistent Cycles + automated black-water guard**) + **100% Frameless (`无灰框`, zero gray panel/box) transparent Manim sky animations (≥80% pure living motion diagrams, `y=125, 1000×580, fps=20`)** + anti-staccato bilingual ZH/EN voiceover. Legacy Three.js midnight road stage remains opt-in via `--actor three3d`.
 - **Two-character dialogue story scripts** (lines prefixed with 2+ speaking roles such as `妈妈：` / `小明：` / `儿子：` or `Mom:` / `Son:`) → **Dialogue / Route B Hybrid** (dual-voice cast + Three.js 3D Storybook opening → `xfade` → full-screen Manim explanation, zero Robot host).
 - **`～GRACE`** (`~GRACE` / `GRACE`), **Story** (`一笔`), and **Classic** (`经典版`) are opt-in/legacy: use them only when explicitly requested. Whiteboard has no code.
 
 | Style | When | Output |
 |---|---|---|
-| **Robot** (default for monologue/knowledge scripts) | all single-speaker scripts, unless the user asks otherwise | **Fast3D Full 3D Midnight Stage + Ceramic-White Commercial IP Protagonist (`ACTOR = "three3d"`, `THREE3D_FULL_STAGE = True`, default)** rendered in one GPU WebGL pass + Apple Silicon `h264_videotoolbox` single-pass compositor (~40+ fps, zero PNG cache bloat): luminous sRGB indigo-to-plum twilight sky, procedural fBm moonlit clouds, 3-layer alpine mountains with valley mist & lush pine hills, wet-asphalt reflections, side-offset warm 3D volumetric streetlamps casting real golden light onto the pearl-white ceramic IP robot, always-forward zero-neck-twist road strolling, subtitle-driven semantic gestures (`compare_ab`, `think_temple`, `sky_guide`, `count_steps`, `heart_sincere`), optional 0.3s viral `--fast-hook` opening, auto-generated `derivatives/` (15–25s highlight clip + 2 high-CTR covers), **NO 9-grid ground props** (`PROPS = []`), and a **mandatory bespoke below-the-moon transparent Manim sky stage** (`robot2/manim_sky_zh.py` & `manim_sky_en.py`, `1000×600` at `x=40, y=385`) synced to `timeline*.json`. One-command autonomous mode: `vagent episode scaffold <script> --auto`. Legacy Cairo compositor remains available via `--render-mode cairo`, and legacy 2D puppet via `--actor 2d`. See **2R** |
+| **Robot** (default for monologue/knowledge scripts) | all single-speaker scripts, unless the user asks otherwise | **100% Full-Episode Blender Cycles Lakeside Cinema (`ACTOR = "cycles_lakeside"`, hard-locked default)** rendered via `robotfilm/blender_cycles_episode.py` as ONE unbroken raytraced shot with zero transition quality drop: **0–4.5s** ceramic-white IP robot on a weathered cedar lakeside pier executing the authentic split-lunge 5-skip stone-skipping hook + crystal splash droplets + dispersive ripples + bilingual floating kinetic title + synchronized water-skipping Foley SFX → **4.5s–end** smooth Steadicam glide onto the exact same cedar pier with live audio-RMS OLED visor lip-sync, natural blinking, expressive hand choreography, long golden sunset pier shadows, and velvety dusk upper sky; paired with **100% Frameless (`无灰框`, NO gray panel or rounded box!) transparent Manim sky animations** (`robot2/manim_sky_zh.py` & `manim_sky_en.py`, `1000×580` at `x=40, y=125, fps=20`, **≥80% pure living visual motion diagrams**, using `crisp_txt` from `robotfilm.manim_kit`, text cards reserved strictly for rare closing golden quotes, entering cleanly after the 4.5s hook at `t >= 5.95s`), **NO 9-grid ground props** (`PROPS = []`), anti-staccato CosyVoice 2 (`cv2:me`, `1.05x`) + Kokoro English bilingual voiceover (`-16.0 LUFS`), and auto-generated `derivatives/`. One-command autonomous mode: `vagent episode scaffold <script> --auto`. Legacy Three.js stage remains available via `--actor three3d`, and legacy 2D puppet via `--actor 2d`. See **2R** |
 | **`～GRACE`** (opt-in editorial engine) | only when the user explicitly asks for `～GRACE` / `~GRACE` / `GRACE` | full-screen `1080×1920` editorial/magazine explainer rendered via `hyperframes_stage` (`HyperFrames + HFKit`, `grace_portrait.mp4` / `grace_en_portrait.mp4`), sharing Vagent's exact CosyVoice 2 / Kokoro voiceover, `timeline*.json`, `publish_notes.md`, and `clean_output.py` tidying. See **2G** |
 | **Dialogue / Route B Hybrid** (dual-role dialogue stories) | when the script is a two-character dialogue (e.g. `妈妈：` / `儿子：` / `Mom:` / `Son:`) or the user asks for 双角色对话 / 亲子故事 / 3D 绘本+Manim | portrait `1080×1920` dual-voice story video (`dialogue_portrait.mp4` / `dialogue_en_portrait.mp4`) auto-stitching **Part 1 Three.js 3D Storybook** (3-worker WebGL + reusable `.glb` prop library in `three_robot/storybook_assets/`) → smooth `xfade` → **Part 2 full-screen Manim explanation** (or pure Manim via `--mode manim`). See **2D** |
 | **Story** (legacy, frozen) | only when the user explicitly asks for 线条人 / 一笔 / 原来的故事版 | line-art story animation; see the short note in **2S**. Do not offer it. |
@@ -81,37 +81,45 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
      SVG_DIAGRAMS = False
      SVG_PROPS = []
      ```
-2. **Dual-Engine Transparent Sky Stage (`SKY_OVERLAY` / `MANIM_SKY_OVERLAY`, mandatory for BOTH `zh` and `en`).**
-   - Supports two transparent `1000×600` (`x=40, y=385`) sky-stage engines in `robot2/beats.py`:
-     - **`engine: "hyperframes"` (HTML5 + CSS Glassmorphism + GSAP Spring Physics + `HFKit` modern transitions: `morphContainerTransition` / `whipPanBlurTransition` / `matchCutTransition` + `enterWithAnticipation` / `followThroughStagger`)**: ideal for ~70% of modern infographics, checklists, comparisons, news highlights, data charts, and code demos (~5× faster render than Manim). Wire via `SKY_OVERLAY = {"zh": {"engine": "hyperframes", "html": "robot2/sky_zh.html", ...}}` (or omit `html` to auto-generate Keynote/Linear-grade glass acts from `timeline*.json`).
-     - **`engine: "manim"` (`robot2/manim_sky_zh.py` & `manim_sky_en.py`, scene `SkyExplainFull`)**: reserved for ~30% math curves, geometric topology, icebergs, and custom fable vector character animation.
+2. **100% Frameless Transparent Manim Sky Stage (`MANIM_SKY_OVERLAY`, mandatory for BOTH `zh` and `en`) + Default `ACTOR = "cycles_lakeside"`.**
+   - **Default stage engine (MANDATORY unless user explicitly asks for Three.js / midnight road)**:
+     - Always declare `ACTOR = "cycles_lakeside"` in `robot2/beats.py` (automatically emitted by `vagent episode scaffold`).
+     - `robotfilm.robot_story` automatically invokes `prepare_cycles_lakeside_stage(...)` in `robotfilm/blender_cycles_episode.py` to render the unbroken 100% Blender Cycles lakeside shot (**4.5s 5-skip stone-skipping hook → smooth glide onto the exact same cedar pier → live audio lip-sync & 22-DOF full-body semantic acting automatically mapped from spoken subtitles via `build_semantic_gesture_timeline`, with `use_persistent_data=False` + `detect_black_water_frames` self-healing guard**), mixes the synchronized stone-skipping Foley SFX under the `-16.0 LUFS` narration, and overlays the bilingual 4.5s opening kinetic headline.
+   - **Frameless (`无灰框`) Manim Sky Rules (MANDATORY for `cycles_lakeside`)**:
+     - **ZERO gray box / ZERO dark backdrop card / ZERO `fade_in_panel(style="soft")`!** Either omit `fade_in_panel(...)` completely or pass `style="frameless"` so luminous vector animations float directly in the real Cycles twilight dusk sky with zero banding!
+     - Use `crisp_txt` from `robotfilm.manim_kit` (dark halo stroke `#040A18` around luminous text) for crisp readability directly over the dusk sky.
+     - **≥80% pure living animated visual diagrams** (orbits, live charts, city skylines, physics simulations, causal loops, molecular/wave animations); reserve text-only golden quote layouts strictly for the single closing act (~15–20% of runtime).
+     - Start Act 1 cleanly at `t >= 5.95s` (timeline time, so after the ~1.2s fast-hook trim it appears right after the 4.5s stone-skipping hook & opening title finish!).
    - **Do NOT fall back to generic `AutoSkyExplain` cards in production.** Set `MANIM_AUTO = False` and wire the bespoke scripts explicitly in `robot2/beats.py`:
      ```python
+     ACTOR = "cycles_lakeside"
      MANIM_AUTO = False
-     MANIM_DIAGRAM_FPS = 30
+     MANIM_DIAGRAM_FPS = 20
+     MANIM_SKY_FRAMELESS = True
      MANIM_SKY_OVERLAY = {
          "zh": {
              "script": "robot2/manim_sky_zh.py",
              "scene": "SkyExplainFull",
-             "fps": 30,
+             "fps": 20,
              "x": 40,
-             "y": 385,
+             "y": 125,
              "width": 1000,
-             "height": 600,
+             "height": 580,
              "alpha": 1.0,
          },
          "en": {
              "script": "robot2/manim_sky_en.py",
              "scene": "SkyExplainFull",
-             "fps": 30,
+             "fps": 20,
              "x": 40,
-             "y": 385,
+             "y": 125,
              "width": 1000,
-             "height": 600,
+             "height": 580,
              "alpha": 1.0,
          },
      }
      ```
+   - *(Legacy/opt-in Three.js midnight road stage: pass `--actor three3d` or set `ACTOR = "three3d"`, `x=40, y=385, width=1000, height=600`, or `SKY_OVERLAY` with `engine: "hyperframes"` when explicitly requested.)*
    - **Stage visual standard** (must match across all episodes and agents):
      - **Dual-Engine Sky Stage Division (`Manim` vs `HTML5/GSAP hf_kit`) — CHOOSE THE RIGHT ENGINE FIRST**:
        - **Manim (`robotfilm.manim_kit` → `robot2/manim_sky_<lang>.py`)**: Hard science, physics, cryptography, quantum computing, algorithms, math curves, causal/game-theory mechanisms, and hand-drawn vector fable characters (`MANIM_SKY_OVERLAY` or `SKY_OVERLAY` with `"engine": "manim"`).

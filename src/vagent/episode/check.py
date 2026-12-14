@@ -662,7 +662,7 @@ def _check_flags(flags: dict, report: Report) -> None:
     actor_mode = flags.get("ACTOR")
     if actor_mode is not None and actor_mode is not DYNAMIC and str(actor_mode).lower() == "2d":
         _add(report, "warning", "ACTOR003",
-             "beats.py 显式启用了旧版 ACTOR='2d'；默认应使用 ACTOR='three3d' + THREE3D_FULL_STAGE=True（新版 Fast3D 全 3D 舞台）",
+             "beats.py 显式启用了旧版 ACTOR='2d'；默认应使用 ACTOR='cycles_lakeside'（100% 全片 Blender Cycles 湖畔光追 + 语义全身表演）",
              where)
     full_stage = flags.get("THREE3D_FULL_STAGE")
     if full_stage is False:

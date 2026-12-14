@@ -6,11 +6,22 @@ from pathlib import Path
 
 import pytest
 
+from robotfilm.blender_physics_broll import (
+    PHYSICS_SCENES,
+    compute_stone_skipping_events,
+    infer_physics_scene,
+)
+from robotfilm.blender_robot_lakeside import (
+    compute_robot_lakeside_skip_plan,
+    generate_visor_textures_pil,
+    synth_robot_lakeside_sfx,
+)
 from robotfilm.broll import (
     HERO_BROLL_MAX_SECONDS,
     HERO_BROLL_MAX_SLOTS,
     HERO_BROLL_MIN_SECONDS,
     HERO_BROLL_PROVIDERS,
+    BlenderPhysicsProvider,
     HeroBrollRequest,
     Kling3Provider,
     LocalClipProvider,
@@ -306,3 +317,99 @@ class TestZoomOutAndOverlayCompositing:
         assert "ed_comp_" in fc
         subprocess.run(cmd, check=True)
         assert out_mp4.is_file() and out_mp4.stat().st_size > 2000
+
+
+class TestBlenderPhysicsHeroProvider:
+    def test_stone_skipping_plan_fits_hero_duration_and_counts_exact_skips(self):
+        plan = compute_stone_skipping_events(duration=4.0, fps=24, skips=7, is_portrait=True)
+        assert plan["scene"] == "stone_skipping"
+        assert plan["total_frames"] == 96
+        skips = [e for e in plan["events"] if e["kind"] == "skip"]
+        sinks = [e for e in plan["events"] if e["kind"] == "sink"]
+        assert len(skips) == 7
+        assert len(sinks) == 1
+        # Monotonically increasing timestamps & strictly within 4.0s clip
+        times = [e["t"] for e in plan["events"]]
+        assert times == sorted(times)
+        assert 0.0 < times[0] < times[-1] < 4.0
+        # Progressive accelerating cadence (later bounces shorter than earlier ones)
+        assert skips[0]["dt_next"] > skips[-1]["dt_next"]
+
+    def test_provider_payload_and_registry_integration(self):
+        assert "blender_physics" in HERO_BROLL_PROVIDERS
+        prov = get_hero_broll_provider("blender_physics", samples=10)
+        assert isinstance(prov, BlenderPhysicsProvider)
+        req = HeroBrollRequest(
+            prompt="Calm lake with stone skipping 5 times",
+            negative_prompt="text",
+            duration=12.0,  # clamped to HERO_BROLL_MAX_SECONDS
+            width=1080,
+            height=1920,
+            fps=24,
+            world_theme="zen_ink_pavilion",
+            physics_scene="stone_skipping",
+            scene_params={"skips": 5},
+        )
+        payload = prov.build_payload(req)
+        assert payload["provider"] == "blender_physics"
+        assert payload["scene"] == "stone_skipping"
+        assert payload["duration"] == HERO_BROLL_MAX_SECONDS
+        assert payload["samples"] == 10
+        assert payload["scene_params"] == {"skips": 5}
+        assert infer_physics_scene("石头在湖面连打10个水漂") in PHYSICS_SCENES
+
+    def test_prepare_hero_broll_routes_physics_scene_and_isolates_cache_keys(self, tmp_path: Path, monkeypatch):
+        calls: list[dict] = []
+
+        def fake_render(out_mp4: Path, **kwargs):
+            calls.append(kwargs)
+            out_mp4.parent.mkdir(parents=True, exist_ok=True)
+            out_mp4.write_bytes(b"FAKE_MP4_" * 300)
+            return {"provider": "blender_physics", "scene": kwargs["scene"], "skips": kwargs["scene_params"].get("skips"), "video": str(out_mp4)}
+
+        monkeypatch.setattr("robotfilm.blender_physics_broll.resolve_blender_bin", lambda explicit_bin=None: "/usr/bin/blender")
+        monkeypatch.setattr("robotfilm.blender_physics_broll.render_blender_physics_clip", fake_render)
+
+        spec_5 = [{"slot": "opening_hook", "duration": 4.0, "physics_scene": "stone_skipping", "scene_params": {"skips": 5}}]
+        res_a = prepare_hero_broll_slots(tmp_path, "zh", spec_5, world_theme="zen_ink_pavilion", width=540, height=960, fps=24)
+        assert res_a[0]["provider"] == "blender_physics"
+        assert res_a[0]["cached"] is False
+        assert len(calls) == 1
+
+        # Same spec hits cache
+        res_b = prepare_hero_broll_slots(tmp_path, "zh", spec_5, world_theme="zen_ink_pavilion", width=540, height=960, fps=24)
+        assert res_b[0]["cached"] is True
+        assert len(calls) == 1
+
+        # Changing skips count creates distinct cache key and re-renders
+        spec_10 = [{"slot": "opening_hook", "duration": 4.0, "physics_scene": "stone_skipping", "scene_params": {"skips": 10}}]
+        res_c = prepare_hero_broll_slots(tmp_path, "zh", spec_10, world_theme="zen_ink_pavilion", width=540, height=960, fps=24)
+        assert res_c[0]["cached"] is False
+        assert res_c[0]["editorial_asset"] != res_a[0]["editorial_asset"]
+        assert len(calls) == 2
+
+    def test_robot_lakeside_skip_preset_plan_visor_and_sfx(self, tmp_path: Path):
+        assert "robot_lakeside_skip" in PHYSICS_SCENES
+        assert infer_physics_scene("陶瓷白机器人在日落湖面打水漂互动") == "robot_lakeside_skip"
+        assert infer_physics_scene("石头在平静湖面连打10个水漂") == "stone_skipping"
+
+        plan = compute_robot_lakeside_skip_plan(duration=4.5, fps=24, skips=5, is_portrait=True)
+        assert plan["scene"] == "robot_lakeside_skip"
+        assert plan["total_frames"] == 108
+        assert plan["t_windup_start"] < plan["t_windup_peak"] < plan["t_release"]
+        skips = [e for e in plan["events"] if e["kind"] == "skip"]
+        sinks = [e for e in plan["events"] if e["kind"] == "sink"]
+        assert len(skips) == 5 and len(sinks) == 1
+        assert plan["t_release"] < skips[0]["t"] < sinks[0]["t"] < 4.5
+        assert skips[0]["dt_next"] > skips[-1]["dt_next"]
+
+        visor_paths = generate_visor_textures_pil(tmp_path / "visor")
+        assert set(visor_paths.keys()) == {"greet", "blink", "focus_lake", "happy_watch", "happy_cam"}
+        for p in visor_paths.values():
+            assert Path(p).is_file() and Path(p).stat().st_size > 2000
+
+        sfx_wav = Path(synth_robot_lakeside_sfx(tmp_path / "hook.sfx.wav", plan, plan["events"]))
+        assert sfx_wav.is_file() and sfx_wav.stat().st_size > 100000
+
+
+

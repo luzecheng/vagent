@@ -574,8 +574,22 @@ def soft_stage_backdrop():
     return layers.set_z_index(0)
 
 
+def crisp_txt(s: str, *, size: int = 20, color: str = C_WHITE, max_w: float = 8.4, weight: str = "BOLD") -> VGroup:
+    """Frameless luminous sky typography with subtle dark outer halo (zero gray box needed over dusk sky)."""
+    halo = "#040A18"
+    bg = Text(s, font=FONT, font_size=size, color=halo, weight=weight)
+    bg.set_stroke(color=halo, width=7, opacity=0.88)
+    fg = Text(s, font=FONT, font_size=size, color=color, weight=weight)
+    g = VGroup(bg, fg)
+    if g.width > max_w:
+        g.scale(max_w / g.width)
+    return g
+
+
 def frosted_panel(style: str = "soft"):
-    """Standard 9.56x5.56 midnight backdrop (``style='soft'`` silky 14-layer borderless aura default, ``style='card'`` crisp 0.78 box)."""
+    """Standard 9.56x5.56 midnight backdrop (``style='frameless'``/``'none'`` transparent empty group, ``style='soft'`` aura, ``style='card'`` box)."""
+    if str(style).lower() in ("frameless", "none", "transparent"):
+        return VGroup()
     if str(style).lower() in ("soft", "borderless", "vignette"):
         return soft_stage_backdrop()
     return RoundedRectangle(
@@ -617,7 +631,8 @@ class SkyStageScene(Scene):
     ):
         panel = frosted_panel(style=style)
         self.sync_to(at)
-        self.go(FadeIn(panel), run_time=run_time)
+        if len(panel) > 0 or not isinstance(panel, VGroup):
+            self.go(FadeIn(panel), run_time=run_time)
         if ambient_dust:
             self._ambient_dust = living_ambient_dust()
             self.add(self._ambient_dust)

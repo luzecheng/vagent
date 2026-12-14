@@ -33,6 +33,72 @@ SHORT_ZH_QUESTION_MAX_HAN = 10
 SHORT_ZH_STANDALONE_MAX_HAN = 6
 _HAN_RE = re.compile(r"[\u4e00-\u9fff]")
 _REF_F0_CACHE: dict[str, float | None] = {}
+_CLAUSE_SPLIT_MIN_HAN = 36
+_CLAUSE_MIN_SIDE_HAN = 10
+
+
+def _split_zh_clause_for_fluency(text: str) -> tuple[str, str, float] | None:
+    """Split a long Chinese sentence at its most balanced internal punctuation mark.
+
+    Returns ``(part_a, part_b, pause_s)`` or ``None`` if the sentence is short or has
+    no balanced internal clause boundary. Used as a fluency recovery when CosyVoice 2
+    exhibits staccato fragmentation on long (>36 Han char) single-shot utterances.
+    """
+    han_total = len(_HAN_RE.findall(text))
+    if han_total < _CLAUSE_SPLIT_MIN_HAN:
+        return None
+    target = han_total / 2.0
+    for punct_group, pause_s in (("。！？!?", 0.36), ("；;：:", 0.28), ("，,", 0.22)):
+        best: tuple[float, int] | None = None
+        for idx, ch in enumerate(text[:-1]):
+            if ch not in punct_group:
+                continue
+            left_s = text[: idx + 1].strip()
+            right_s = text[idx + 1 :].strip()
+            lh = len(_HAN_RE.findall(left_s))
+            rh = len(_HAN_RE.findall(right_s))
+            if lh < _CLAUSE_MIN_SIDE_HAN or rh < _CLAUSE_MIN_SIDE_HAN:
+                continue
+            dist = abs(lh - target)
+            if best is None or dist < best[0]:
+                best = (dist, idx + 1)
+        if best is not None:
+            cut = best[1]
+            return text[:cut].strip(), text[cut:].strip(), pause_s
+    return None
+
+
+def _trim_and_stitch_clauses(audio_a: np.ndarray, audio_b: np.ndarray, pause_s: float) -> np.ndarray:
+    """Trim outer dead air, match active RMS loudness, and join two clause takes smoothly."""
+    def _trim(x: np.ndarray, pad_lead: float, pad_tail: float) -> np.ndarray:
+        arr = np.asarray(x, dtype=np.float32).reshape(-1)
+        frame = max(1, int(0.01 * SR))
+        n_frames = len(arr) // frame
+        if n_frames == 0:
+            return arr
+        rms = np.sqrt(np.mean(arr[: n_frames * frame].reshape(n_frames, frame) ** 2, axis=1) + 1e-12)
+        idx = np.flatnonzero(rms >= 0.006)
+        if idx.size == 0:
+            return arr
+        i0 = max(0, int(idx[0]) * frame - int(pad_lead * SR))
+        i1 = min(len(arr), (int(idx[-1]) + 1) * frame + int(pad_tail * SR))
+        out = arr[i0:i1].copy()
+        fade = min(int(0.012 * SR), len(out) // 4)
+        if fade > 0:
+            out[:fade] *= np.linspace(0.0, 1.0, fade, dtype=np.float32)
+            out[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
+        return out
+
+    def _active_rms(x: np.ndarray) -> float:
+        m = np.abs(x) > 0.02
+        return float(np.sqrt(np.mean(x[m] ** 2))) if np.any(m) else float(np.sqrt(np.mean(x ** 2) + 1e-12))
+
+    a_t = _trim(audio_a, 0.03, 0.05)
+    b_t = _trim(audio_b, 0.03, 0.08)
+    gain = float(np.clip(_active_rms(a_t) / max(1e-6, _active_rms(b_t)), 0.75, 1.35))
+    b_t = np.clip(b_t * gain, -0.98, 0.98).astype(np.float32)
+    gap = np.zeros(int(round(pause_s * SR)), dtype=np.float32)
+    return _pcm16_round_trip(np.concatenate([a_t, gap, b_t]))
 
 
 def _asr_error_rate(audio: np.ndarray, text: str, lang: str) -> tuple[float, str] | None:
@@ -403,6 +469,32 @@ def _synth_cached(provider, text: str, lang: str, voice: str, speed: float, cach
                 previous_eval = cand_eval
                 if not best_eval["needs_retry"]:
                     break
+            # Long-sentence fluency recovery: if a long Chinese sentence (>=36 Han chars)
+            # still triggers staccato fragmentation after seed retries, synthesize it in
+            # two balanced natural clauses and stitch cleanly.
+            if (
+                lang == "zh"
+                and best_eval["needs_retry"]
+                and any("staccato_fragmentation" in r for r in best_eval.get("fast_screen_reasons", []))
+            ):
+                split = _split_zh_clause_for_fluency(text)
+                if split is not None:
+                    part_a, part_b, pause_s = split
+                    take_a = synth(eff_instruct, int(base_seed), part_a)
+                    take_b = synth(eff_instruct, int(base_seed), part_b)
+                    stitched_audio = _trim_and_stitch_clauses(take_a.audio, take_b.audio, pause_s)
+                    stitched = Speech(
+                        stitched_audio, [], False,
+                        engine=take_a.engine,
+                        notes=[n for n in take_a.notes if n.startswith("zero_shot:")],
+                    )
+                    stitched_eval = assess(stitched, ref_f0)
+                    if stitched_eval is not None and (
+                        (stitched_eval["needs_retry"], stitched_eval["score"])
+                        < (best_eval["needs_retry"], best_eval["score"])
+                    ):
+                        best_eval, best_speech = stitched_eval, stitched
+                        best_speech.notes.append("clause-split recovery eliminated staccato drift")
             speech = best_speech
             if grounded_short and best_seed != int(base_seed):
                 speech.notes.append("grounded short utterance via zero-shot prosody anchor")

@@ -6,7 +6,9 @@ Guarantees:
 2. Emits valid `diagram_zh` entries (legal `DIAGRAM_KINDS`, `<= 12` char labels, zero fabricated numbers)
    so `vagent episode check --phase pre-tts --strict` passes with ZERO errors on the first try.
 3. Computes an upfront spoken-duration estimate before TTS so overly long scripts (>90s) are surfaced early.
-4. Scaffolds a ready-to-render `robot2/beats.py` wired for the Three.js 3D talking robot (`ACTOR = "three3d"`).
+4. Scaffolds a ready-to-render `robot2/beats.py` wired by default for the 100% Blender Cycles
+   lakeside stone-skipping + talking pier cinema stage (`ACTOR = "cycles_lakeside"`), while
+   also supporting `actor="three3d"` and legacy `actor="2d"`.
 """
 from __future__ import annotations
 
@@ -207,12 +209,17 @@ def _pick_scene_and_pose(text: str, idx: int, total: int) -> tuple[str, str, str
 
 
 def _render_beats_py(shots: list[dict[str, Any]], actor: str) -> str:
+    is_cycles = str(actor).lower() == "cycles_lakeside"
     lines = [
-        '"""Auto-scaffolded V2 Next-Gen Robot beats (Full-3D Stage + 4 Layout Modes + Kinetic Captions + 3-Track Audio)."""',
+        '"""Auto-scaffolded VAgent Cinema Robot beats (100% Blender Cycles Lakeside default + Frameless Manim Sky)."""',
         "from __future__ import annotations",
         "",
         f'ACTOR = "{actor}"',
         "PROPS = []",
+        "SOLID_PROPS = False",
+        "MACHINE = None",
+        "SVG_DIAGRAMS = False",
+        "SVG_PROPS = []",
         "STEADY_CAMERA = True",
         "FAST_HOOK = True",
         "MICRO_SFX = True",
@@ -221,21 +228,32 @@ def _render_beats_py(shots: list[dict[str, Any]], actor: str) -> str:
         "BREATH_VACUUM = True",
         "KINETIC_CAPTIONS = False  # clean static borderless subtitles (no kinetic pop or moving pill)",
         "SUBTITLE_PANEL = False    # no dark capsule/panel box behind subtitles",
-        'SKY_ENGINE = "auto"  # auto (hyperframes for modern cards/lists, manim for math) | hyperframes | manim',
+        'SKY_ENGINE = "manim" if ACTOR == "cycles_lakeside" else "auto"',
         'THREE3D_STYLE = "stage"',
         "THREE3D_FULL_STAGE = True",
         "THREE3D_CINEMATIC = True",
-        "THREE3D_AUTO_CAMERA = True",
-        "THREE3D_WALK_IN = True",
-        "THREE3D_PACE = True",
-        "THREE3D_CLOSEUPS = True",
+        f"THREE3D_AUTO_CAMERA = {not is_cycles}",
+        f"THREE3D_WALK_IN = {not is_cycles}",
+        f"THREE3D_PACE = {not is_cycles}",
+        f"THREE3D_CLOSEUPS = {not is_cycles}",
         "THREE3D_LAYOUT_MODES = True",
         "THREE3D_SEMANTIC_DIRECTION = True",
-        "SUBTITLE_Y = 0.794",
-        'THREE3D_WORLD_THEME = "auto"  # auto | midnight_forest | quantum_vault | rainy_metropolis | morning_metropolis | warm_atelier | editorial_studio | macro_warroom | zen_ink_pavilion | bio_horizon | cloud_observatory',
-        "# Optional Mode A editorial plugins:",
-        '# HERO_BROLL = [{"slot": "opening_hook", "duration": 4.0, "provider": "auto", "headline": "...", "transition_out": "zoom_out"}]',
-        '# EVIDENCE_CARDS = {2: {"text": "...", "theme": "vox_cream", "pip_mode": "top_right_circle"}}',
+        f"SUBTITLE_Y = {0.818 if is_cycles else 0.794}",
+        'THREE3D_WORLD_THEME = "lakeside_pier_real" if ACTOR == "cycles_lakeside" else "auto"',
+        "# 100% Full-Episode Blender Cycles Lakeside config (4.5s stone-skipping hook -> unbroken talking pier):",
+        "CYCLES_LAKESIDE = {",
+        '    "hook_duration": 4.5,',
+        '    "skips": 5,',
+        '    "render_width": 540,',
+        '    "render_height": 960,',
+        '    "render_fps": 16,',
+        '    "samples": 8,',
+        '    "world_theme": "zen_ink_pavilion",',
+        '    "opening_headline": True,',
+        "}",
+        "# Frameless transparent Manim sky stage (y=125 sits cleanly above sunset horizon & robot!):",
+        "MANIM_DIAGRAM_FPS = 20",
+        "MANIM_SKY_FRAMELESS = True",
         "",
         "BEATS = {",
     ]
@@ -268,7 +286,7 @@ def scaffold_episode(
     out_dir: Path,
     *,
     title: str | None = None,
-    actor: str = "three3d",
+    actor: str = "cycles_lakeside",
     with_beats: bool = True,
     max_chars_per_shot: int = 58,
     overwrite: bool = False,
@@ -423,7 +441,7 @@ def select_episode_hook(
     folder: Path,
     choice: str,
     *,
-    actor: str = "three3d",
+    actor: str = "cycles_lakeside",
     with_beats: bool = True,
     max_chars_per_shot: int = 58,
     use_llm: bool = False,

@@ -28,6 +28,7 @@
   <script type="module">
     import * as THREE from '../node_modules/three/build/three.module.js';
     import { createNightEnvironmentMap, createVagentRobotV2 } from './vagent_robot_v2.js';
+    import { configureCinemaToneMapping, loadBlenderHdriEnvironment, resolveHdriUrl } from './hdri_lighting.js';
     import { loadCustomRobotGlb } from './glb_loader.js';
     import { applyEpisodeChoreography } from './choreographer.js';
     import { createMidnightStage3D } from './stage_world.js';
@@ -56,8 +57,8 @@
     renderer.domElement.style.width = `${W}px`;
     renderer.domElement.style.height = `${H}px`;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    const toneMode = params.get('tonemapping') || 'agx';
+    configureCinemaToneMapping(renderer, { mode: toneMode, exposure: toneMode === 'aces' ? 1.15 : 1.08 });
     renderer.setClearColor(0x050b18, transparent ? 0 : 1);
     document.body.appendChild(renderer.domElement);
 
@@ -83,6 +84,21 @@
     scene.add(warmFill);
 
     const plan = await fetch(planUrl).then((r) => r.json());
+    // Upgrade scene.environment with Blender-baked real-world 360° HDRI IBL (graceful fallback to night panel env)
+    const hdrUrl = resolveHdriUrl(plan, params);
+    const themeName = String(plan?.world_theme || '').toLowerCase();
+    if (hdrUrl && themeName !== 'lakeside_golden' && themeName !== 'lakeside_cobalt' && !themeName.endsWith('_real') && themeName !== 'real_plate') {
+      try {
+        const hdri = await loadBlenderHdriEnvironment(renderer, hdrUrl, { envIntensity: 0.95 });
+        if (hdri) {
+          scene.environment = hdri.envMap;
+          if ('environmentIntensity' in scene) scene.environmentIntensity = hdri.envIntensity;
+          if (scene.environmentRotation) scene.environmentRotation.set(0, -Math.PI * 0.5, 0);
+        }
+      } catch (err) {
+        console.warn('[Three3D] HDRI IBL fallback to procedural night env:', err);
+      }
+    }
     const cinematic = stageWorldMode && plan.cinematic !== false;
     const bgOnlyParam = params.get('bg_only');
     const showActorParam = params.get('show_actor');
@@ -108,7 +124,7 @@
     }
     robotObj.root.visible = showActor;
     scene.add(robotObj.root);
-    const stageWorld = stageWorldMode ? createMidnightStage3D(scene, plan) : null;
+    const stageWorld = stageWorldMode ? createMidnightStage3D(scene, plan, renderer) : null;
     if (stageWorld) {
       if (stageWorld.ready) {
         try {
@@ -157,6 +173,7 @@
           lights,
           camera,
           renderer,
+          st: state.st,
         });
       }
       if (holoPanel && state) {
