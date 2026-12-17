@@ -132,6 +132,10 @@ def publish(root, board, preview=False):
             (tmp / name).replace(dst)
         movie.replace(root / movie.name)
         save(root / ("build/preview_board.json" if preview else "rendered.json"), board)
+        if not preview:
+            from ..publishing import write_notes
+
+            write_notes(root)
         write_page(root, board, report, episode=4, chapters=CHAPTERS, scene="Wink.blend")
         if root.parent.name == "Animation-Studio":
             library(root.parent)

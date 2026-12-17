@@ -110,6 +110,9 @@ def library(root: Path):
     """List local projects with previews, including drafts. Preserve unrelated index files."""
     from html import escape
     from urllib.parse import quote
+    import warnings
+
+    from .publishing import FORMATS, SERIES, write_notes
 
     path = root / "index.html"
     if path.is_symlink() or (path.exists() and not path.read_bytes().startswith(LIBRARY_MARK.encode())):
@@ -163,9 +166,22 @@ def library(root: Path):
                         break
             else:
                 link = f'<a href="{prefix}/{movie}">播放上版成片</a>'
+            notes = folder / "publish_notes.md"
+            # Independently rendered episodes can reach the library without a Cinema hook.
+            if not notes.exists() and kind in FORMATS and board.title.startswith(SERIES):
+                try:
+                    if (folder / movie).stat().st_size:
+                        write_notes(folder)
+                except (OSError, ValueError) as exc:
+                    warnings.warn(f"Cannot prepare posts for {folder.name}: {exc}", stacklevel=2)
+            if notes.is_file() and not notes.is_symlink():
+                link += f'<a href="{prefix}/publish_notes.md">发布文案</a>'
         view_label = "逐帧审片" if cinema or kind == "vagent.animation/2" else "分镜编辑"
         if cinema and not link and (folder/"preview.mp4").is_file():
             link = f'<a class="play" href="{prefix}/preview.mp4">▶ 播放预览</a>'
+            draft = folder / "publish_notes_draft.md"
+            if draft.is_file() and not draft.is_symlink():
+                link += f'<a href="{prefix}/publish_notes_draft.md">文案草稿</a>'
         landscape = ' style="aspect-ratio:16/9"' if cinema else ""
         unit = "个节拍" if kind == "vagent.cinema/3" else "镜"
         card = f"""<article>
@@ -193,7 +209,7 @@ main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1
 article{background:#1b2926;overflow:hidden;border-radius:16px;display:flex;flex-direction:column}
 img{width:100%;display:block;aspect-ratio:9/14;object-fit:cover;object-position:top}
 div{padding:16px;display:flex;flex-direction:column;flex:1}h2{font-size:20px;line-height:1.25;margin:8px 0 19px}
-nav{display:flex;gap:9px;margin-top:auto}a{color:inherit;text-decoration:none}
+nav{display:flex;gap:9px;flex-wrap:wrap;margin-top:auto}a{color:inherit;text-decoration:none}
 nav a{background:#334c43;border-radius:8px;padding:10px 12px;font-size:14px;font-weight:600}
 .play{background:#ffca85;color:#17211e}a:hover{filter:brightness(1.12)}
 </style><header><b>本地作品库　 /　 3D 动画工作室</b>

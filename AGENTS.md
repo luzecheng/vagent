@@ -4,6 +4,8 @@ All agents producing videos in `/Users/luzhongliang/vagent` MUST follow `skill/m
 
 ## VAgent Animation Studio
 
+Deliver every 《卷卷照相馆》 episode with a reviewed `publish_notes.md` beside its final MP4. Tailor Chinese Douyin and Xiaohongshu posts and English YouTube metadata to the actual cut. Follow [the episode release guide](docs/animation-studio.md). Keep animatic drafts separate. Preparing copy never authorizes uploading.
+
 For full 3D animated stories, use the separate `vagent animation` workflow in [docs/animation-studio.md](docs/animation-studio.md). Keep each project under `output/Animation-Studio/`, preserve its editable files, and refresh the library after rendering. The robot host, sky stage and robot-specific review and cleanup instructions below apply to knowledge videos only. Keep explicit Route B dialogue requests on their existing path.
 
 ## Locked Visual Defaults (NEVER revert to 2D Cairo unless explicitly requested)

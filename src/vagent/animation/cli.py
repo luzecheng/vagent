@@ -23,6 +23,9 @@ def register(sub):
     batch = actions.add_parser("batch", help="run a YAML queue of V2 projects")
     batch.add_argument("manifest", type=Path)
     batch.add_argument("--preview", action="store_true")
+    notes = actions.add_parser("notes", help="prepare offline social posts for Curly episodes")
+    notes.add_argument("folders", nargs="+", type=Path, metavar="PROJECT")
+    notes.add_argument("--draft", action="store_true", help="write separate copy for preview.mp4")
     actions.add_parser("assets", help="list characters, worlds, actions and shot choices")
     gallery = actions.add_parser("library", help="build an offline index of animation projects")
     gallery.add_argument("root", type=Path, nargs="?", default=Path("output/Animation-Studio"))
@@ -71,6 +74,12 @@ def run(args):
     from .family import read_board
 
     try:
+        if args.operation == "notes":
+            from .publishing import write_notes
+
+            for folder in args.folders:
+                print(write_notes(folder, draft=args.draft))
+            return 0
         if args.operation == "cinema":
             from .cinema_v3.workflow import run as cinema
             failed = False

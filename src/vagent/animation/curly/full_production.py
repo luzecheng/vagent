@@ -160,4 +160,7 @@ def render(folder: Path) -> Path:
         from . import catalog
         catalog.build(folder)
     full_project.build(folder)
+    from ..publishing import write_notes
+
+    write_notes(folder)
     return movie

@@ -1,5 +1,19 @@
 # VAgent Animation Studio · 3D 动画工作室
 
+## 《卷卷照相馆》每集发布文案
+
+每集正式 MP4 旁保留一份 `publish_notes.md`。抖音用一句话点出反差，小红书补充值得回看的细节、互动问题和封面短句，YouTube 用英文填写 Title、Tags、Description 和话题。每个平台都要有独立的标题、简介和话题，留住结尾的包袱。命令只写本地文件。
+
+```sh
+.venv/bin/vagent animation notes output/Animation-Studio/Curly-Cinema-E04-Seat
+.venv/bin/vagent animation notes --draft output/Animation-Studio/Curly-Cinema-E05-Animatic
+.venv/bin/vagent animation library
+```
+
+- 一次可以传入多个项目目录。正式版按 `rendered.json` 和成片文件配对。分镜用 `animation.json` 与 `preview.mp4`，另写 `publish_notes_draft.md`。
+- 新集在制作时参照 [现有各集文案](../src/vagent/animation/curly/posts.py) 新增条目，或在项目目录放一个 `publish_copy.json`。后者优先，内容是单集的字段对象，保留全部字段，`story` 填纯剧名，话题用空格分隔，YouTube Tags 用英文逗号分隔。新增渲染器在成片和清单落盘后调用 `vagent.animation.publishing.write_notes(root)`，打包时收录该文件。
+- 缺少专属文案时会用剧情开场起稿并标明待审校。交付前逐项对照成片，补齐中英文文案并复查。自动生成的文件可跟随文案更新，手改过的文件会保留。如需重新生成，先把手改版另存并移出原文件名。刷新作品库时也会为缺少文案的《卷卷照相馆》正式集补写文件。作品库可直接打开文案。
+
 在 VAgent 中，`vagent animation` 制作全屏 3D 故事片，`vagent episode` 继续制作机器人知识视频。原有的 `vagent studio` 和双角色对话流程保留。工作室使用本地命令行生成内容，用浏览器打开作品库和分镜编辑页。文件保存在本机。
 
 ## Cinema 3.1 动作喜剧

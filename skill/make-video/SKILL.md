@@ -24,6 +24,8 @@ never upload, post or publish anything, and never send the videos anywhere.
 
 ## VAgent Animation Studio
 
+- For every 《卷卷照相馆》 release, write episode-specific copy in `publish_copy.json` beside the video or add the episode to `src/vagent/animation/curly/posts.py`. Use the existing fields. Run `vagent animation notes PROJECT` and inspect `publish_notes.md` beside the final MP4 before delivery. Include distinct Chinese titles, descriptions and hashtags for Douyin and Xiaohongshu, a cover line and discussion question, and English YouTube title, description, tags and hashtags. Check the gags against the finished cut. Replace any generic fallback before delivery. Use `--draft` for animatics. Never upload without a separate request.
+
 From the main VAgent root, use `.venv/bin/vagent animation scaffold <story.txt> --out output/Animation-Studio/<project> --auto` for a new film. Use one new folder for each project and language. Keep the requested language. Inspect `shots.jpg` and `review.json`, including inferred voices and estimated subtitle timing. For edits use `animation preview` or `animation render` on the project, optionally with `--board <edited.json>`. Refresh the local gallery with `.venv/bin/vagent animation library`.
 
 Deliver the MP4 with embedded artwork and a visible cover from frame zero. Keep the gallery JPEG in `build/` and the editable `studio.html` with the project. Preserve the entire directory including `build/`. Skip the robot host, Manim sky, robot QA and `clean_output.py` for this route. See [the Animation Studio guide](../../docs/animation-studio.md) for the supported cast and scenes.

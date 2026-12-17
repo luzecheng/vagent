@@ -45,7 +45,9 @@ def _zip(root):
     verify(root)
     board=board_at(root)
     if read(root/'rendered.json')!=board:raise ValueError('Save the current edit by composing first')
-    files=['animation_zh.mp4','animation.json','rendered.json','script_zh.txt','HalfFace.blend',
+    from ..publishing import write_notes
+
+    files=['animation_zh.mp4',write_notes(root).name,'animation.json','rendered.json','script_zh.txt','HalfFace.blend',
            'review.json','portrait.jpg','shots.jpg','studio.html','build/cover.jpg','build/board.json',
            'build/frame-0001.jpg','build/mix.wav','build/sound.json','build/poses.json','build/take.json',
            'build/readback.json','build/retake.json','制作说明.md']

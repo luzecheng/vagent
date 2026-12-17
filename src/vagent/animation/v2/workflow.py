@@ -168,6 +168,10 @@ def run(root, phase, *, quick=False, source=None):
     from .release import publish
 
     movie = publish(root, phase, render_part)
+    if phase == "film":
+        from ..publishing import write_notes
+
+        write_notes(root)
     refresh(root)
     return movie
 

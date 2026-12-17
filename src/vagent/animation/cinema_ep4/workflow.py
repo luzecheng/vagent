@@ -110,8 +110,11 @@ def verify(root, board):
 
 
 def package(root, board):
+    from ..publishing import write_notes
+
     files = [
         "animation_zh.mp4",
+        write_notes(root).name,
         "animation.json",
         "rendered.json",
         "script_zh.txt",
