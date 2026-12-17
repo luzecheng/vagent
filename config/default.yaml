@@ -39,3 +39,4 @@ paths:
   cache: .cache
   output: output
   inbox: inbox
+  references: references

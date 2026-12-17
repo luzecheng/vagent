@@ -4,6 +4,7 @@ models/
 engines/cosyvoice/
 output/
 inbox/
+/references/
 .env
 __pycache__/
 *.egg-info/

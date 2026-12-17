@@ -17,6 +17,10 @@
 
 用浏览器打开 `output/Animation-Studio/index.html`，可以播放成片或进入分镜编辑页。
 
+## X 参考视频
+
+用 `.venv/bin/vagent x download '帖子链接'` 导入单个帖子中的视频，或用 `.venv/bin/vagent x download --batch links.txt` 批量导入。MP4 和来源记录保存在 `references/x/`，重复素材自动去重。[安装、画质选择与批处理说明](docs/x-download.md)
+
 ## 需要什么
 
 - macOS（安装脚本用 Homebrew；Apple 芯片或 Intel 均可）

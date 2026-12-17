@@ -13,6 +13,7 @@ dependencies = ["kokoro-onnx", "misaki[zh]", "soundfile", "numpy", "scipy", "pil
                 "jieba", "pypinyin", "cn2an", "zhconv", "fonttools", "faster-whisper"]
 
 [project.optional-dependencies]
+x = ["yt-dlp"]
 youtube = ["google-api-python-client", "google-auth-oauthlib"]
 test = ["pytest"]
 
