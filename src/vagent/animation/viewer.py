@@ -121,16 +121,41 @@ def library(root: Path):
         if not (folder / "studio.html").is_file():
             continue
         try:
-            board = read_board((folder / "build/board.json").read_bytes())
+            data = (folder / "build/board.json").read_bytes()
+            doc = json.loads(data)
+            kind = doc.get("format") if isinstance(doc, dict) else None
+            if kind == "vagent.cinema.episode/1":
+                from .cinema_ep2.screening import ScreenBoard
+                board = ScreenBoard.model_validate(doc)
+            elif kind == "vagent.cinema/3":
+                from .cinema_v3.project import Recipe
+                board = Recipe.model_validate(doc)
+            elif kind == "vagent.animation/2":
+                from .v2.project import Board as ProductionBoard
+                board = ProductionBoard.model_validate(doc)
+            elif kind == "vagent.curly.episode/1":
+                from .curly.full_project import CurlyEpisode
+                board = CurlyEpisode.model_validate(doc)
+            elif kind == "vagent.curly/1":
+                # Gallery only. This silent Blender project has a dedicated shot editor.
+                from .curly.project import CurlyBoard
+                board = CurlyBoard.model_validate(doc)
+            else:
+                board = read_board(data)
         except (OSError, ValueError):
             continue
-        lang = "中文" if board.lang == "zh" else "英文"
+        cinema = kind in ("vagent.cinema/3", "vagent.cinema.episode/1")
+        silent = cinema or kind in ("vagent.animation/2", "vagent.curly/1", "vagent.curly.episode/1")
+        lang = "无对白" if silent else ("中文" if board.lang == "zh" else "英文")
         prefix = quote(folder.name)
         image = "build/frame-0001.jpg"
-        movie = f"animation_{board.lang}.mp4"
+        if kind == "vagent.cinema.episode/1" and (folder / "build/preview_cover.jpg").is_file():
+            image = "build/preview_cover.jpg"
+        movie = board.movie if kind == "vagent.animation/2" else f"animation_{board.lang}.mp4"
         link = ""
         if (folder / movie).is_file() and (folder / "rendered.json").is_file():
-            link = f'<a class="play" href="{prefix}/{movie}">▶ 播放成片</a>'
+            label = "播放样片" if kind == "vagent.curly/1" else "播放成片"
+            link = f'<a class="play" href="{prefix}/{movie}">▶ {label}</a>'
             if (folder / "rendered.json").read_bytes() == (folder / "build/board.json").read_bytes():
                 for candidate in ("build/cover.jpg", "cover.jpg"):
                     if (folder / candidate).is_file():
@@ -138,11 +163,16 @@ def library(root: Path):
                         break
             else:
                 link = f'<a href="{prefix}/{movie}">播放上版成片</a>'
+        view_label = "逐帧审片" if cinema or kind == "vagent.animation/2" else "分镜编辑"
+        if cinema and not link and (folder/"preview.mp4").is_file():
+            link = f'<a class="play" href="{prefix}/preview.mp4">▶ 播放预览</a>'
+        landscape = ' style="aspect-ratio:16/9"' if cinema else ""
+        unit = "个节拍" if kind == "vagent.cinema/3" else "镜"
         card = f"""<article>
-        <a href="{prefix}/studio.html"><img alt="{escape(board.title)}" src="{prefix}/{image}"></a>
-        <div><small>{lang}　/　{len(board.shots)} 镜　/　{escape(folder.name)}</small>
+        <a href="{prefix}/studio.html"><img{landscape} alt="{escape(board.title)}" src="{prefix}/{image}"></a>
+        <div><small>{lang}　/　{len(board.shots)} {unit}　/　{escape(folder.name)}</small>
         <h2>{escape(board.title)}</h2>
-        <nav><a href="{prefix}/studio.html">分镜编辑</a>{link}</nav></div></article>"""
+        <nav><a href="{prefix}/studio.html">{view_label}</a>{link}</nav></div></article>"""
         cards.append((len(board.shots), card))
     if not cards:
         raise ValueError("No animation previews found. Run animation preview or render first.")

@@ -1,0 +1,67 @@
+brush: {compression_mm: 1.05, sweep_mm: 39.0}
+comedy_sequence:
+  id: feather_rebound
+  beats:
+    - {id: ready, type: setup, frames: 10, action: inspect, camera: pair, sound: lift}
+    - {id: raise, type: anticipation, frames: 34, action: raise_comb, sound: lift_2}
+    - {id: first, type: action, frames: 33, action: flatten_feather, intensity: 0.65, camera: macro, camera_lead_frames: 13, sounds: [stroke_1, accent]}
+    - {id: reset, type: anticipation, frames: 6, action: lift_teeth}
+    - {id: second, type: action, frames: 36, action: flatten_feather, intensity: 1, sounds: [stroke_2, accent_2]}
+    - {id: release, type: action, frames: 15, action: draw_back, sound: release}
+    - {id: wait, type: hold, frames: 20, action: nod, camera: pair}
+    - id: pop
+      type: surprise
+      frames: 5
+      action: feather_spring_back
+      camera: impact
+      reactions:
+        - character: squirrel
+          emotion: shocked
+          duration_frames: 46
+          transition: 4
+          release: 17
+          delays: {eyes: 2, brows: 4, mouth: 6, head: 7, body: 8, tail: 12}
+        - {character: duck, emotion: neutral, delay_frames: 9, duration_frames: 23, transition: 7, release: 6, parts: [eyes, mouth], intensity: 0.56}
+      sounds:
+        - {sound: curl_pop, gain: 0.55, pan: 0.32}
+        - {sound: brow, gain: 0.28, reaction: squirrel, part: brows, pan: -0.31}
+    - {id: react, type: reaction, frames: 32, action: freeze}
+    - {id: check, type: double_take, frames: 37, action: look_at_comb, sounds: [head_tilt, {sound: double_take, offset: 12}]}
+    - {id: finish, type: payoff, frames: 42, action: wing_flutter, sounds: [wing_1, {sound: wing_2, offset: 7}, {sound: answer, offset: 13}, {sound: deadpan, offset: 17}]}
+  variants:
+    brisk:
+      beats:
+        ready: {frames: 5}
+        raise: {frames: 17}
+        first: {frames: 15, camera_lead_frames: 0}
+        reset: {frames: 5}
+        second: {frames: 20}
+        release: {frames: 11}
+        wait: {frames: 6}
+        react: {frames: 19}
+        check: {frames: 21}
+        finish: {frames: 26}
+    classic:
+      beats:
+        ready: {frames: 5}
+        raise: {frames: 20}
+        first: {frames: 18, camera_lead_frames: 0}
+        reset: {frames: 5}
+        second: {frames: 21}
+        release: {frames: 12}
+        wait: {frames: 18}
+        react: {frames: 24}
+        check: {frames: 23}
+        finish: {frames: 26}
+    suspense:
+      beats:
+        ready: {frames: 5}
+        raise: {frames: 23}
+        first: {frames: 18, camera_lead_frames: 0}
+        reset: {frames: 6}
+        second: {frames: 23}
+        release: {frames: 13}
+        wait: {frames: 33}
+        react: {frames: 28}
+        check: {frames: 26}
+        finish: {frames: 28}

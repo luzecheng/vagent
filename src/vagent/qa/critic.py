@@ -211,6 +211,12 @@ def critique(folder: Path, video: Path | None = None, sample_dir: Path | None = 
              vision_json: Path | None = None, vision_ollama: str | None = None) -> dict[str, Any]:
     """Critique one rendered MP4 against the folder's script/storyboard, read-only."""
     folder = folder.resolve()
+    board_file = folder / "animation.json"
+    if board_file.is_file() and not (folder / "storyboard.json").is_file():
+        doc = _json(board_file)
+        if isinstance(doc, dict) and doc.get("format") == "vagent.animation/2":
+            from ..animation.v2.critic import critique as check_animation
+            return check_animation(folder, video)
     storyboard = _json(folder / "storyboard.json")
     timeline_path = folder / "timeline.json"
     if not timeline_path.exists():
@@ -298,6 +304,9 @@ def critique(folder: Path, video: Path | None = None, sample_dir: Path | None = 
 
 
 def markdown(report: dict[str, Any]) -> str:
+    if report.get("schema_version") == "animation-critic/2":
+        from ..animation.v2.critic import markdown as animation_markdown
+        return animation_markdown(report)
     lines = ["# AI Video Quality Critic v0.2", "", f"- 视频：`{report['video']}`", f"- 语言：{report['language']}", "- 模式：只读；没有修改视频、配置或生产代码", ""]
     findings = report["findings"]
     lines += ["## 结论", "", f"确定问题：{sum(f['status'] == 'verified' for f in findings)}；需要人工复核：{sum(f['status'] == 'needs_review' for f in findings)}；未验证判断：{len(report['unverified_judgments'])}。", ""]

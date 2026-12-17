@@ -1,0 +1,72 @@
+{
+  "format": "vagent.cinema/3",
+  "title": "卷卷照相馆 · 冬日试光",
+  "scene": "after_rain",
+  "seed": 27,
+  "fps": 24,
+  "duration": 8,
+  "width": 1280,
+  "height": 720,
+  "samples": 4,
+  "groom": {
+    "density": 1.0,
+    "length": 0.0048,
+    "lay": 0.32
+  },
+  "light": {
+    "sun": 6,
+    "sky": 1.1,
+    "fill": 44,
+    "exposure": -0.45
+  },
+  "camera": {
+    "lens_mm": 46,
+    "aperture": 0.91,
+    "shutter": 0.28
+  },
+  "weather": {
+    "rain": 0,
+    "snow": 160,
+    "smoke": 4,
+    "ripples": 1.0,
+    "spray": 48
+  },
+  "gait": {
+    "steps": 13,
+    "stride": 0.205,
+    "lift": 0.077,
+    "stance": 0.83,
+    "lag": 0.14
+  },
+  "events": {
+    "stop": 3.48,
+    "splash": 4.55,
+    "lens": 5.18,
+    "peek": 6.45,
+    "click": 7.55
+  },
+  "grade": {
+    "warmth": -0.09,
+    "grain": 0.73,
+    "flash": 0.48
+  },
+  "shots": [
+    {
+      "start": 0,
+      "text": "卷卷抱着相机，从细雪中跑来。"
+    },
+    {
+      "start": 3.1,
+      "text": "他急刹车，尾巴慢半拍扫到水洼。"
+    },
+    {
+      "start": 4.55,
+      "text": "水珠飞向镜头，视线滑入倒影。"
+    },
+    {
+      "start": 6.45,
+      "text": "啾啾眨眼，卷卷按下快门。"
+    }
+  ],
+  "asset_lock": "5d3c4eb119fd6e6a67060cfb2d846e7ef4ba3c52582ed8ee2c6d693a0d7fc02b"
+}

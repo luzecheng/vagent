@@ -1,0 +1,77 @@
+{
+  "format": "vagent.performance/2",
+  "order": ["neutral", "happy", "proud", "confused", "suspicious", "surprised", "shocked", "angry", "frustrated", "embarrassed", "sad", "guilty", "curious", "determined", "relieved"],
+  "micro": {"breath_m": 0.0035, "breath_hz": 0.62, "sway_rad": 0.011, "tail_rad": 0.056, "blink_period_s": 3.64, "blink_half_s": 0.103},
+  "demo": {"fps": 30, "frames_each": 30, "transition": 6, "delays": {"eyes": 0, "brows": 1, "mouth": 2, "head": 2, "body": 3, "tail": 5}},
+  "presets": {
+    "neutral": {
+      "label": "平静", "pose": {"lid_l": 0.21, "lid_r": 0.21, "open": 0.04, "smile": 0.12},
+      "gestures": [{"type": "blink", "at": 12, "frames": 6, "amount": 1}]
+    },
+    "happy": {
+      "label": "开心",
+      "pose": {"lid_l": 0.24, "lid_r": 0.24, "lower_l": 0.48, "lower_r": 0.48, "pupil": 1.14, "raise_l": 0.012, "raise_r": 0.012, "open": 0.39, "smile": 1, "nod": -0.04, "tilt": 0.12, "squash": 1.02, "sway": 0.26},
+      "gestures": [{"type": "nod", "at": 7, "frames": 11, "amount": 0.10}]
+    },
+    "proud": {
+      "label": "得意",
+      "pose": {"lid_l": 0.56, "lid_r": 0.53, "lower_l": 0.24, "lower_r": 0.24, "raise_l": 0.008, "raise_r": 0.013, "tilt_l": -0.18, "smile": 0.88, "nod": -0.15, "turn": -0.14, "chest": 0.064, "lean": -0.055, "neck": 0.008, "puff": 1.06},
+      "gestures": [{"type": "nod", "at": 9, "frames": 12, "amount": 0.16}]
+    },
+    "confused": {
+      "label": "疑惑",
+      "pose": {"lid_l": 0.54, "lid_r": 0.1, "lower_l": 0.23, "raise_l": -0.012, "raise_r": 0.017, "tilt_l": -0.25, "tilt_r": 0.12, "open": 0.33, "tilt": 0.30, "ear_pin": 0.3, "shift": -0.011, "sway": -0.26},
+      "gestures": [{"type": "tilt", "at": 7, "frames": 11, "amount": 0.10}]
+    },
+    "suspicious": {
+      "label": "怀疑",
+      "pose": {"lid_l": 0.65, "lid_r": 0.48, "lower_l": 0.48, "lower_r": 0.31, "yaw": 0.38, "raise_l": -0.012, "raise_r": 0.006, "tilt_l": -0.46, "tilt_r": -0.26, "smile": -0.54, "open": 0, "turn": -0.23, "tilt": -0.12, "lean": 0.12, "neck": -0.015, "ear_pin": 0.51, "sway": 0.14}
+    },
+    "surprised": {
+      "label": "惊讶",
+      "pose": {"lid_l": 0, "lid_r": 0, "lower_l": 0, "lower_r": 0, "pupil": 0.9, "raise_l": 0.021, "raise_r": 0.021, "open": 0.53, "nod": -0.035, "neck": 0.012, "squash": 1.04, "sway": 0.09},
+      "gestures": [{"type": "brow_pop", "at": 2, "frames": 9, "amount": 0.009}]
+    },
+    "shocked": {
+      "label": "震惊",
+      "pose": {"lid_l": -0.18, "lid_r": -0.18, "lower_l": -0.08, "lower_r": -0.08, "pupil": 0.63, "raise_l": 0.034, "raise_r": 0.036, "tilt_l": -0.26, "tilt_r": -0.26, "open": 0.97, "ear_pin": 0.93, "lean": -0.13, "nod": -0.07, "squash": 1.04, "puff": 1.10, "sway": -0.31, "droop": -0.23},
+      "gestures": [{"type": "brow_pop", "at": 0, "frames": 10, "amount": 0.012}]
+    },
+    "angry": {
+      "label": "生气",
+      "pose": {"lid_l": 0.41, "lid_r": 0.41, "lower_l": 0.34, "lower_r": 0.34, "pupil": 0.83, "raise_l": -0.011, "raise_r": -0.011, "tilt_l": -0.59, "tilt_r": -0.59, "open": 0, "clench": 1, "smile": -0.86, "ear_pin": 0.71, "lean": 0.13, "neck": -0.009, "turn": 0.06, "puff": 1.07, "sway": 0.24}
+    },
+    "frustrated": {
+      "label": "沮丧",
+      "pose": {"lid_l": 0.84, "lid_r": 0.82, "lower_l": 0.44, "lower_r": 0.42, "raise_l": -0.011, "raise_r": -0.011, "tilt_l": -0.42, "tilt_r": -0.42, "open": 0.28, "smile": -1, "nod": 0.17, "neck": -0.02, "bob": -0.006, "squash": 0.96, "ear_pin": 0.83, "droop": 0.28},
+      "gestures": [{"type": "shake", "at": 6, "frames": 18, "amount": 0.31}]
+    },
+    "embarrassed": {
+      "label": "尴尬",
+      "pose": {"lid_l": 0.38, "lid_r": 0.31, "yaw": -0.35, "pitch": -0.12, "raise_l": 0.008, "raise_r": 0.01, "tilt_l": 0.42, "tilt_r": 0.35, "open": 0.13, "smile": 0.79, "tongue": 0.62, "turn": 0.19, "tilt": 0.12, "neck": -0.02, "shift": 0.012, "ear_pin": 0.68, "sway": -0.19}
+    },
+    "sad": {
+      "label": "难过",
+      "pose": {"lid_l": 0.36, "lid_r": 0.36, "lower_l": 0.28, "lower_r": 0.28, "pupil": 1.18, "pitch": -0.21, "raise_l": -0.002, "raise_r": -0.002, "tilt_l": 0.59, "tilt_r": 0.59, "open": 0.04, "smile": -1, "nod": 0.15, "squash": 0.95, "ear_pin": 0.96, "neck": -0.015, "droop": 0.36}
+    },
+    "guilty": {
+      "label": "自责",
+      "pose": {"lid_l": 0.48, "lid_r": 0.49, "pupil": 1.03, "yaw": 0.25, "pitch": -0.31, "raise_l": -0.008, "raise_r": -0.002, "tilt_l": 0.4, "tilt_r": 0.54, "open": 0.09, "smile": -0.38, "nod": 0.17, "tilt": -0.23, "turn": -0.18, "squash": 0.96, "ear_pin": 0.9, "neck": -0.018, "shift": 0.019, "droop": 0.30}
+    },
+    "curious": {
+      "label": "好奇",
+      "pose": {"lid_l": 0.1, "lid_r": 0.05, "raise_l": 0.008, "raise_r": 0.015, "pupil": 1.29, "open": 0.21, "smile": 0.54, "tilt": -0.25, "lean": 0.1, "neck": 0.011, "sway": 0.24},
+      "gestures": [{"type": "turn", "at": 2, "frames": 22, "amount": 0.26}]
+    },
+    "determined": {
+      "label": "下定决心",
+      "pose": {"lid_l": 0.46, "lid_r": 0.44, "lower_l": 0.30, "lower_r": 0.29, "raise_l": -0.01, "raise_r": -0.012, "tilt_l": -0.35, "tilt_r": -0.37, "open": 0.0, "smile": 0.22, "nod": 0.03, "lean": 0.075, "chest": 0.045, "sway": -0.06},
+      "gestures": [{"type": "nod", "at": 5, "frames": 14, "amount": 0.155}]
+    },
+    "relieved": {
+      "label": "如释重负",
+      "pose": {"lid_l": 0.55, "lid_r": 0.55, "lower_l": 0.49, "lower_r": 0.49, "raise_l": 0.003, "raise_r": 0.003, "tilt_l": 0.29, "tilt_r": 0.29, "open": 0.21, "smile": 0.94, "nod": -0.08, "tilt": 0.08, "squash": 0.99, "lean": -0.06, "neck": -0.01, "droop": 0.2},
+      "gestures": [{"type": "blink", "at": 5, "frames": 15, "amount": 1}]
+    }
+  }
+}

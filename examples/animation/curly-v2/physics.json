@@ -1,0 +1,12 @@
+{
+  "stiffness": 535.0,
+  "damping": 0.205,
+  "elasticity": 0.95,
+  "mass": 1.0,
+  "overshoot": 0.34,
+  "follow_delay_frames": 4,
+  "squash_factor": 0.20,
+  "stretch_factor": 1.14,
+  "gravity": 9.81,
+  "anticipation": 0.13
+}

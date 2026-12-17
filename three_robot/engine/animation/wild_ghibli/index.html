@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>荒野之心 · 绘本风格样片</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #162438;
+  color: #fffdf5;
+  font-family: "PingFang SC", "Hiragino Sans GB", sans-serif;
+}
+canvas { display: block; }
+#grade, #paper, #mem, #card, #end, #shade, #cc {
+  position: fixed;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+}
+/* Soft storybook vignette + bottom readability scrim */
+#grade {
+  background:
+    radial-gradient(ellipse 84% 68% at 50% 44%, transparent 40%, rgba(16, 22, 44, 0.16) 78%, rgba(12, 18, 36, 0.42) 100%),
+    linear-gradient(0deg, rgba(10, 18, 32, 0.52) 0%, transparent 28%, transparent 84%, rgba(16, 22, 38, 0.18) 100%);
+}
+/* Subtle watercolor paper grain tooth */
+#paper {
+  opacity: 0.045;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+}
+/* Dreamy golden vignette for flashback memory shot */
+#mem {
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 72% 60% at 50% 46%, rgba(255, 240, 195, 0.06) 28%, rgba(255, 198, 118, 0.24) 76%, rgba(255, 226, 168, 0.42) 100%);
+}
+#card, #end {
+  text-align: center;
+  top: 6.2%;
+  height: 24%;
+  text-shadow: 0 0.35vw 0.8vw rgba(18, 26, 46, 0.65), 0 0.2vw 2.6vw rgba(34, 24, 38, 0.45);
+}
+#meta, #tag {
+  font-size: 2.9vw;
+  letter-spacing: 0.27em;
+  font-weight: 600;
+  color: #ffe3a3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.3vw;
+}
+#meta:before, #meta:after, #tag:before, #tag:after {
+  content: "";
+  width: 9vw;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #ffe3a3, transparent);
+}
+#name, #next {
+  font-family: "Songti SC", "STSong", serif;
+  font-size: 13.4vw;
+  line-height: 1.32;
+  font-weight: 900;
+  letter-spacing: 0.075em;
+}
+#ep {
+  font-size: 4.7vw;
+  letter-spacing: 0.18em;
+  font-weight: 500;
+  color: #ffefc8;
+}
+/* End card positioned cleanly below Raven in negative space */
+#end {
+  top: 72.5%;
+  height: 18%;
+  opacity: 0;
+}
+#next {
+  font-size: 5.8vw;
+  letter-spacing: 0.04em;
+  padding: 0.45em 5vw 0;
+}
+/* Portrait short-video safe-area captions (~19% from bottom) */
+#cc {
+  top: auto;
+  bottom: 19.0%;
+  text-align: center;
+  padding: 0 6vw;
+  font-size: 4.65vw;
+  line-height: 1.42;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  -webkit-text-stroke: 0.12vw rgba(18, 22, 34, 0.82);
+  paint-order: stroke fill;
+  text-shadow:
+    0 0.32vw 0.45vw rgba(10, 14, 28, 0.88),
+    0 0.18vw 1.2vw rgba(8, 16, 32, 0.72),
+    0 0.35vw 2.4vw rgba(12, 10, 22, 0.55);
+}
+#shade {
+  background: #0b1220;
+  opacity: 0;
+}
+</style>
+<body>
+  <div id="grade"></div>
+  <div id="paper"></div>
+  <div id="mem"></div>
+  <div id="card">
+    <div id="meta">第一季　·　寻找新家园</div>
+    <div id="name"></div>
+    <div id="ep"></div>
+  </div>
+  <div id="end">
+    <div id="tag">下集悬念</div>
+    <div id="next"></div>
+  </div>
+  <div id="cc"></div>
+  <div id="shade"></div>
+  <script>
+    window.addEventListener('error', (e) => (window.__bootError = e.message));
+    window.addEventListener('unhandledrejection', (e) => (window.__bootError = String(e.reason)));
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/three_nm/three/build/three.module.js",
+        "three/addons/": "/three_nm/three/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module" src="./play.js"></script>
+</body>
+</html>

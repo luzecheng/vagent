@@ -1,0 +1,76 @@
+format: vagent.curly-guest/2
+id: S01E02
+title: 长颈鹿的半张脸
+width: 720
+samples: 3
+requires: [character.squirrel, character.duck, prop.camera, prop.comb, prop.stool, environment.studio, lighting.studio, camera.portrait]
+visitors: [character.giraffe, character.snail]
+preview: [0,15,25,34,48,61,76,87,98,108,117,128,139,152,166,182,190,199,212,224,232,239]
+cast:
+  squirrel: [-0.34, 0.015, 0, 0.54]
+  duck: [-0.072, 0.084, 0.215, 0.22]
+  tripod: [-0.212,-0.215,0,-1.14]
+  extension_m: [0.086,0.127]
+  snail_track_m: [-0.035,0.023]
+  comb: [-0.153,-0.013,0.228]
+cameras:
+  too_low: {eye: [0.18,-1.19,0.793], aim: [0.18,0.04,0.705], lens: 85, stop: 7.5, finder: 0.86}
+  wide: {eye: [-0.08,-2.28,0.651], aim: [-0.052,0,0.52], lens: 47, stop: 7}
+  tall: {eye: [0.18,-1.33,0.886], aim: [0.18,0.05,0.924], lens: 79, stop: 7.5}
+  tiny: {eye: [0.018,-0.99,0.123], aim: [-0.006,-0.286,0.082], lens: 68, stop: 6}
+  reverse: {eye: [0.09,-1.47,0.846], aim: [-0.207,0.0,0.454], lens: 54, stop: 6}
+  pair: {eye: [-0.710,-1.465,0.217], aim: [0.113,-0.294,0.167], lens: 75, stop: 4}
+comedy_sequence:
+  id: look_down
+  beats:
+    - {id: crop, type: setup, action: half_face, camera: too_low, frames: 24, sounds: [half_press, {sound: inspect, offset: 10}]}
+    - {id: ready, type: anticipation, action: grab_camera, camera: wide, frames: 10, sound: ready}
+    - id: raise
+      type: action
+      action: raise_tripod
+      frames: 21
+      repeat: 2
+      intensity: 0.55
+      escalation: 0.45
+      sounds: [lift, {sound: tick_1, offset: 17}]
+    - id: wait
+      type: hold
+      frames: 25
+      action: glance_down
+      camera: tall
+      sounds: [smug, {sound: glance_back, offset: 16}]
+    - id: discover
+      type: surprise
+      action: stretch
+      camera: tiny
+      frames: 30
+      sounds: [focus_ding, {sound: one_curl, offset: 7}]
+    - id: realize
+      type: reaction
+      action: notice_snail
+      camera: reverse
+      frames: 25
+      sounds: [double_take, {sound: brow, reaction: squirrel, part: brows}]
+      reactions:
+        - {character: squirrel, emotion: confused, transition: 4, duration_frames: 23, release: 9, delays: {brows: 2, mouth: 4, head: 5}, parts: [brows, mouth, head], intensity: 0.57}
+        - {character: duck, emotion: curious, transition: 5, duration_frames: 18, release: 6, delay_frames: 3, parts: [mouth, brows], intensity: 0.58}
+    - id: bow
+      type: double_take
+      frames: 43
+      action: bend_neck
+      camera: wide
+      sounds: [tail_swoop, {sound: release, offset: 11}, {sound: settle, offset: 36}]
+    - id: together
+      type: payoff
+      action: portrait
+      frames: 41
+      camera: pair
+      sounds: [smile, {sound: shutter, offset: 26, gain: 0.52}, {sound: last_chord, offset: 28, gain: 0.43}]
+story:
+  - [crop, 半张脸, 卷卷的取景框里只装下了长颈鹿的下巴。, squirrel, confused]
+  - [ready, 调高相机, 卷卷认真地将脚架升高两次，啾啾抬头模仿。, squirrel, determined]
+  - [wait, 低头找谁, 长颈鹿好奇地往地上看。, squirrel, proud]
+  - [discover, 地上的客人, 地上的小蜗牛探头看向长颈鹿。, duck, curious]
+  - [realize, 看错方向了, 卷卷疑惑地看向地面，啾啾也歪头。, squirrel, confused]
+  - [bow, 凑近朋友, 卷卷松开脚架，长颈鹿俯身挨近小蜗牛。, squirrel, relieved]
+  - [together, 好朋友的合照, 长颈鹿和小蜗牛终于开心地拍了一张合影。, squirrel, happy]

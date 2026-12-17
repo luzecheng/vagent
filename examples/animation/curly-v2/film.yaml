@@ -1,0 +1,94 @@
+# Absolute 30 fps frame ranges with exclusive out points. All omitted frames remain locked.
+format: vagent.curly-cut/2
+frames: 1800
+width: 720
+samples: 3
+hero: [210, 480]
+print_start: 1634
+cuts: [69,129,210,480,550,634,714,780,848,928,992,1087,1230,1256,1324,1374,1423,1515,1634]
+flash: [1614,1634]
+cover: 1609
+moments: [35,96,198,267,327,370,521,583,614,705,719,741,822,843,882,975,1022,1098,1123,1144,1249,1292,1316,1346,1388,1440,1488,1523,1568,1606,1657,1694,1739,1761,1793]
+shots:
+  - id: wet
+    range: [550,634]
+    preview: [550,558,570,594,612,621,631,633]
+    visible: [duck]
+    brush: {approach: 550, first: 559, last: 614, release: 633, compression_mm: 1.05, sweep_mm: 39}
+  - id: pivot
+    range: [809,875]
+    preview: [812,828,836,843,854,871]
+    steps:
+      squirrel:
+        - from: [-0.155,0.03,0,0.28]
+          to: [-0.185,0.03,0,-1.11]
+          L: [815,837]
+          R: [837,861]
+          height: 0.021
+    impulses:
+      - {frame: 830, delay: 3, tail: 0.16, ears: -0.17}
+      - {frame: 855, delay: 2, tail: -0.12, ears: 0.19}
+  - id: surprise
+    range: [1087,1167]
+    recoil: {at_s: 37.13, amplitude_m: 0.03, speed: 0.61, weight: 0.8}
+    preview: [1087,1098,1106,1114,1122,1129,1138,1154]
+    visible: [duck, squirrel]
+    steps:
+      squirrel:
+        - from: [-0.185,0.03,0,-1.11]
+          to: [-0.155,0.03,0,0.28]
+          R: [1112,1123]
+          L: [1123,1134]
+          height: 0.021
+    impulses:
+      - {frame: 1114, delay: 4, tail: 0, ears: 0.41}
+      - {frame: 1139, delay: 3, tail: -0.11, ears: -0.25}
+    acting:
+      - {shot: 9, character: squirrel, emotion: shocked, start: 1088, duration: 46, transition: 12, release: 12, intensity: 0.48, parts: [eyes,brows,mouth], delays: {eyes: 1,brows: 3,mouth: 5}}
+  - id: sad
+    range: [1256,1374]
+    preview: [1256,1278,1294,1313,1324,1336,1346,1363,1373]
+    acting:
+      - {shot: 10, character: duck, emotion: sad, start: 1277, duration: 62, transition: 18, release: 12, intensity: 0.53, parts: [eyes, brows, mouth], delays: {mouth: 1,eyes: 3,brows: 6}}
+      - {shot: 10, character: squirrel, emotion: guilty, start: 1312, duration: 53, transition: 15, release: 15, intensity: 0.53, parts: [eyes,brows,mouth,body,tail], delays: {brows: 2,mouth: 3,body: 5,tail: 8}}
+    impulses:
+      - {frame: 1342, delay: 5, tail: -0.24, ears: -0.14}
+  - id: approach
+    range: [1407,1441]
+    preview: [1411,1419,1424,1430,1437]
+    steps:
+      squirrel:
+        - from: [-0.155,0.03,0,0.28]
+          to: [-0.127,0.03,0,0.42]
+          R: [1413,1422]
+          L: [1422,1431]
+          height: 0.012
+    impulses:
+      - {frame: 1413, delay: 3, tail: 0.12, ears: -0.14}
+  - id: smile
+    range: [1494,1607]
+    preview: [1495,1501,1515,1526,1537,1556,1564,1572,1583,1599]
+    steps:
+      squirrel:
+        - from: [-0.127,0.03,0,0.42]
+          to: [-0.155,0.03,0,0.28]
+          L: [1497,1508]
+          R: [1508,1520]
+          height: 0.013
+        - from: [-0.155,0.03,0,0.28]
+          to: [-0.081,0.03,0,0.04]
+          R: [1552,1567]
+          L: [1567,1582]
+          height: 0.022
+      duck:
+        - from: [0.165,0,0.215,-0.24]
+          to: [0.139,0,0.215,-0.03]
+          L: [1554,1567]
+          R: [1567,1580]
+          height: 0.011
+    acting:
+      - {shot: 11, character: duck, emotion: relieved, start: 1497, duration: 48, transition: 12, release: 14, intensity: 0.38, parts: [eyes,brows,mouth], delays: {brows: 3,mouth: 4}}
+      - {shot: 11, character: squirrel, emotion: happy, start: 1513, duration: 67, transition: 12, release: 16, intensity: 0.48, parts: [eyes,brows,mouth,tail], delays: {mouth: 3,tail: 6}}
+    impulses:
+      - {frame: 1501, delay: 3, tail: 0.15, ears: 0.09}
+      - {frame: 1579, delay: 4, tail: -0.30, ears: -0.35}

@@ -1,0 +1,14 @@
+[
+  {"paragraphs":[1,2,3,4],"lead":"squirrel","emotion":"curious"},
+  {"paragraphs":[5],"lead":"squirrel","emotion":"suspicious"},
+  {"paragraphs":[6,7,8,9],"lead":"squirrel","emotion":"determined","other":{"duck":"curious"}},
+  {"paragraphs":[10,11,12,13],"lead":"squirrel","emotion":"shocked","other":{"duck":"neutral"}},
+  {"paragraphs":[14,15],"lead":"squirrel","emotion":"determined"},
+  {"paragraphs":[16,17,18,19,20,21,22],"lead":"squirrel","emotion":"surprised"},
+  {"paragraphs":[23,24,25],"lead":"duck","emotion":"curious"},
+  {"paragraphs":[26,27],"lead":"duck","emotion":"suspicious"},
+  {"paragraphs":[28,29,30,31],"lead":"squirrel","emotion":"shocked"},
+  {"paragraphs":[32,33,34],"lead":"duck","emotion":"sad","other":{"squirrel":"guilty"}},
+  {"paragraphs":[35,36],"lead":"duck","emotion":"relieved","other":{"squirrel":"happy"}},
+  {"paragraphs":[37,38,39,40,41,42,43,44,45],"lead":"squirrel","emotion":"happy","other":{"duck":"happy"}}
+]

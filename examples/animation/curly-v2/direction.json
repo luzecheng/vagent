@@ -1,0 +1,21 @@
+{
+  "emotions": {
+    "relieved": ["松了口气", "终于", "如释重负", "relief", "relieved"],
+    "embarrassed": ["尴尬", "不好意思", "脸红", "embarrassed"],
+    "guilty": ["反思", "自责", "后悔", "愧疚", "明白了", "guilty"],
+    "sad": ["难过", "失落", "垂下", "委屈", "眼泪", "sad"],
+    "shocked": ["惊恐", "吓一跳", "震惊", "shocked"],
+    "surprised": ["惊讶", "突然", "猛地", "surprised", "unexpected"],
+    "proud": ["得意", "满意", "自豪", "骄傲", "proud"],
+    "suspicious": ["怀疑", "眯起", "可疑", "suspicious"],
+    "angry": ["愤怒", "生气", "怒视", "angry"],
+    "frustrated": ["沮丧", "失败", "泄气", "frustrated"],
+    "confused": ["疑惑", "皱眉", "不解", "困惑", "confused"],
+    "determined": ["认真", "决心", "使劲", "咬牙", "小心", "determined"],
+    "curious": ["好奇", "发现", "探头", "模仿", "curious", "peeks"],
+    "happy": ["开心", "笑", "合影", "高兴", "happy", "smile"]
+  },
+  "aliases": {"squirrel": ["卷卷", "松鼠", "Curly"], "duck": ["啾啾", "小鸭", "Pip"]},
+  "insert": ["特写", "鼻尖", "细节", "close-up", "insert"],
+  "reaction": ["表情", "惊讶", "震惊", "发现", "失落", "reaction"]
+}

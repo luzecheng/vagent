@@ -1,0 +1,5 @@
+{
+  "frames": 204, "takeoff": 18, "flight_frames": 9, "windup": 46,
+  "approach": 61, "contact": 81, "pressed": 106, "withdraw": 120,
+  "pop": 127, "turn": 148, "stop": 173, "end": 204
+}

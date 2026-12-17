@@ -1,0 +1,96 @@
+{
+  "format": "vagent.assets/2",
+  "series": "curly",
+  "version": "1.0.0",
+  "units": "metre",
+  "model": "models/CurlyStudio.blend",
+  "model_sha256": "ae32b8ccdb66340e77d60395dc2b3532a0a3113b00ac0895d5235a553abfb5aa",
+  "characters": {"squirrel": "character.squirrel", "duck": "character.duck"},
+  "assets": {
+    "character.squirrel": {
+      "collection": "Curly", "root": "Curly_Root", "objects": 98,
+      "rig": {
+        "type": "joint_hierarchy",
+        "nodes": {
+          "feet_grp": "Curly_Feet", "pelvis": "Curly_Pelvis", "torso": "Curly_Torso",
+          "bowtie": "Curly_Bowtie", "tail_pivot": "Curly_Tail_Pivot", "head_pivot": "Curly_Head_Pivot",
+          "jaw": "Curly_Jaw", "mouth_cavity": "Curly_MouthCavity", "tongue": "Curly_Tongue",
+          "shoulder_l": "Curly_Shoulder_L", "elbow_l": "Curly_Elbow_L", "paw_l": "Curly_Paw_L",
+          "shoulder_r_anchor": "Curly_Shoulder_R_Anchor", "upper_r": "Curly_UpperArm_R",
+          "fore_r": "Curly_Forearm_R", "paw_r": "Curly_Paw_R", "comb_socket": "Curly_Comb_Socket"
+        },
+        "pairs": {
+          "eyes": "Curly_EyePivot_", "pupils": "Curly_Pupil_", "lids_u": "Curly_LidU_Piv_",
+          "lids_l": "Curly_LidL_Piv_", "ears": "Curly_Ear_", "brows": "Curly_Brow_"
+        },
+        "world_ik": ["upper_r", "fore_r", "paw_r"]
+      },
+      "proportions": {"arms_l": [0.125, 0.125], "arms_r": [0.163, 0.163], "head_pivot_z": 0.278, "eye_spacing": 0.092},
+      "materials": {
+        "m_fur": "Curly_Fur_Chestnut", "m_fur_dark": "Curly_Fur_Espresso", "m_cream": "Curly_Fur_Cream",
+        "m_ear_in": "Curly_Ear_Peach", "m_nose": "Curly_Nose", "m_sclera": "Curly_Sclera",
+        "m_iris": "Curly_Iris_Amber", "m_pupil": "Curly_Pupil", "m_brow": "Curly_Brow_Dark",
+        "m_tooth": "Curly_Ivory_Tooth", "m_tongue": "Curly_Tongue", "m_mouth_in": "Curly_Mouth_Dark",
+        "m_bowtie": "Curly_Bowtie_Teal"
+      },
+      "colors": {"m_fur": "BC4B1B", "m_cream": "F3D9B5", "m_bowtie": "13757E", "m_fur_dark": "4B2410"},
+      "wool": {
+        "seed": 210, "count_length": {
+          "Curly_Tail_Main": [29000, 0.009], "Curly_Tail_Cream": [10500, 0.007],
+          "Curly_Head_Mesh": [17000, 0.0055], "Curly_Muzzle": [3300, 0.0035],
+          "Curly_Torso": [12000, 0.006], "Curly_Belly": [6300, 0.005],
+          "Curly_Cheek_L": [5700, 0.005], "Curly_Cheek_R": [5700, 0.005],
+          "Curly_EarOuter_L": [2300, 0.0055], "Curly_EarOuter_R": [2300, 0.0055]
+        }
+      },
+      "expressions": {
+        "left_squint": {"squint_l": 0.75, "squint_r": 0.14, "brow_l_h": -0.008},
+        "wide_eyes": {"pupil_scale": 0.77, "jaw_open": 0.68, "brow_l_h": 0.021, "brow_r_h": 0.024}
+      },
+      "actions": {
+        "inspect": {"head_rot": [-0.08, 0.18, 0.21], "body_lean": [0.06, 0.07, 0]},
+        "recoil": {"body_lean": [-0.08, -0.09, 0], "tail_sway": -0.19, "ear_pin": 0.46}
+      }
+    },
+    "character.duck": {
+      "collection": "Pip", "root": "Pip_Root", "objects": 55,
+      "rig": {
+        "type": "joint_hierarchy",
+        "nodes": {
+          "head_pivot": "Pip_Head_Pivot", "body_pivot": "Pip_Body_Pivot", "bill_upper": "Pip_Bill_Upper_Piv",
+          "bill_lower": "Pip_Bill_Lower_Piv", "curl_root": "Pip_Curl_Root"
+        },
+        "pairs": {"eyes": "Pip_EyePivot_", "wings": "Pip_WingPivot_", "lids_u": "Pip_LidU_Piv_", "lids_l": "Pip_LidL_Piv_"},
+        "feather": "Pip_Curl_Feather", "shape_keys": ["Standing", "Yield", "Smooth"]
+      },
+      "proportions": {"head_pivot_z": 0.154, "eye_spacing": 0.088, "crown_offset_z": 0.162},
+      "materials": {
+        "m_yellow": "Pip_Plumage_Gold", "m_belly": "Pip_Plumage_CreamGold", "m_curl": "Pip_Hero_Curl_Gold",
+        "m_orange": "Pip_Bill_Tangerine", "m_sclera": "Pip_Sclera", "m_iris": "Pip_Iris_WarmDark",
+        "m_pupil": "Pip_Pupil", "m_mote": "Pip_Snap_Sparkle"
+      },
+      "colors": {"m_yellow": "FFC629", "m_belly": "FFE273", "m_curl": "FFB912", "m_orange": "F47418"},
+      "wool": {
+        "seed": 210, "count_length": {
+          "Pip_Body": [11300, 0.0055], "Pip_Head": [16800, 0.0055], "Pip_BellyPatch": [4800, 0.0045],
+          "Pip_Wing_L": [1800, 0.0045], "Pip_Wing_R": [1800, 0.0045]
+        }
+      },
+      "expressions": {"smile": {"bill_open": 0.68, "happy_squint": 0.41}, "blink": {"blink": 1.0}},
+      "actions": {"wave": {"wing_flap": 0.64}, "smooth": {"press_angle": 1.18, "curl_amount": 0.05}}
+    },
+    "prop.camera": {"collection": "InstantCamera", "root": "Vintage_Camera_Rig", "objects": 15},
+    "prop.comb": {"collection": "Comb", "root": "Prop_Red_Comb", "objects": 17, "teeth": 13, "marker": "Comb_Teeth_Center"},
+    "prop.stool": {"collection": "Stool", "root": "Studio_Stool", "objects": 9, "seat_z": 0.215},
+    "environment.studio": {"collection": "Studio", "root": "Curlys_Photo_Studio", "objects": 97, "dust_seed": 2026, "dust_count": 64},
+    "camera.portrait": {"collection": "ShotCamera", "root": "Cinema_Camera", "objects": 1, "lens_mm": 50, "sensor_height_mm": 36, "aperture": 2.2},
+    "lighting.studio": {
+      "world": "Photo_Studio_World", "source": "environment.studio",
+      "lights": {
+        "key": ["Key_Softbox_Warm", 27.6], "rim": ["Rim_Golden_Sun", 152.25],
+        "rim_r": ["Rim_Right_Pip", 71.4], "fill": ["Fill_Cool_Bounce", 7.2],
+        "pool": ["Backdrop_Teal_Pool", 490.0], "catch": ["Eye_Catchlight", 3.15]
+      }
+    }
+  }
+}

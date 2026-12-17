@@ -9,14 +9,29 @@ from pathlib import Path
 def register(sub):
     studio = sub.add_parser("animation", help="VAgent Animation Studio | full-screen 3D story films")
     actions = studio.add_subparsers(dest="operation", required=True)
+    from .cinema_v3.project import PHASES as cinema_phases
+    cinema = actions.add_parser("cinema", help="produce local widescreen Cinema V3 projects")
+    cinema.add_argument("folders", nargs="+", type=Path, metavar="PROJECT")
+    cinema.add_argument("--phase", choices=cinema_phases, required=True)
+    cinema.add_argument("--library", type=Path, help="verified Curly V2 library for new bakes")
+    from .v2 import PHASES
+    release = actions.add_parser("v2", help="produce or review a silent Blender animation release")
+    release.add_argument("folder", type=Path)
+    release.add_argument("--phase", choices=PHASES, required=True)
+    release.add_argument("--source", type=Path, help="V1 project for init or all")
+    release.add_argument("--preview", action="store_true", help="render selected small frames")
+    batch = actions.add_parser("batch", help="run a YAML queue of V2 projects")
+    batch.add_argument("manifest", type=Path)
+    batch.add_argument("--preview", action="store_true")
     actions.add_parser("assets", help="list characters, worlds, actions and shot choices")
     gallery = actions.add_parser("library", help="build an offline index of animation projects")
     gallery.add_argument("root", type=Path, nargs="?", default=Path("output/Animation-Studio"))
-    for name in ("scaffold", "preview", "render"):
+    for name in ("scaffold", "preview", "render", "pilot"):
         p = actions.add_parser(
             name,
             help={
                 "scaffold": "turn an English or Chinese story into an editable project",
+                "pilot": "render the silent Curly S01E01 pilot",
                 "preview": "synthesize speech and inspect the actual 3D shots",
                 "render": "run preflight, then export the full 1080×1920 film",
             }[name],
@@ -56,6 +71,23 @@ def run(args):
     from .family import read_board
 
     try:
+        if args.operation == "cinema":
+            from .cinema_v3.workflow import run as cinema
+            failed = False
+            for folder in args.folders:
+                try:
+                    print(cinema(folder, args.phase, library=args.library))
+                except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+                    print(f"Cinema V3 [{folder}]: {exc}", file=sys.stderr)
+                    failed = True
+            return int(failed)
+        if args.operation in ("v2", "batch"):
+            from .v2 import workflow
+            if args.operation == "batch":
+                print(workflow.batch(args.manifest, quick=args.preview))
+            else:
+                print(workflow.run(args.folder, args.phase, quick=args.preview, source=args.source))
+            return 0
         if args.operation == "library":
             from .viewer import library
 
@@ -80,7 +112,42 @@ def run(args):
             default = folder / "animation.json"
             if not default.is_file():
                 raise ValueError(f"Missing Animation Studio project {default}")
-            board = read_board((args.board or default).read_text(encoding="utf-8"))
+            raw = default.read_text(encoding="utf-8")
+            doc = json.loads(raw)
+            if isinstance(doc, dict) and doc.get("format") in ("vagent.cinema/3", "vagent.cinema.episode/1"):
+                if args.board or args.operation not in ("preview", "render"):
+                    raise ValueError("Edit animation.json and use animation preview/render or cinema")
+                from .cinema_v3.workflow import run as cinema
+                print(cinema(folder, args.operation))
+                return 0
+            if isinstance(doc, dict) and doc.get("format") == "vagent.animation/2":
+                if args.board or args.operation not in ("preview", "render"):
+                    raise ValueError("Use animation preview/render with the project’s config/ files")
+                from .v2.workflow import run as produce_v2
+                print(produce_v2(folder, "film", quick=args.operation == "preview"))
+                return 0
+            if isinstance(doc, dict) and doc.get("format") == "vagent.curly.episode/1":
+                if args.board:
+                    raise ValueError("本集的 --board 不能用于渲染。请在 studio.html 导入审片备注。")
+                if args.operation != "render":
+                    raise ValueError("Use animation render <folder> for the full Curly S01E01 episode")
+                from .curly.full_project import CurlyEpisode
+                from .curly.full_production import render
+
+                CurlyEpisode.model_validate(doc)
+                print(render(folder))
+                return 0
+            if args.board:
+                raw = args.board.read_text(encoding="utf-8")
+                doc = json.loads(raw)
+            if isinstance(doc, dict) and doc.get("format") == "vagent.curly/1":
+                if args.operation != "pilot" or args.board:
+                    raise ValueError("Use animation pilot <folder> for the fixed Curly S01E01 scene")
+                from .curly.production import pilot as render_curly
+
+                print(render_curly(folder))
+                return 0
+            board = read_board(raw)
         for note in board.notes:
             print(note, file=sys.stderr)
         if args.operation == "scaffold" and not args.auto:
