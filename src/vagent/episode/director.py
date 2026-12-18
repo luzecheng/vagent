@@ -787,8 +787,8 @@ def run_autonomous_director(
         b_txt = beats_path.read_text(encoding="utf-8")
         is_cycles = str(actor).lower() == "cycles_lakeside"
         sky_fps = 20 if is_cycles else 30
-        sky_y = 125 if is_cycles else 385
-        sky_h = 580 if is_cycles else 600
+        sky_y = 265 if is_cycles else 385
+        sky_h = 560 if is_cycles else 600
         overlay_entries = []
         for lg in (("zh", "en") if series_item else active_langs):
             overlay_entries.append(

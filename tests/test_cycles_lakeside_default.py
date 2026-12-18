@@ -201,3 +201,22 @@ def test_detect_black_water_frames_and_persistent_data_disabled(tmp_path: Path):
     src = Path("robotfilm/blender_cycles_episode.py").read_text(encoding="utf-8")
     assert "use_persistent = False" in src
     assert "use_persistent = True" not in src
+
+
+def test_cycles_lakeside_manim_sky_overlay_defaults_clear_top_ui(tmp_path: Path):
+    from robotfilm.manim_selector import prepare_sky_overlay
+
+    mov = tmp_path / "sky.mov"
+    mov.write_bytes(b"0" * 16)
+    beats = SimpleNamespace(
+        ACTOR="cycles_lakeside",
+        MANIM_SKY_OVERLAY={"zh": {"video": str(mov)}},
+    )
+    ov = prepare_sky_overlay(tmp_path, beats, "zh", fps=20)
+    assert ov is not None
+    assert ov["y"] == 265.0
+    assert ov["height"] == 560.0
+
+    director_src = Path("src/vagent/episode/director.py").read_text(encoding="utf-8")
+    assert "sky_y = 265 if is_cycles else 385" in director_src
+    assert "sky_h = 560 if is_cycles else 600" in director_src

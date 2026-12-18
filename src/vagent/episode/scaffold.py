@@ -251,7 +251,7 @@ def _render_beats_py(shots: list[dict[str, Any]], actor: str) -> str:
         '    "world_theme": "zen_ink_pavilion",',
         '    "opening_headline": True,',
         "}",
-        "# Frameless transparent Manim sky stage (y=125 sits cleanly above sunset horizon & robot!):",
+        "# Frameless transparent Manim sky stage (y=265, height=560 clears WeChat Channels top UI and sits cleanly above sunset horizon & robot!):",
         "MANIM_DIAGRAM_FPS = 20",
         "MANIM_SKY_FRAMELESS = True",
         "",

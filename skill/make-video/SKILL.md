@@ -10,13 +10,13 @@ never upload, post or publish anything, and never send the videos anywhere.
 
 **Automatic script routing (default across all agents)**:
 - **VAgent Animation Studio** → full-screen 3D animated stories (动画工作室、3D 故事动画、like Oliver and the little robot). This takes priority for story animation requests even when dialogue is present. Leave explicit Robot and Route B requests on their respective paths.
-- **Single-speaker knowledge / commentary / news scripts** → **Robot (`ACTOR = "cycles_lakeside"`, hard-locked default)**: 100% Full-Episode Blender Cycles Lakeside Cinema (**4.5s stone-skipping hook → unbroken camera glide onto the exact same cedar lakeside pier → audio-driven OLED lip-sync, dynamic eye gaze & 22-DOF full-body semantic TED-talk acting synced to spoken subtitles, with non-persistent Cycles + automated black-water guard**) + **100% Frameless (`无灰框`, zero gray panel/box) transparent Manim sky animations (≥80% pure living motion diagrams, `y=125, 1000×580, fps=20`)** + anti-staccato bilingual ZH/EN voiceover. Legacy Three.js midnight road stage remains opt-in via `--actor three3d`.
+- **Single-speaker knowledge / commentary / news scripts** → **Robot (`ACTOR = "cycles_lakeside"`, hard-locked default)**: 100% Full-Episode Blender Cycles Lakeside Cinema (**4.5s stone-skipping hook → unbroken camera glide onto the exact same cedar lakeside pier → audio-driven OLED lip-sync, dynamic eye gaze & 22-DOF full-body semantic TED-talk acting synced to spoken subtitles, with non-persistent Cycles + automated black-water guard**) + **100% Frameless (`无灰框`, zero gray panel/box) transparent Manim sky animations (≥80% pure living motion diagrams, `y=265, 1000×560, fps=20` (clears WeChat Channels/视频号 top UI bar))** + anti-staccato bilingual ZH/EN voiceover. Legacy Three.js midnight road stage remains opt-in via `--actor three3d`.
 - **Two-character dialogue story scripts** (lines prefixed with 2+ speaking roles such as `妈妈：` / `小明：` / `儿子：` or `Mom:` / `Son:`) → **Dialogue / Route B Hybrid** (dual-voice cast + Three.js 3D Storybook opening → `xfade` → full-screen Manim explanation, zero Robot host).
 - **`～GRACE`** (`~GRACE` / `GRACE`), **Story** (`一笔`), and **Classic** (`经典版`) are opt-in/legacy: use them only when explicitly requested. Whiteboard has no code.
 
 | Style | When | Output |
 |---|---|---|
-| **Robot** (default for monologue/knowledge scripts) | all single-speaker scripts, unless the user asks otherwise | **100% Full-Episode Blender Cycles Lakeside Cinema (`ACTOR = "cycles_lakeside"`, hard-locked default)** rendered via `robotfilm/blender_cycles_episode.py` as ONE unbroken raytraced shot with zero transition quality drop: **0–4.5s** ceramic-white IP robot on a weathered cedar lakeside pier executing the authentic split-lunge 5-skip stone-skipping hook + crystal splash droplets + dispersive ripples + bilingual floating kinetic title + synchronized water-skipping Foley SFX → **4.5s–end** smooth Steadicam glide onto the exact same cedar pier with live audio-RMS OLED visor lip-sync, natural blinking, expressive hand choreography, long golden sunset pier shadows, and velvety dusk upper sky; paired with **100% Frameless (`无灰框`, NO gray panel or rounded box!) transparent Manim sky animations** (`robot2/manim_sky_zh.py` & `manim_sky_en.py`, `1000×580` at `x=40, y=125, fps=20`, **≥80% pure living visual motion diagrams**, using `crisp_txt` from `robotfilm.manim_kit`, text cards reserved strictly for rare closing golden quotes, entering cleanly after the 4.5s hook at `t >= 5.95s`), **NO 9-grid ground props** (`PROPS = []`), anti-staccato CosyVoice 2 (`cv2:me`, `1.05x`) + Kokoro English bilingual voiceover (`-16.0 LUFS`), and auto-generated `derivatives/`. One-command autonomous mode: `vagent episode scaffold <script> --auto`. Legacy Three.js stage remains available via `--actor three3d`, and legacy 2D puppet via `--actor 2d`. See **2R** |
+| **Robot** (default for monologue/knowledge scripts) | all single-speaker scripts, unless the user asks otherwise | **100% Full-Episode Blender Cycles Lakeside Cinema (`ACTOR = "cycles_lakeside"`, hard-locked default)** rendered via `robotfilm/blender_cycles_episode.py` as ONE unbroken raytraced shot with zero transition quality drop: **0–4.5s** ceramic-white IP robot on a weathered cedar lakeside pier executing the authentic split-lunge 5-skip stone-skipping hook + crystal splash droplets + dispersive ripples + bilingual floating kinetic title + synchronized water-skipping Foley SFX → **4.5s–end** smooth Steadicam glide onto the exact same cedar pier with live audio-RMS OLED visor lip-sync, natural blinking, expressive hand choreography, long golden sunset pier shadows, and velvety dusk upper sky; paired with **100% Frameless (`无灰框`, NO gray panel or rounded box!) transparent Manim sky animations** (`robot2/manim_sky_zh.py` & `manim_sky_en.py`, `1000×560` at `x=40, y=265, fps=20` (clears WeChat Channels/视频号 top UI bar while staying cleanly above the robot), **≥80% pure living visual motion diagrams**, using `crisp_txt` from `robotfilm.manim_kit`, text cards reserved strictly for rare closing golden quotes, entering cleanly after the 4.5s hook at `t >= 5.95s`), **NO 9-grid ground props** (`PROPS = []`), anti-staccato CosyVoice 2 (`cv2:me`, `1.05x`) + Kokoro English bilingual voiceover (`-16.0 LUFS`), and auto-generated `derivatives/`. One-command autonomous mode: `vagent episode scaffold <script> --auto`. Legacy Three.js stage remains available via `--actor three3d`, and legacy 2D puppet via `--actor 2d`. See **2R** |
 | **`～GRACE`** (opt-in editorial engine) | only when the user explicitly asks for `～GRACE` / `~GRACE` / `GRACE` | full-screen `1080×1920` editorial/magazine explainer rendered via `hyperframes_stage` (`HyperFrames + HFKit`, `grace_portrait.mp4` / `grace_en_portrait.mp4`), sharing Vagent's exact CosyVoice 2 / Kokoro voiceover, `timeline*.json`, `publish_notes.md`, and `clean_output.py` tidying. See **2G** |
 | **Dialogue / Route B Hybrid** (dual-role dialogue stories) | when the script is a two-character dialogue (e.g. `妈妈：` / `儿子：` / `Mom:` / `Son:`) or the user asks for 双角色对话 / 亲子故事 / 3D 绘本+Manim | portrait `1080×1920` dual-voice story video (`dialogue_portrait.mp4` / `dialogue_en_portrait.mp4`) auto-stitching **Part 1 Three.js 3D Storybook** (3-worker WebGL + reusable `.glb` prop library in `three_robot/storybook_assets/`) → smooth `xfade` → **Part 2 full-screen Manim explanation** (or pure Manim via `--mode manim`). See **2D** |
 | **Story** (legacy, frozen) | only when the user explicitly asks for 线条人 / 一笔 / 原来的故事版 | line-art story animation; see the short note in **2S**. Do not offer it. |
@@ -104,9 +104,9 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
              "scene": "SkyExplainFull",
              "fps": 20,
              "x": 40,
-             "y": 125,
+             "y": 265,
              "width": 1000,
-             "height": 580,
+             "height": 560,
              "alpha": 1.0,
          },
          "en": {
@@ -114,9 +114,9 @@ Every agent (Codex, Antigravity, Claude Code) MUST follow these exact rules so o
              "scene": "SkyExplainFull",
              "fps": 20,
              "x": 40,
-             "y": 125,
+             "y": 265,
              "width": 1000,
-             "height": 580,
+             "height": 560,
              "alpha": 1.0,
          },
      }

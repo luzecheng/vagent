@@ -767,9 +767,12 @@ def prepare_sky_overlay(
     if explicit_disabled:
         return None
 
+    is_cycles = str(getattr(beats, "ACTOR", "") or "").strip().lower() == "cycles_lakeside"
+    default_y = 265 if is_cycles else 385
+    default_h = 560 if is_cycles else 600
     target_fps = int((spec or {}).get("fps", fps) or fps)
     ov_w = int(round(float((spec or {}).get("width", 1000) or 1000)))
-    ov_h = int(round(float((spec or {}).get("height", 600) or 600)))
+    ov_h = int(round(float((spec or {}).get("height", default_h) or default_h)))
     cache_dir = folder / "robot2" / "manim" / f"sky_{lang}"
     hf_cache_dir = folder / "robot2" / "hf_sky" / f"sky_{lang}"
     video_path: Path | None = None
@@ -910,9 +913,9 @@ def prepare_sky_overlay(
         "video": video_path,
         "engine": resolved_engine,
         "x": float(spec.get("x", 40)),
-        "y": float(spec.get("y", 385)),
+        "y": float(spec.get("y", default_y)),
         "width": float(spec["width"]) if spec.get("width") is not None else 1000.0,
-        "height": float(spec["height"]) if spec.get("height") is not None else 600.0,
+        "height": float(spec["height"]) if spec.get("height") is not None else float(default_h),
         "alpha": float(spec.get("alpha", 1.0)),
         "fps": float(target_fps),
         "start_offset": float(spec.get("start_offset", 0.0)),
