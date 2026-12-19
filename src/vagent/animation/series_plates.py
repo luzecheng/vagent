@@ -7,6 +7,7 @@ import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from series_blender import configure, install_stage
+from proof_blender import camera_patch
 
 
 def main(path):
@@ -20,7 +21,10 @@ def main(path):
     for n in job["samples"]:
         scene.frame_set(n + 1)
         scene.render.filepath = str(path.parent / f"{n:06}.jpg")
-        bpy.ops.render.render(write_still=True)
+        patch = next((item["patch"] for item in job.get("adjustments", ())
+                      if item["start"] <= n < item["end"]), {})
+        with camera_patch(scene, patch):
+            bpy.ops.render.render(write_still=True)
 
 
 if __name__ == "__main__":

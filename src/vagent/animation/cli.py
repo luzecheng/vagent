@@ -9,6 +9,8 @@ from pathlib import Path
 def register(sub):
     studio = sub.add_parser("animation", help="VAgent Animation Studio | full-screen 3D story films")
     actions = studio.add_subparsers(dest="operation", required=True)
+    from .refine import register as register_refine
+    register_refine(actions)
     from .series import ARCS, LOOKS
     series = actions.add_parser("series", help="create an editable widescreen series shot board")
     series.add_argument("key", choices=LOOKS)
@@ -135,6 +137,10 @@ def run(args):
     from .family import read_board
 
     try:
+        if args.operation == "refine":
+            from .refine import command
+
+            return command(args)
         if args.operation == "series":
             from .series import create
 

@@ -7,6 +7,8 @@ No application-provided executable, tool call, project path or model name is run
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import http.client
 import json
 import os
@@ -14,10 +16,12 @@ from pathlib import Path
 import signal
 import subprocess
 import tempfile
+import time
 
 _MODEL = "qwen3-vl:2b-instruct"
 _PORT = 11434
 _TIMEOUT = 120
+_DEADLINE = ContextVar("review_deadline", default=None)
 _LIMIT = 64 * 1024
 
 
@@ -45,9 +49,30 @@ def _load(raw):
     return result
 
 
+@contextmanager
+def until(deadline):
+    """Share the remaining production budget only with calls in this context."""
+    previous = _DEADLINE.get()
+    token = _DEADLINE.set(min(previous, deadline) if previous is not None else deadline)
+    try:
+        yield
+    finally:
+        _DEADLINE.reset(token)
+
+
+def _timeout(maximum):
+    deadline = _DEADLINE.get()
+    if deadline is None:
+        return maximum
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise TimeoutError("审片时间预算已用完")
+    return min(maximum, left)
+
+
 def _request(route, body=None):
     # HTTPConnection uses a fixed numeric loopback host, no proxy discovery or redirects.
-    conn = http.client.HTTPConnection("127.0.0.1", _PORT, timeout=1.5 if body is None else _TIMEOUT)
+    conn = http.client.HTTPConnection("127.0.0.1", _PORT, timeout=_timeout(1.5 if body is None else _TIMEOUT))
     try:
         payload = (
             json.dumps(body, ensure_ascii=False, allow_nan=False).encode() if body is not None else None
@@ -104,6 +129,7 @@ def _cli(path, request):
             "LANG": "en_US.UTF-8",
         }
         try:
+            timeout = _timeout(_TIMEOUT)
             with subprocess.Popen(
                 [str(path)],
                 cwd=work,
@@ -116,7 +142,7 @@ def _cli(path, request):
                 try:
                     proc.communicate(
                         json.dumps(request, ensure_ascii=False, allow_nan=False).encode(),
-                        timeout=_TIMEOUT,
+                        timeout=timeout,
                     )
                 except subprocess.TimeoutExpired:
                     try:
@@ -132,7 +158,7 @@ def _cli(path, request):
         return _load(reply.read(_LIMIT + 1))
 
 
-def _ollama(request):
+def _ollama(request, *, visual_proof=False):
     context = request["context"].copy()
     images = context.pop("images", [])
     user = {"role": "user", "content": json.dumps(context, ensure_ascii=False, allow_nan=False)}
@@ -144,8 +170,11 @@ def _ollama(request):
             model=_MODEL,
             stream=False,
             format=request["schema"],
-            keep_alive="2m",
-            options=dict(temperature=0, num_ctx=8192, num_predict=1200),
+            # A proof is followed by another Blender process. Avoid retaining
+            # model weights alongside it, including on an existing Ollama server.
+            keep_alive=0 if visual_proof else "2m",
+            options=dict(temperature=0, num_ctx=4096 if visual_proof else 8192,
+                         num_predict=384 if visual_proof else 1200),
             messages=[{"role": "system", "content": request["instructions"]}, user],
         ),
     )

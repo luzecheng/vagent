@@ -16,7 +16,7 @@ from .v2.cache import save
 WORKER = Path(__file__).with_name("series_plates.py")
 
 
-def _version(root, board):
+def _source(root, board):
     scene = root / "scene.blend"
     if not scene.is_file():
         raise ValueError("请先按本集分镜装配角色、动作和镜头，保存为 scene.blend")
@@ -25,7 +25,15 @@ def _version(root, board):
         raise ValueError("本集分镜已变更，请重新检查")
     caches = {p.name: digest(p) for p in (root / "build").glob("*.pc2")}
     return fingerprint([doc, board, plan(board), caches, digest(scene), digest(WORKER),
-                        digest(WORKER.with_name("series_blender.py"))])
+                        digest(WORKER.with_name("series_blender.py")),
+                        digest(WORKER.with_name("proof_blender.py"))])
+
+
+def _version(root, board):
+    from .refine import adjustments
+
+    source = _source(root, board)
+    return fingerprint([source, adjustments(root, board, source)])
 
 
 def _preview(root, version):
@@ -103,11 +111,12 @@ def _compose(folder, job, wav, movie):
 
 def produce(root, board, *, preview=False):
     from .editorial import before_preview, require
+    from . import proofs, refine
 
     job = dict(plan(board), preview=preview)
     build = root / "build/series"
     wav = root / "build/mix.wav"
-    with _lock(root):
+    with _lock(root), refine.production_slot(root):
         version = _version(root, board)
         if not preview:
             _reviewed(root, version)
@@ -123,9 +132,19 @@ def produce(root, board, *, preview=False):
                 raise ValueError("混音长度、声道或采样率与本集不符")
         else:
             before_preview(root, board)
+        if preview:
+            refine.automatic(root, board)
+            version = _version(root, board)
+        changes = refine.adjustments(root, board, _source(root, board))
+        if changes:
+            job["adjustments"] = [dict(start=a, end=b, patch=changes[k])
+                                  for k, (a, b) in proofs.windows(board).items() if k in changes]
         build.mkdir(exist_ok=True)
         name = "preview" if preview else "candidate"
         out = build / f"{name}.mp4"
+        # Estimate temporary JPEG plates and the encoded movie separately from the trial budget.
+        pixels = job["profile"]["width"] * job["profile"]["height"] // (4 if preview else 1)
+        proofs.require_space(root, pixels * len(job["samples"]))
         with TemporaryDirectory(dir=build) as work:
             folder = Path(work)
             path = folder / "job.json"

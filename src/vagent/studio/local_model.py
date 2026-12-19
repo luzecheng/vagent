@@ -32,7 +32,9 @@ def vision(mode):
         yield crew.available()
         return
     # Serialize the startup and stop only the process owned by this review.
-    with _lock:
+    if not _lock.acquire(timeout=crew._timeout(threading.TIMEOUT_MAX)):
+        raise TimeoutError("等待本机审片模型超出预算")
+    try:
         if crew.available():
             yield True
             return
@@ -43,6 +45,8 @@ def vision(mode):
         with TemporaryDirectory(prefix="vagent-vision-") as temp:
             with _serve(binary, temp) as ready:
                 yield ready
+    finally:
+        _lock.release()
 
 
 @contextmanager
@@ -55,6 +59,8 @@ def _serve(binary, temp):
         OLLAMA_HOST="127.0.0.1:11434",
         OLLAMA_NO_CLOUD="1",
         OLLAMA_NOPRUNE="1",
+        OLLAMA_NUM_PARALLEL="1",
+        OLLAMA_MAX_LOADED_MODELS="1",
     )
     try:
         server = subprocess.Popen(
@@ -68,12 +74,12 @@ def _serve(binary, temp):
         yield False
         return
     try:
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + crew._timeout(8)
         while server.poll() is None and time.monotonic() < deadline:
             if crew.available():
                 yield True
                 return
-            time.sleep(0.2)
+            time.sleep(crew._timeout(0.2))
         yield False
     finally:
         if server.poll() is None:

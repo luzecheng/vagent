@@ -53,3 +53,5 @@ blender_robot/
 manim_diagrams/
 render_manim_validation.py
 
+# Local, non-destructive Studio revisions, caches and job receipts
+.vagent-studio/

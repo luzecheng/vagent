@@ -55,6 +55,7 @@ def main(argv=None) -> int:
     if tokens[:1] != ["x"] and tokens[:2] not in (
         ["animation", "cinema"], ["animation", "library"], ["animation", "notes"],
         ["animation", "series"], ["animation", "direction"], ["animation", "editorial"],
+        ["animation", "refine"],
     ):
         load_env_file()
     parser = argparse.ArgumentParser(prog="vagent", description="Chinese script in, zh + en short videos out.")
