@@ -1,0 +1,233 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "寻找新家园",
+  "season": 1,
+  "episode": 4,
+  "title": "两条不同的路",
+  "question": "相信一个人的结论和理解他的理由有什么区别？",
+  "theme": "独立思考",
+  "hook": "灰风会停下寻找家人的脚步，帮助陌生的动物吗？",
+  "shots": [
+    {
+      "text": "灰风面前出现了两条路。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "behind",
+      "pause": 0.61,
+      "take_end": true
+    },
+    {
+      "text": "左边宽阔平坦，右边崎岖陡峭。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "wide",
+      "pause": 0.58,
+      "take_end": true
+    },
+    {
+      "text": "当然走左边！",
+      "speaker": "ash",
+      "world": "dusk",
+      "action": "walk",
+      "mood": "joy",
+      "camera": "profile",
+      "pause": 0.35,
+      "take_end": true
+    },
+    {
+      "text": "灰风毫不犹豫地说道。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "walk",
+      "mood": "joy",
+      "camera": "track",
+      "pause": 0.42,
+      "take_end": true
+    },
+    {
+      "text": "可墨羽飞上天空，发现左边的道路通向一片低洼的盆地。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "如果再次下雨，那里很可能被积水淹没。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "fear",
+      "camera": "river",
+      "pause": 0.58,
+      "take_end": true
+    },
+    {
+      "text": "右边虽然难走，却通向更高的山坡。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "brave",
+      "camera": "ridge",
+      "pause": 0.64,
+      "take_end": true
+    },
+    {
+      "text": "那我们走右边！",
+      "speaker": "ash",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "joy",
+      "camera": "pair",
+      "pause": 0.42,
+      "take_end": true
+    },
+    {
+      "text": "灰风立即改变主意。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.53,
+      "take_end": true
+    },
+    {
+      "text": "墨羽笑了。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "warm",
+      "camera": "portrait",
+      "pause": 0.51,
+      "take_end": true
+    },
+    {
+      "text": "为什么？因为我这么说吗？",
+      "speaker": "ink",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.72,
+      "take_end": true
+    },
+    {
+      "text": "灰风愣住了。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.82,
+      "take_end": true
+    },
+    {
+      "text": "它望着地上的泥浆，又抬头看了看天空中重新聚集的乌云。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.83,
+      "take_end": true
+    },
+    {
+      "text": "它终于明白，重要的不是相信谁，而是理解为什么。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "brave",
+      "camera": "portrait",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "右边虽然难走，但是地势更高，而且更接近松冠岭。",
+      "speaker": "ash",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "brave",
+      "camera": "pair",
+      "pause": 0.56,
+      "take_end": true
+    },
+    {
+      "text": "灰风做出了自己的决定。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "wide",
+      "pause": 0.66,
+      "take_end": true
+    },
+    {
+      "text": "它沿着陡峭的山路艰难前进，几次滑倒，又重新站起来。",
+      "speaker": "narrator",
+      "world": "storm",
+      "action": "climb",
+      "mood": "brave",
+      "camera": "track",
+      "pause": 1.44,
+      "take_end": true
+    },
+    {
+      "text": "傍晚，它们抵达了一片高地。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "climb",
+      "mood": "joy",
+      "camera": "ridge",
+      "pause": 0.96,
+      "take_end": true
+    },
+    {
+      "text": "灰风回头望去，发现刚才那条平坦的道路已经积满了雨水。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "watch",
+      "mood": "fear",
+      "camera": "vista",
+      "pause": 0.83,
+      "take_end": true
+    },
+    {
+      "text": "就在这时，下面的水潭里传来一阵焦急的呼喊。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.66,
+      "take_end": true
+    },
+    {
+      "text": "救命！有人能帮帮我吗？",
+      "speaker": "timber",
+      "world": "flood",
+      "action": "warn",
+      "mood": "fear",
+      "camera": "portrait",
+      "pause": 0.55,
+      "take_end": true
+    },
+    {
+      "text": "一只棕色的河狸正被困在倒塌的树枝之间。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "reveal",
+      "mood": "fear",
+      "camera": "wide",
+      "pause": 0.55,
+      "take_end": true
+    }
+  ]
+}

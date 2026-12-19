@@ -1,0 +1,223 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "寻找新家园",
+  "season": 1,
+  "episode": 3,
+  "title": "森林里的陌生脚印",
+  "question": "我们希望发生的事情，就一定是真的吗？",
+  "theme": "观察与判断",
+  "hook": "看起来更容易的道路，真的更好吗？",
+  "shots": [
+    {
+      "text": "发现狼群脚印后，灰风高兴得差点跳起来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "watch",
+      "mood": "joy",
+      "camera": "portrait",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "一定是妈妈！我们快追！",
+      "speaker": "ash",
+      "world": "after",
+      "action": "chase",
+      "mood": "joy",
+      "camera": "profile",
+      "pause": 0.36,
+      "take_end": true
+    },
+    {
+      "text": "它沿着脚印跑进森林，墨羽却在空中喊道。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "run",
+      "mood": "joy",
+      "camera": "track",
+      "pause": 0.29,
+      "take_end": true
+    },
+    {
+      "text": "等等！你怎么知道那是你家人留下的？",
+      "speaker": "ink",
+      "world": "after",
+      "action": "warn",
+      "mood": "alert",
+      "camera": "pair",
+      "pause": 0.48,
+      "take_end": true
+    },
+    {
+      "text": "灰风停下脚步。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.7,
+      "take_end": true
+    },
+    {
+      "text": "它低头仔细观察，发现泥地里的脚印比妈妈的还要大。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "profile",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "而且，空气中弥漫着一种陌生的气味。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "灰风继续往前走，不远处传来低沉的狼嚎。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "fear",
+      "camera": "track",
+      "pause": 1.2,
+      "take_end": true
+    },
+    {
+      "text": "它躲在灌木后面，看见几只陌生的成年狼正在休息。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "bush",
+      "pause": 0.94,
+      "take_end": true
+    },
+    {
+      "text": "灰风失望地低下了头。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "sad",
+      "camera": "portrait",
+      "pause": 0.88,
+      "take_end": true
+    },
+    {
+      "text": "原来不是他们。",
+      "speaker": "ash",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "sad",
+      "camera": "close",
+      "pause": 0.92,
+      "take_end": true
+    },
+    {
+      "text": "墨羽飞到它身边。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "你太希望找到家人了，所以一看到脚印，就以为那一定是他们。",
+      "speaker": "ink",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "warm",
+      "camera": "portrait",
+      "pause": 0.91,
+      "take_end": true
+    },
+    {
+      "text": "灰风沉默了一会儿，重新回到路口。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "sad",
+      "camera": "track",
+      "pause": 0.85,
+      "take_end": true
+    },
+    {
+      "text": "这一次，它没有急着奔跑，而是仔细辨别气味和观察地形。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "profile",
+      "pause": 0.61,
+      "take_end": true
+    },
+    {
+      "text": "终于，它在另一条小路旁闻到了熟悉的松脂味，那是家人常常经过的松林方向。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "warm",
+      "camera": "close",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "虽然还不能确定家人是否走过这里，但这条路通向约定的松冠岭。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "watch",
+      "mood": "warm",
+      "camera": "ridge",
+      "pause": 0.7,
+      "take_end": true
+    },
+    {
+      "text": "灰风重新振作起来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "portrait",
+      "pause": 0.6,
+      "take_end": true
+    },
+    {
+      "text": "就在它们准备出发时，前方出现了两条截然不同的道路。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "behind",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "一条宽阔平坦，一条狭窄陡峭。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.7,
+      "take_end": true
+    },
+    {
+      "text": "灰风该选择哪一条呢？",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "wide",
+      "pause": 0.5,
+      "take_end": true
+    }
+  ]
+}

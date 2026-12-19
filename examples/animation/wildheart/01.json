@@ -1,0 +1,164 @@
+{
+  "format": "vagent.wild/1",
+  "title": "消失的河谷",
+  "series": "荒野之心",
+  "season": 1,
+  "episode": 1,
+  "theme": "面对变化",
+  "question": "当生活发生无法控制的变化时，可以做什么？",
+  "hook": "谁在跟踪灰风？",
+  "shots": [
+    {
+      "text": "灰风从来没有想过，一条每天陪伴自己的小河，",
+      "world": "sunset",
+      "action": "drink",
+      "mood": "joy",
+      "camera": "portrait",
+      "pause": 0.4
+    },
+    {
+      "text": "竟然会在一夜之间吞没整个家园。",
+      "world": "flood",
+      "action": "surge",
+      "mood": "fear",
+      "camera": "vista",
+      "pause": 1.8,
+      "take_end": true
+    },
+    {
+      "text": "那天傍晚，天空乌云密布。",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "ridge",
+      "pause": 0.92
+    },
+    {
+      "text": "小狼灰风正在河边追逐蝴蝶，",
+      "world": "overcast",
+      "action": "chase",
+      "mood": "joy",
+      "camera": "track",
+      "pause": 1.58
+    },
+    {
+      "text": "远处突然传来一阵沉闷的轰鸣。",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 1.4,
+      "take_end": true
+    },
+    {
+      "text": "大地开始震动，浑浊的洪水裹着树木和岩石，从山间奔涌而来。",
+      "world": "storm",
+      "action": "surge",
+      "mood": "fear",
+      "camera": "river",
+      "pause": 1.4,
+      "take_end": true
+    },
+    {
+      "text": "灰风！快往山坡上跑！",
+      "speaker": "mother",
+      "world": "storm",
+      "action": "warn",
+      "mood": "fear",
+      "camera": "portrait",
+      "pause": 0.32
+    },
+    {
+      "text": "妈妈大声喊道。",
+      "world": "storm",
+      "action": "listen",
+      "mood": "fear",
+      "camera": "close",
+      "pause": 0.72
+    },
+    {
+      "text": "灰风拼命奔跑，",
+      "world": "storm",
+      "action": "run",
+      "mood": "fear",
+      "camera": "track",
+      "pause": 2.48
+    },
+    {
+      "text": "可一棵倒下的大树突然挡住了回家的路。",
+      "world": "storm",
+      "action": "fall",
+      "mood": "fear",
+      "camera": "wide",
+      "pause": 1.65,
+      "take_end": true
+    },
+    {
+      "text": "当它终于爬上山坡，整个河谷已经变成一片汪洋。",
+      "world": "flood",
+      "action": "climb",
+      "mood": "sad",
+      "camera": "behind",
+      "pause": 2.12,
+      "take_end": true
+    },
+    {
+      "text": "雨停了。",
+      "world": "after",
+      "action": "watch",
+      "mood": "sad",
+      "camera": "vista",
+      "pause": 1.45,
+      "take_end": true
+    },
+    {
+      "text": "灰风站在岩石上，一遍又一遍地呼唤家人，却没有得到回应。",
+      "world": "after",
+      "action": "howl",
+      "mood": "sad",
+      "camera": "profile",
+      "pause": 2.62,
+      "take_end": true
+    },
+    {
+      "text": "它想起妈妈曾经说过，如果在森林中走散，就去北面的松冠岭汇合。",
+      "world": "memory",
+      "action": "nuzzle",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 1.42
+    },
+    {
+      "text": "灰风擦了擦湿漉漉的鼻子，转身望向远方。",
+      "world": "after",
+      "action": "wipe",
+      "mood": "sad",
+      "camera": "portrait",
+      "pause": 1.31
+    },
+    {
+      "text": "它不知道家人是否平安，也不知道前方有什么危险。",
+      "world": "dusk",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "behind",
+      "pause": 1.4
+    },
+    {
+      "text": "但是，它必须出发。",
+      "world": "dusk",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "track",
+      "pause": 2.35
+    },
+    {
+      "text": "就在这时，身后的灌木丛突然动了一下。一双黑亮的眼睛，正静静地注视着它。",
+      "world": "dusk",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "bush",
+      "pause": 1.05
+    }
+  ]
+}

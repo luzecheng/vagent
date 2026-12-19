@@ -1,0 +1,253 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "寻找新家园",
+  "season": 1,
+  "episode": 2,
+  "title": "乌鸦的警告",
+  "question": "为什么勇敢也需要听取别人的意见？",
+  "theme": "学会倾听",
+  "hook": "脚印究竟是谁留下的？",
+  "shots": [
+    {
+      "text": "灰风以为，自己只需要勇敢，就能解决所有问题。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "track",
+      "pause": 0.5,
+      "take_end": false
+    },
+    {
+      "text": "直到它遇见了一只爱管闲事的乌鸦。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "bush",
+      "pause": 0.87,
+      "take_end": true
+    },
+    {
+      "text": "别再往前走了！",
+      "speaker": "ink",
+      "world": "after",
+      "action": "warn",
+      "mood": "fear",
+      "camera": "close",
+      "pause": 0.48,
+      "take_end": true
+    },
+    {
+      "text": "一只黑色乌鸦从树枝上飞下来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "wide",
+      "pause": 0.89,
+      "take_end": true
+    },
+    {
+      "text": "前面那座木桥快断了。",
+      "speaker": "ink",
+      "world": "after",
+      "action": "warn",
+      "mood": "alert",
+      "camera": "portrait",
+      "pause": 0.51,
+      "take_end": true
+    },
+    {
+      "text": "灰风抬头看了看它。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "profile",
+      "pause": 0.64,
+      "take_end": true
+    },
+    {
+      "text": "我可是狼，跳过去就行了！",
+      "speaker": "ash",
+      "world": "after",
+      "action": "watch",
+      "mood": "brave",
+      "camera": "portrait",
+      "pause": 0.5,
+      "take_end": true
+    },
+    {
+      "text": "乌鸦摇摇头。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "warn",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.54,
+      "take_end": true
+    },
+    {
+      "text": "我刚从上面飞过，桥的另一端已经被洪水掏空了。",
+      "speaker": "ink",
+      "world": "flood",
+      "action": "surge",
+      "mood": "fear",
+      "camera": "river",
+      "pause": 0.56,
+      "take_end": true
+    },
+    {
+      "text": "灰风不以为然，迈开四条腿，准备跳向木桥。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "run",
+      "mood": "brave",
+      "camera": "track",
+      "pause": 1.35,
+      "take_end": true
+    },
+    {
+      "text": "就在这时，一根粗大的树干顺流撞来。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "surge",
+      "mood": "alert",
+      "camera": "river",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "轰的一声，整座木桥瞬间坍塌，被洪水卷走。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "fall",
+      "mood": "fear",
+      "camera": "wide",
+      "pause": 1.55,
+      "take_end": true
+    },
+    {
+      "text": "灰风呆住了。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "watch",
+      "mood": "fear",
+      "camera": "close",
+      "pause": 0.92,
+      "take_end": false
+    },
+    {
+      "text": "如果刚才再快一步，它可能已经掉进河里。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "fear",
+      "camera": "ridge",
+      "pause": 1.16,
+      "take_end": true
+    },
+    {
+      "text": "谢谢你。你叫什么名字？",
+      "speaker": "ash",
+      "world": "after",
+      "action": "watch",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.53,
+      "take_end": true
+    },
+    {
+      "text": "墨羽。",
+      "speaker": "ink",
+      "world": "after",
+      "action": "reveal",
+      "mood": "warm",
+      "camera": "close",
+      "pause": 0.8,
+      "take_end": true
+    },
+    {
+      "text": "墨羽展开翅膀，飞向天空。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "joy",
+      "camera": "wide",
+      "pause": 0.84,
+      "take_end": true
+    },
+    {
+      "text": "跟我来，北边还有一条山路。",
+      "speaker": "ink",
+      "world": "after",
+      "action": "warn",
+      "mood": "warm",
+      "camera": "profile",
+      "pause": 0.72,
+      "take_end": true
+    },
+    {
+      "text": "灰风第一次明白，自己看不见的危险，别人可能早就看见了。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "warm",
+      "camera": "track",
+      "pause": 0.72,
+      "take_end": false
+    },
+    {
+      "text": "一狼一鸦，就这样成为了伙伴。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "joy",
+      "camera": "wide",
+      "pause": 1.41,
+      "take_end": true
+    },
+    {
+      "text": "飞过一片倒塌的树林时，墨羽突然发现了几排新鲜的狼脚印。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "behind",
+      "pause": 1.15,
+      "take_end": true
+    },
+    {
+      "text": "灰风！这里好像有狼群经过！",
+      "speaker": "ink",
+      "world": "after",
+      "action": "warn",
+      "mood": "joy",
+      "camera": "close",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "灰风顿时兴奋起来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "joy",
+      "camera": "portrait",
+      "pause": 0.71,
+      "take_end": false
+    },
+    {
+      "text": "难道是自己的家人？",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "behind",
+      "pause": 0.98,
+      "take_end": true
+    }
+  ]
+}

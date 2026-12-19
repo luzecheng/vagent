@@ -1,0 +1,233 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "寻找新家园",
+  "season": 1,
+  "episode": 5,
+  "title": "一场突如其来的暴雨",
+  "question": "当自己遇到困难时，还能帮助别人吗？",
+  "theme": "善良与协作",
+  "hook": "三个伙伴如何越过这条河？",
+  "shots": [
+    {
+      "text": "暴雨再次降临。",
+      "speaker": "narrator",
+      "world": "storm",
+      "action": "surge",
+      "mood": "fear",
+      "camera": "wide",
+      "pause": 0.78,
+      "take_end": true
+    },
+    {
+      "text": "水潭里的河狸被倒塌的树枝困住，焦急地挣扎着。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "watch",
+      "mood": "fear",
+      "camera": "close",
+      "pause": 0.75,
+      "take_end": true
+    },
+    {
+      "text": "灰风很想继续赶路，因为它还没有找到家人。",
+      "speaker": "narrator",
+      "world": "storm",
+      "action": "walk",
+      "mood": "sad",
+      "camera": "track",
+      "pause": 0.59,
+      "take_end": true
+    },
+    {
+      "text": "可当它看见河狸惊恐的眼睛时，还是停了下来。",
+      "speaker": "narrator",
+      "world": "storm",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "pair",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "别害怕，我们来帮你！",
+      "speaker": "ash",
+      "world": "storm",
+      "action": "warn",
+      "mood": "brave",
+      "camera": "profile",
+      "pause": 0.51,
+      "take_end": true
+    },
+    {
+      "text": "灰风跑过去，咬住一根粗大的树枝，用尽全力往外拉。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "run",
+      "mood": "brave",
+      "camera": "track",
+      "pause": 1.12,
+      "take_end": true
+    },
+    {
+      "text": "可树枝纹丝不动。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "watch",
+      "mood": "fear",
+      "camera": "close",
+      "pause": 0.77,
+      "take_end": true
+    },
+    {
+      "text": "这样不行！",
+      "speaker": "ink",
+      "world": "flood",
+      "action": "warn",
+      "mood": "alert",
+      "camera": "portrait",
+      "pause": 0.32,
+      "take_end": true
+    },
+    {
+      "text": "墨羽喊道。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "pair",
+      "pause": 0.38,
+      "take_end": true
+    },
+    {
+      "text": "它飞到树枝上方，发现真正压住河狸的，是另一根卡在石头间的细树杈。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.7,
+      "take_end": true
+    },
+    {
+      "text": "灰风！试试那根树杈！",
+      "speaker": "ink",
+      "world": "flood",
+      "action": "warn",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.54,
+      "take_end": true
+    },
+    {
+      "text": "灰风改变方向，终于拖开了它。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "profile",
+      "pause": 1.1,
+      "take_end": true
+    },
+    {
+      "text": "河狸挣脱束缚，顺着浅水游到了岸边。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "walk",
+      "mood": "joy",
+      "camera": "river",
+      "pause": 0.8,
+      "take_end": true
+    },
+    {
+      "text": "谢谢你们，我叫木牙。",
+      "speaker": "timber",
+      "world": "storm",
+      "action": "watch",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.63,
+      "take_end": true
+    },
+    {
+      "text": "木牙望着被洪水毁坏的水潭，难过地说道。",
+      "speaker": "narrator",
+      "world": "storm",
+      "action": "watch",
+      "mood": "sad",
+      "camera": "profile",
+      "pause": 0.6,
+      "take_end": true
+    },
+    {
+      "text": "我的家也没有了。",
+      "speaker": "timber",
+      "world": "storm",
+      "action": "listen",
+      "mood": "sad",
+      "camera": "close",
+      "pause": 1.03,
+      "take_end": true
+    },
+    {
+      "text": "灰风想了想。",
+      "speaker": "narrator",
+      "world": "storm",
+      "action": "watch",
+      "mood": "warm",
+      "camera": "portrait",
+      "pause": 0.83,
+      "take_end": true
+    },
+    {
+      "text": "那就和我们一起走吧。我们正在寻找一个安全的新家园。",
+      "speaker": "ash",
+      "world": "storm",
+      "action": "nuzzle",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.81,
+      "take_end": true
+    },
+    {
+      "text": "雨幕中，三只动物靠在岩石下面，相互取暖。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "nuzzle",
+      "mood": "warm",
+      "camera": "wide",
+      "pause": 0.73,
+      "take_end": true
+    },
+    {
+      "text": "它们虽然都失去了原来的生活，却不再独自面对困难。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "nuzzle",
+      "mood": "warm",
+      "camera": "close",
+      "pause": 1.31,
+      "take_end": true
+    },
+    {
+      "text": "第二天清晨，墨羽飞回来说。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "ridge",
+      "pause": 0.67,
+      "take_end": true
+    },
+    {
+      "text": "我们遇到麻烦了。通往松冠岭的道路，已经被一条新出现的河流切断了。",
+      "speaker": "ink",
+      "world": "after",
+      "action": "warn",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.54,
+      "take_end": true
+    }
+  ]
+}
