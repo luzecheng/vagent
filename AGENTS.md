@@ -4,6 +4,8 @@ All agents producing videos in `/Users/luzhongliang/vagent` MUST follow `skill/m
 
 ## VAgent Animation Studio
 
+For each Curly Cinema episode, including batch requests, follow [whole-episode review](docs/curly-editorial.md). Compare two different story outcomes before animation. Run `animation editorial PROJECT --ai` on the complete board. Resolve a weak story by revising it. Record what an independent reviewer saw in the silent preview and heard and saw in the final cut with `--stage preview` and `--stage final`. The production agents handle these reviews. Preserve earlier criticism. A short edition needs an explicit user request.
+
 Deliver every 《卷卷照相馆》 episode with a reviewed `publish_notes.md` beside its final MP4. Tailor Chinese Douyin and Xiaohongshu posts and English YouTube metadata to the actual cut. Follow [the episode release guide](docs/animation-studio.md). Keep animatic drafts separate. Preparing copy never authorizes uploading.
 
 For full 3D animated stories, use the separate `vagent animation` workflow in [docs/animation-studio.md](docs/animation-studio.md). Keep each project under `output/Animation-Studio/`, preserve its editable files, and refresh the library after rendering. The robot host, sky stage and robot-specific review and cleanup instructions below apply to knowledge videos only. Keep explicit Route B dialogue requests on their existing path.

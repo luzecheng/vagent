@@ -52,7 +52,10 @@ def overrides(args) -> dict:
 
 def main(argv=None) -> int:
     tokens = sys.argv[1:] if argv is None else list(argv)
-    if tokens[:1] != ["x"] and tokens[:2] not in (["animation", "cinema"], ["animation", "library"], ["animation", "notes"]):
+    if tokens[:1] != ["x"] and tokens[:2] not in (
+        ["animation", "cinema"], ["animation", "library"], ["animation", "notes"],
+        ["animation", "series"], ["animation", "direction"], ["animation", "editorial"],
+    ):
         load_env_file()
     parser = argparse.ArgumentParser(prog="vagent", description="Chinese script in, zh + en short videos out.")
     sub = parser.add_subparsers(dest="command", required=True)

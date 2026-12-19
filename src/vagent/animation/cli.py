@@ -9,6 +9,25 @@ from pathlib import Path
 def register(sub):
     studio = sub.add_parser("animation", help="VAgent Animation Studio | full-screen 3D story films")
     actions = studio.add_subparsers(dest="operation", required=True)
+    from .series import ARCS, LOOKS
+    series = actions.add_parser("series", help="create an editable widescreen series shot board")
+    series.add_argument("key", choices=LOOKS)
+    series.add_argument("--episode", required=True, type=int)
+    series.add_argument("--title", help="episode title without series name or number")
+    series.add_argument("--mode", choices=ARCS, help="default Curly gag / WildHeart story")
+    series.add_argument("--short-request", help="仅限用户明确要求制作短篇，记录本集要求原文")
+    series.add_argument("--out", required=True, type=Path)
+    editorial = actions.add_parser("editorial", help="卷卷整集剧本、静音预演与成片评审")
+    editorial.add_argument("folder", type=Path)
+    editorial.add_argument("--stage", choices=("script", "preview", "final"), default="script")
+    editorial.add_argument("--json", action="store_true")
+    operation = editorial.add_mutually_exclusive_group()
+    operation.add_argument("--ai", action="store_true", help="本地编剧和首看观众分别评议完整剧本")
+    operation.add_argument("--template", action="store_true", help="输出与当前版本绑定的评审表")
+    operation.add_argument("--submit", type=Path, help="提交独立审稿或审片记录 JSON")
+    direction = actions.add_parser("direction", help="check story beats, transitions and shot timing offline")
+    direction.add_argument("folder", type=Path)
+    direction.add_argument("--review", help="record a specific observation after watching the current silent preview")
     from .cinema_v3.project import PHASES as cinema_phases
     cinema = actions.add_parser("cinema", help="produce local widescreen Cinema V3 projects")
     cinema.add_argument("folders", nargs="+", type=Path, metavar="PROJECT")
@@ -69,16 +88,92 @@ def scaffold(script, folder, **options):
     return board
 
 
+def _deliver(folder: Path, movie: Path | None = None):
+    """Only CLI release actions may finalize, never a gallery scan or an internal render stage."""
+    from ..delivery import finalize, read_notes
+
+    if folder.is_symlink():
+        raise ValueError(f"请使用实际的工程目录 {folder}")
+    folder = folder.resolve()
+    # A series render returns build/series/candidate.mp4, even if a previous cut exists.
+    if movie is not None and Path(movie).absolute().parent != folder:
+        print(f"候选片 {movie} 保留在工程中，暂不归档。", file=sys.stderr)
+        return
+    board_path, review_path = folder / "rendered.json", folder / "review.json"
+    if not all(p.is_file() and not p.is_symlink() for p in (board_path, review_path)):
+        print(f"{folder} 缺少正式成片验收记录，保留工程，暂不归档。", file=sys.stderr)
+        return
+    board = json.loads(board_path.read_bytes())
+    review = json.loads(review_path.read_bytes())
+    if not isinstance(board, dict) or not board or not isinstance(review, dict) or not review:
+        raise ValueError(f"无效的成片验收记录 {folder}")
+    if board.get("production") == "animatic" or review.get("preview"):
+        print(f"{folder} 为预演或动态分镜，暂不归档。", file=sys.stderr)
+        return
+    name = board.get("movie") or review.get("file")
+    lang = board.get("lang") or review.get("lang") or ("en" if name == "animation_en.mp4" else "zh")
+    if lang not in ("zh", "en"):
+        raise ValueError(f"无法识别成片语言 {board_path}")
+    name = name or f"animation_{lang}.mp4"
+    if not isinstance(name, str) or Path(name).name != name or name == "preview.mp4":
+        raise ValueError(f"无效的成片文件名 {board_path}")
+    film = folder / name
+    if movie is not None and Path(movie).absolute() != film:
+        raise ValueError(f"成片与渲染记录不符 {board_path}")
+    if not film.is_file() or film.is_symlink():
+        raise ValueError(f"缺少正式成片 {film}")
+    try:
+        read_notes(folder, lang)
+    except ValueError as exc:
+        print(f"{exc}。请先补写或审校发布文案，保留工程，暂不归档。", file=sys.stderr)
+        return
+    finalize(folder, movies={lang: film})
+
+
 def run(args):
     from .board import ASSETS
     from .family import read_board
 
     try:
+        if args.operation == "series":
+            from .series import create
+
+            print(create(args.out.resolve(), args.key, args.episode, title=args.title, mode=args.mode,
+                         short_request=args.short_request))
+            return 0
+        if args.operation == "editorial":
+            from .editorial import evaluate, summary
+
+            report = evaluate(args.folder.resolve(), args.stage, ai=args.ai, submit=args.submit,
+                              template=args.template)
+            print(json.dumps(report, ensure_ascii=False, indent=2)
+                  if args.json or args.template else summary(report))
+            return 0 if args.template or report["status"] == "advance" else 1
+        if args.operation == "direction":
+            from .series import cinema_edit, needs_editorial, plan, read
+
+            root = args.folder.resolve()
+            board = cinema_edit(root, read(root / "animation.json"))
+            job = plan(board)
+            if args.review is not None:
+                from .series_render import record_review
+
+                record_review(root, board, args.review)
+                print(root / "build/series/review.json")
+                return 0
+            print(f"{board['title']} · {board['mode']} · {len(board['shots'])} 镜 · "
+                  f"{job['frames']} 帧 · {len(job['samples'])} 张底片 · 分镜结构通过，表演和笑点需静音审看")
+            if needs_editorial(board):
+                from .editorial import evaluate, summary
+                print(summary(evaluate(root)))
+            return 0
         if args.operation == "notes":
             from .publishing import write_notes
 
             for folder in args.folders:
                 print(write_notes(folder, draft=args.draft))
+                if not args.draft:
+                    _deliver(folder)
             return 0
         if args.operation == "cinema":
             from .cinema_v3.workflow import run as cinema

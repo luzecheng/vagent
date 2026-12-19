@@ -191,6 +191,18 @@ def run(folder, phase, *, library=None):
     path = root/"animation.json"
     if phase != "init" and path.is_file():
         settings = _json(path)
+        from ..series import FORMAT, PRODUCTION, cinema_edit
+
+        if not isinstance(settings, dict):
+            raise ValueError("Expected a Cinema storyboard")
+        edit = cinema_edit(root, settings)
+        if edit.get("format") == FORMAT:
+            if edit.get("production") == PRODUCTION:
+                if phase not in ("preview", "render"):
+                    raise ValueError("Use animation direction / preview / render for a series project")
+                from ..series_render import produce
+
+                return produce(root, edit, preview=phase == "preview")
         if isinstance(settings, dict) and settings.get("format") == "vagent.cinema.episode/1":
             if settings.get("episode") == 4 and settings.get("production") == "cinema-3.1":
                 from ..cinema_ep4.workflow import run as wink
