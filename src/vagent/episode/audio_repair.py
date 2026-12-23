@@ -74,6 +74,14 @@ def _takes(folder: Path, board: dict, lang: str, config: dict) -> tuple[dict, li
     suffix = "" if lang == "zh" else "_en"
     voice_file = folder / "build" / f"voice{suffix}.wav"
     timeline = json.loads((folder / f"timeline{suffix}.json").read_text(encoding="utf-8"))
+    from story.personal_voice import compatible_take, configure
+
+    configure(config, folder, board, lang, "config")
+    spec = config["tts"][lang]
+    connected = spec.get("provider") == "doubao"
+    if ((connected or spec.get("provider") == "personal_clone" or spec.get("real_pip")) and
+            any(timeline.get("tts_engine", {}).get(k) != spec[k] for k in ("provider", "model", "voice"))):
+        raise ValueError("原音轨与默认讲解音色不同，请先用 --tts final 重新合成该语言，避免混用音色")
     if timeline.get("voice_sha256") and timeline["voice_sha256"] != sha256_file(voice_file):
         raise ValueError("时间线与配音文件不匹配")
     audio, rate = sf.read(voice_file, dtype="float32")
@@ -84,7 +92,7 @@ def _takes(folder: Path, board: dict, lang: str, config: dict) -> tuple[dict, li
     full, bounds = narration_layout(shots, lang)
     rows = [
         {"id": i, "text": full[start:end].strip(), "shot_ids": sentence_shots(full, bounds, shots, start, end)}
-        for i, (start, end, _) in enumerate(narration_spans(full, bounds, shots, lang), 1)
+        for i, (start, end, _) in enumerate(narration_spans(full, bounds, shots, lang, connected=connected), 1)
     ]
     records = timeline.get("sentences")
     if records is None:
@@ -94,6 +102,8 @@ def _takes(folder: Path, board: dict, lang: str, config: dict) -> tuple[dict, li
     reuse = {}
     cursor = 0
     for row, record in zip(rows, records):
+        if not compatible_take(spec, record.get("engine", "")):
+            raise ValueError(f"第 {row['id']} 句与指定英文声线不同，请先用 --tts final 重配英文，避免混用音色")
         if any(record.get(key) != value for key, value in row.items()):
             raise ValueError(f"第 {row['id']} 句的台词或镜头归属已改动")
         start, end = record["start_sample"], record["end_sample"]

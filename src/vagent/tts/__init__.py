@@ -6,6 +6,14 @@ from .base import Provider, Speech, Unit  # noqa: F401
 
 def get_provider(spec: dict, models_dir: str) -> Provider:
     name = spec["provider"]
+    if name == "personal_clone":
+        from story.personal_voice import PersonalCloneProvider
+
+        return PersonalCloneProvider(seed=spec.get("seed", 42))
+    if name == "doubao":
+        from .doubao import DoubaoProvider
+
+        return DoubaoProvider()
     if name == "kokoro":
         from .kokoro import KokoroProvider
 

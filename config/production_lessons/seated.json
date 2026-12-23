@@ -1,0 +1,8 @@
+{
+  "title": "坐下后身体随座面移动",
+  "source": "《卷卷照相馆》S01E04《到底谁在眨眼？》滑椅段",
+  "terms": ["滑椅", "坐上椅", "坐上凳", "坐到椅", "坐到凳", "rolling stool", "rolling chair"],
+  "prevention": "让座面带动身体。回读烘焙后的坐姿，检查臀部支撑和小腿穿过椅垫、支架的深度。",
+  "reuse": "cinema_ep4/seat_check.py 的表面采样方法",
+  "metrics": ["seat_gap", "penetration"]
+}

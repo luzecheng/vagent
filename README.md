@@ -4,7 +4,12 @@ English · [中文](README.zh-CN.md)
 
 One Chinese script in, two finished vertical videos out: a Chinese version for WeChat Channels (视频号) and an
 English adaptation for X, with burned-in subtitles, covers, publish notes and an automatic QA report.
-Everything runs on your own Mac. **vagent never uploads or publishes anything.**
+New [solo knowledge episodes](docs/real-pip.md) pair the owner's local Chinese voice clone with a lower-left circle showing the real presenter from the first frame to the last. The English edition uses local Kokoro narration and centered, full-width captions. It shows no presenter and needs no camera footage. New lessons use an illustrated stage over an animated lake. MuseTalk drives the presenter's lips on every Chinese frame. The delivery folder contains `中文版.mp4`, `英文版.mp4` and one bilingual `发布文案.md`.
+
+Video rendering and output stay on your Mac. Explicit robot monologues use Doubao 渊博小叔 2.0 in both
+languages, with separate Chinese and English delivery instructions. Final synthesis requires a signed-in
+Volcengine `speech-cli` and sends narration text and instructions to Doubao after checking the free
+allowance. Use `story.render --tts fast` for local previews or `--draft` to skip synthesis.
 
 ## VAgent Animation Studio
 
@@ -93,7 +98,7 @@ disclaimer: on
 
 - **Script.** Chinese gets at most light edits for smooth narration, each one listed in the report. English is
   freely adapted to the tone of X's investing / mindset community.
-- **Voice.** Kokoro voices run locally, one sentence at a time, with per-character / per-word timings. Every
+- **Local preview voice.** Kokoro voices run locally, one sentence at a time, with per-character / per-word timings. Every
   sentence is then transcribed back with Whisper, and likely misreadings are flagged.
 - **Storyboard.** Claude picks one of 15 scene components for each sentence. The result is validated:
   - a hook in the first 3 seconds;

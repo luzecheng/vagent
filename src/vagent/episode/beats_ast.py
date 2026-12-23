@@ -38,9 +38,16 @@ class ParsedBeats:
 FLAG_NAMES = ("SOLID_PROPS", "MACHINE", "SVG_DIAGRAMS", "SUBTITLE_PANEL",
               "SKY_WORDS", "QUOTES", "COVER_TITLE", "SVG_PROPS", "PROP_ROLES",
               "ACTOR", "THREE3D_FULL_STAGE", "CYCLES_LAKESIDE", "MANIM_SKY_FRAMELESS",
+              "REAL_PIP", "FAST_HOOK",
               "ACTORS", "PRIMARY_ACTOR", "MANIM_AUTO", "MANIM_SKY_AUTO",
               "MANIM_SKY_OVERLAY", "MANIM_DIAGRAM_FPS", "BILINGUAL_SUBTITLES",
               "STEADY_CAMERA")
+
+
+def require_active_actor(actor: Any) -> None:
+    """Recognize retired stages without importing their renderer or rewriting a saved project."""
+    if isinstance(actor, str) and actor.strip().lower() == "musetalk_pip":
+        raise ValueError("旧版 musetalk_pip 已移除。请使用 --actor real_pip 新建工程，中文全程同步口型，英文无头像。")
 
 
 def parse(path: Path) -> ParsedBeats:

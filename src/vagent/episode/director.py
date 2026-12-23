@@ -4,19 +4,20 @@ End-to-end autonomous pipeline from a raw Chinese script to bilingual studio-rea
 videos + viral derivatives:
   1. Bilingual spoken storyboard & 6-act narrative planning (optional structured LLM
      English transcreation, or direct alignment with a supplied ``--en-script``).
-  2. TTS synthesis & Whisper word-level alignment (``story.render --stills``), hitting
-     Vagent's global per-sentence CosyVoice 2 cache automatically.
+  2. Bilingual narration with cached takes, word timings and local listening checks
+     (``story.render --stills``).
   3. Semantic 6-act ``manim_kit`` sky-stage code synthesis (``robot2/manim_sky_<lang>.py``)
      locked to exact Whisper timestamps with non-repeating motion builders and strict
      text-length bounds so nothing overflows the 1000x600 transparent sky panel.
   4. Automated ``--qa-frames`` preflight inspection + visual look-metrics + self-healing
      repair loop (``deterministic_manim_repair`` + optional ``llm_surgical_repair``).
-  5. Full Fast3D Commercial IP render (``--render-mode fast3d --derivatives`` + optional
-     ``--fast-hook``), ``publish_notes.md`` generation, and optional clean archiving.
+  5. Content and presenter render (``--derivatives`` + optional
+     ``--fast-hook``), ``publish_notes.md`` generation, and local delivery after validation.
 """
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import re
@@ -30,7 +31,10 @@ from pydantic import BaseModel, Field
 
 from .. import config as configmod
 from ..repair import FailureContext, deterministic_manim_repair, llm_surgical_repair
+from .beats_ast import require_active_actor
 from .scaffold import (
+    DEFAULT_ACTOR,
+    REAL_PIP_VOICES,
     _pack_paragraph_into_shots,
     _pick_diagram_zh,
     _pick_scene_and_pose,
@@ -38,6 +42,7 @@ from .scaffold import (
     _split_sentences,
     estimate_duration_zh,
     extract_title_and_paragraphs,
+    saved_actor,
     scaffold_episode,
 )
 
@@ -323,6 +328,8 @@ def _emit_act_code(act: dict[str, Any], *, is_first: bool, is_last: bool, panel_
     blob = act["text"]
     nums = act["nums"]
     t0 = max(panel_in_t + 0.15, act["t_start"] + 0.12) if is_first else max(panel_in_t + 0.2, act["t_start"] + 0.08)
+    if is_first and panel_in_t == 0.0:
+        t0 = 0.0
     t_end = act["t_end"]
     dur = max(2.2, t_end - t0)
     t_mid = t0 + dur * 0.34
@@ -497,12 +504,26 @@ def generate_manim_sky_script(
     lang: str = "zh",
     title: str = "",
     frameless: bool = True,
+    content_first: bool = False,
 ) -> dict[str, Any]:
     """Generate a compile-verified, Whisper-synced 6-act ``robot2/manim_sky_<lang>.py`` using manim_kit."""
     folder = Path(folder).resolve()
     duration = max(4.0, float(timeline.get("duration") or 0.0))
     acts = plan_six_acts(timeline, lang=lang, title=title)
-    panel_in_t = 5.95 if frameless else 1.55
+    if content_first and len(acts) == 1 and acts[0]["builder"] == "spotlight_quote":
+        # A one-shot lesson has no separate closing act. Use the question
+        # or the timed narration to avoid repeating the cover title.
+        question = title.strip().rstrip("？?")
+        choices = re.split(r"[,，]?还是|,?\s+or\s+", question, flags=re.I)
+        if title.strip().endswith(("？", "?")) and len(choices) == 2 and all(s.strip() for s in choices):
+            acts[0].update(builder="balance_fulcrum", clauses=choices, title="")
+        else:
+            from .semantics import focus_terms
+
+            lines = [(sub["start"], sub["text"]) for shot in timeline["shots"] for sub in shot.get("subs", [])]
+            lines = lines or [(0.0, acts[0]["text"])]
+            acts[0].update(builder="phrase", title="", lines=lines, terms=focus_terms(lines, lang), turn=None)
+    panel_in_t = 0.0 if content_first else (5.95 if frameless else 1.55)
     panel_style = "frameless" if frameless else "soft"
 
     header = [
@@ -569,6 +590,24 @@ def generate_manim_sky_script(
     }
 
 
+def ensure_real_pip_content(folder: Path, timeline: dict[str, Any], lang: str) -> None:
+    """Supply the manual workflow with a timed stage, preserving custom artwork."""
+    folder = Path(folder)
+    script = folder / "robot2" / f"manim_sky_{lang}.py"
+    stamp = folder / "build" / f"real_pip_content_{lang}.sha256"
+    timeline_hash = hashlib.sha256(b"real-pip-v2" + json.dumps(timeline, sort_keys=True, default=str).encode()).hexdigest()
+    if script.exists():
+        # Only update unedited scripts created by this helper when narration timing changes.
+        stamp_parts = stamp.read_text().split() if stamp.is_file() else []
+        if (len(stamp_parts) != 2 or stamp_parts[0] != hashlib.sha256(script.read_bytes()).hexdigest()
+                or stamp_parts[1] == timeline_hash):
+            return
+    title = timeline.get("title") or (timeline.get("cover") or {}).get("title") or ""
+    generate_manim_sky_script(folder, timeline, lang=lang, title=title, content_first=True)
+    stamp.parent.mkdir(exist_ok=True)
+    stamp.write_text(f"{hashlib.sha256(script.read_bytes()).hexdigest()} {timeline_hash}\n")
+
+
 def _run_python_module(module: str, args: list[str], *, env_extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     if env_extra:
@@ -587,7 +626,7 @@ def run_qa_self_heal(
     folder: Path,
     lang: str,
     *,
-    actor: str = "cycles_lakeside",
+    actor: str = DEFAULT_ACTOR,
     max_attempts: int = 2,
     use_llm_repair: bool = False,
 ) -> dict[str, Any]:
@@ -674,9 +713,7 @@ def write_publish_notes(
     title_en: str,
     derivatives: dict[str, dict[str, Any]],
 ) -> Path:
-    out = Path(folder) / "publish_notes.md"
-    if out.is_file():
-        return out
+    from ..delivery import write_generated_notes
     lines = [
         f"# 发布参考：{title_zh}",
         "",
@@ -695,8 +732,7 @@ def write_publish_notes(
     if "en" in derivatives and derivatives["en"].get("hook_line"):
         lines.append(f"- Highlight Hook: {derivatives['en']['hook_line']}")
     lines.append("")
-    out.write_text("\n".join(lines), encoding="utf-8")
-    return out
+    return write_generated_notes(folder, "\n".join(lines), source="robot")
 
 
 def run_autonomous_director(
@@ -707,7 +743,7 @@ def run_autonomous_director(
     en_script_text: str | None = None,
     langs: tuple[str, ...] = ("zh", "en"),
     tts: str = "final",
-    actor: str = "cycles_lakeside",
+    actor: str = DEFAULT_ACTOR,
     fast_hook: bool = True,
     archive: bool = False,
     keep_audio: bool = True,
@@ -718,10 +754,21 @@ def run_autonomous_director(
 ) -> dict[str, Any]:
     """Run the full 5-stage Autonomous Director workflow from raw script to finished bilingual MP4s."""
     t0 = time.perf_counter()
-    out_dir = Path(out_dir).resolve()
+    out_dir = Path(out_dir)
+    if out_dir.is_symlink():
+        raise ValueError(f"需要实际的单集项目目录 {out_dir}")
+    out_dir = out_dir.resolve()
+    require_active_actor(actor)
+    if series_item and (out_dir / "storyboard.json").is_file():
+        # Validate the archived stage before updating the storyboard or starting TTS.
+        saved_actor(out_dir)
     cfg = configmod.load()
 
-    # Stage 1: Scaffold base Chinese storyboard + 3D Fast3D beats.py
+    is_real_pip = actor == "real_pip"
+    if is_real_pip:
+        fast_hook = False
+
+    # Stage 1: Scaffold storyboard and stage settings.
     print(f"[Director 1/5] Scaffolding storyboard & beats in {out_dir}...", flush=True)
     sb_path = out_dir / "storyboard.json"
     if not (series_item and sb_path.is_file()):
@@ -732,6 +779,9 @@ def run_autonomous_director(
         sb_path = Path(scaf["storyboard_path"])
     sb = json.loads(sb_path.read_text(encoding="utf-8"))
     if series_item:
+        if is_real_pip and sb.get("presenter_voice") in (None, "personal_clone"):
+            # Resumed queues can predate the language-specific voice setting.
+            sb["presenter_voice"] = REAL_PIP_VOICES.copy()
         sb["episode_number"] = series_item["number"]
         sb["cover_subtitle"] = series_item["subtitle"]
         sb_path.write_text(json.dumps(sb, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -783,17 +833,18 @@ def run_autonomous_director(
 
     # Ensure beats.py enables optional FAST_HOOK and bespoke 6-act MANIM_SKY_OVERLAY
     beats_path = out_dir / "robot2" / "beats.py"
-    if beats_path.is_file():
+    if beats_path.is_file() and not is_real_pip:
         b_txt = beats_path.read_text(encoding="utf-8")
         is_cycles = str(actor).lower() == "cycles_lakeside"
         sky_fps = 20 if is_cycles else 30
         sky_y = 265 if is_cycles else 385
         sky_h = 560 if is_cycles else 600
+        sky_x, sky_w = 40, 1000
         overlay_entries = []
         for lg in (("zh", "en") if series_item else active_langs):
             overlay_entries.append(
                 f'    "{lg}": {{"script": "robot2/manim_sky_{lg}.py", "scene": "SkyExplainFull", '
-                f'"fps": {sky_fps}, "x": 40, "y": {sky_y}, "width": 1000, "height": {sky_h}, "alpha": 1.0}},'
+                f'"fps": {sky_fps}, "x": {sky_x}, "y": {sky_y}, "width": {sky_w}, "height": {sky_h}, "alpha": 1.0}},'
             )
         overlay_block = (
             f"THREE3D_PACE = {not is_cycles}\n"
@@ -835,7 +886,8 @@ def run_autonomous_director(
             tl_data,
             lang=lg,
             title=title_zh if lg == "zh" else title_en,
-            frameless=(str(actor).lower() == "cycles_lakeside"),
+            frameless=(str(actor).lower() in {"cycles_lakeside", "real_pip"}),
+            content_first=is_real_pip,
         )
 
     # Stage 4: Automated --qa-frames visual self-check & self-healing loop
@@ -853,13 +905,13 @@ def run_autonomous_director(
         if not result["ok"]:
             raise RuntimeError(f"{lg} 画面预检失败，详见 {result.get('report_path')}，{result['errors']}")
 
-    # Stage 5: Fast3D Commercial IP Render + Auto-Derivatives + Optional Clean Archiving
-    print(f"[Director 5/5] Rendering Fast3D Commercial IP videos + derivatives (lang={lang_flag})...", flush=True)
+    # Stage 5: render, derivatives and a separate publishable copy.
+    print(f"[Director 5/5] Rendering {actor} videos + derivatives (lang={lang_flag})...", flush=True)
     render_args = [
         str(out_dir),
         "--lang", lang_flag,
         "--actor", actor,
-        "--render-mode", "fast3d",
+        *([] if is_real_pip else ["--render-mode", "fast3d"]),
         "--derivatives",
     ]
     if fast_hook:
@@ -869,7 +921,7 @@ def run_autonomous_director(
 
     rend = _run_python_module("robotfilm.robot_story", render_args, env_extra={"VAGENT_SKIP_ANTIGRAVITY": "1"})
     if rend.returncode != 0:
-        raise RuntimeError(f"Fast3D render failed ({rend.returncode}):\n{rend.stderr[-1500:] or rend.stdout[-1500:]}")
+        raise RuntimeError(f"{actor} render failed ({rend.returncode}):\n{rend.stderr[-1500:] or rend.stdout[-1500:]}")
 
     deriv_summaries: dict[str, dict[str, Any]] = {}
     for lg in active_langs:
@@ -889,52 +941,72 @@ def run_autonomous_director(
                     break
     pub_path = write_publish_notes(out_dir, title_zh=title_zh, title_en=title_en, derivatives=deriv_summaries)
 
-    archived = False
-    if archive:
-        cleaner = REPO_ROOT / "skill" / "make-video" / "clean_output.py"
-        if cleaner.is_file():
-            c_cmd = [sys.executable, str(cleaner), str(out_dir), "--go", "--keep-source"]
-            if keep_audio:
-                c_cmd.append("--keep-audio")
-            subprocess.run(c_cmd, check=True)
-            archived = True
-            # Refresh derivative paths after clean_output.py promotes robot2/derivatives -> derivatives/
-            for lg, dv in deriv_summaries.items():
-                if dv.get("source_mp4"):
-                    dv["source_mp4"] = str(out_dir / Path(dv["source_mp4"]).name)
-                for key in ("highlight_mp4",):
-                    if dv.get(key):
-                        cand = out_dir / "derivatives" / Path(dv[key]).name
-                        if cand.is_file():
-                            dv[key] = str(cand)
-                if dv.get("covers"):
-                    dv["covers"] = [
-                        str(out_dir / "derivatives" / Path(c).name)
-                        if (out_dir / "derivatives" / Path(c).name).is_file()
-                        else c
-                        for c in dv["covers"]
-                    ]
-
-    outputs: list[str] = []
+    movies: dict[str, Path] = {}
     for lg in active_langs:
         tag = "" if lg == "zh" else f"_{lg}"
-        p_top = out_dir / f"robot2{tag}_portrait.mp4"
-        p_r2 = out_dir / "robot2" / f"robot2{tag}_portrait.mp4"
-        final_p = p_r2 if p_r2.is_file() else p_top
-        if final_p.is_file():
-            outputs.append(str(final_p))
+        movie = out_dir / "robot2" / f"robot2{tag}_portrait.mp4"
+        if not movie.is_file() or not movie.stat().st_size:
+            raise RuntimeError(f"未找到本次渲染的成片 {movie}")
+        movies[lg] = movie
+
+    video_reviews: dict[str, dict[str, Any]] = {}
+    # The parent review loop must rewatch a repaired render before it can be released.
+    final_render = tts == "final" and os.environ.get("VAGENT_REVIEW_RENDER_ONLY") != "1"
+    complete = final_render and set(active_langs) == set(langs)
+    if complete and series_item is None:
+        from ..qa.review_evidence import review_options
+        from ..qa.video_review import ensure_video_review
+
+        provider = review_options()["provider"]
+        for lg, movie in movies.items():
+            print(f"[Director 5.5] Checking full-MP4 review ({lg}, provider={provider})...", flush=True)
+            vrep = ensure_video_review(
+                out_dir, movie, lg,
+                allow_model=use_llm,
+                auto_fix=use_llm,
+                agent_fix=use_llm and os.environ.get("VAGENT_VIDEO_REVIEW_AGENT_FIX") == "1",
+                **review_options(),
+            )
+            video_reviews[lg] = {
+                "status": vrep["status"],
+                "ok": vrep["ok"],
+                "provider": vrep["provider"],
+                "rounds": len(vrep["rounds"]),
+                "consecutive_clean_passes": vrep["consecutive_clean_passes"],
+                "total_repairs": vrep.get("total_repairs", 0),
+                "md_path": vrep["md_path"],
+            }
+
+    # Series delivery waits for all languages in the queue.
+    deliveries = []
+    final_dir = out_dir
+    if series_item is None and complete:
+        from ..delivery import archived_location, finalize
+
+        deliveries = finalize(out_dir, movies=movies)
+        final_dir = archived_location(out_dir)
+
+    final_outputs = [
+        str(final_dir / p.relative_to(out_dir)) if final_dir != out_dir else str(p)
+        for p in movies.values()
+    ]
+    final_pub = (
+        final_dir / pub_path.relative_to(out_dir) if final_dir != out_dir else pub_path
+    )
 
     return {
-        "folder": str(out_dir),
+        "folder": str(final_dir),
         "title_zh": title_zh,
         "title_en": title_en,
         "langs": active_langs,
         "fast_hook": bool(fast_hook),
         "manim_plans": manim_plans,
         "qa": qa_results,
-        "outputs": outputs,
+        "video_review": video_reviews,
+        "outputs": final_outputs,
+        "deliveries": [str(p) for p in deliveries],
         "derivatives": deriv_summaries,
-        "publish_notes": str(pub_path),
-        "archived": archived,
+        "publish_notes": str(final_pub),
+        "archived": bool(deliveries),
         "elapsed_s": round(time.perf_counter() - t0, 2),
     }

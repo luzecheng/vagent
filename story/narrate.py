@@ -10,6 +10,7 @@ version: same shots and scenes, its own voice and timing).  Timing units are Han
 """
 from __future__ import annotations
 
+from contextlib import ExitStack
 import hashlib
 import re
 import subprocess
@@ -141,18 +142,32 @@ def _speaker_tts_spec(storyboard: dict, speaker: str, lang: str, default_spec: d
     return merged
 
 
-def narration_spans(full: str, bounds: list[tuple[int, int]], shots: list[dict], lang: str) -> list[tuple[int, int, str]]:
+def narration_spans(full: str, bounds: list[tuple[int, int]], shots: list[dict], lang: str,
+                    *, connected: bool = False) -> list[tuple[int, int, str]]:
     """Resolve the exact TTS takes used by both narration and sentence repair."""
+    def group_for(shot):
+        if connected and shot.get("act"):
+            return shot["act"]
+        return shot.get("voice_group_zh") if lang == "zh" else None
+
     spans = []
     start = 0
     while start < len(shots):
         first = shots[start]
         speaker = str(first.get("speaker") or "")
-        group = first.get("voice_group_zh") if lang == "zh" else None
+        group = group_for(first)
         stop = start + 1
         while stop < len(shots):
             following = shots[stop]
-            next_group = following.get("voice_group_zh") if lang == "zh" else None
+            next_group = group_for(following)
+            if connected:
+                # Keep the train of thought across cuts, but preserve titles and thinking time.
+                previous = full[slice(*bounds[stop - 1])].rstrip(" \t")
+                if shots[stop - 1].get("hold") or previous.endswith("\n"):
+                    break
+                limit = 110 if lang == "zh" else 360
+                if bounds[stop][1] - bounds[start][0] > limit and previous.endswith(tuple("。！？!?.；;")):
+                    break
             if (str(following.get("speaker") or "") != speaker or next_group != group
                     or (group and (following.get("act") != first.get("act") or shots[stop - 1].get("hold")))):
                 break
@@ -224,12 +239,22 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
             lang: str = "zh", alignment_out: list | None = None, *,
             reuse: dict[int, Speech] | None = None) -> tuple[np.ndarray, dict]:
     """Assemble narration and timing from synthesized or previously approved sentence takes."""
+    with ExitStack() as workers:
+        return _narrate(storyboard, config, log, draft, lang, alignment_out, reuse, workers)
+
+
+def _narrate(storyboard, config, log, draft, lang, alignment_out, reuse, workers):
     shots = storyboard["shots"]
     field, quote_field = FIELDS[lang]
     full, bounds = narration_layout(shots, lang)
     shot_of = lambda c: next(i for i, (a, b) in enumerate(bounds) if a <= c < b)
 
+    from .personal_voice import compatible_take, declared, english_spec
+
     spec = config["tts"][lang]
+    has_speakers = bool(storyboard.get("cast")) or any(bool(s.get("speaker")) for s in shots)
+    if lang == "en" and not has_speakers and declared(storyboard, lang):
+        spec = english_spec(spec)
     speed = float(spec.get("speed", 1.0))
     instruct = str(spec.get("instruct", "") or "")
     providers_by_key: dict[tuple, object] = {}
@@ -241,6 +266,8 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
                sp_spec.get("reference_voice"), sp_spec.get("seed"))
         if key not in providers_by_key:
             providers_by_key[key] = get_provider(sp_spec, config["paths"]["models"])
+            if sp_spec.get("provider") == "personal_clone":
+                workers.callback(providers_by_key[key].close)
         return providers_by_key[key]
 
     cache = cachemod.Cache(config["paths"]["cache"], f"tts/{lang}")
@@ -249,14 +276,16 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
     pauses = config["tts"]["pause_s"]
     waited = {}                             # shot index -> silence added after it for its picture to finish
 
-    has_speakers = bool(storyboard.get("cast")) or any(bool(s.get("speaker")) for s in shots)
-    lead_s = float(storyboard.get("lead_in_s", 0.55 if has_speakers else LEAD_IN))
+    # Real cutaways are timed to speech and need no robot entrance or scene-action holds.
+    presenter = not has_speakers and (declared(storyboard, lang) or spec.get("real_pip")
+                                       or spec.get("provider") == "personal_clone")
+    lead_s = float(storyboard.get("lead_in_s", .25 if presenter else .55 if has_speakers else LEAD_IN))
     pieces = [np.zeros(int(lead_s * SR), np.float32)]
     cursor = lead_s
     sample_cursor = len(pieces[0])
     sentence_takes = []
     char_time = {}                          # character index in `full` -> time its sound starts
-    spans = narration_spans(full, bounds, shots, lang)
+    spans = narration_spans(full, bounds, shots, lang, connected=spec.get("provider") == "doubao")
     cache_hits = 0
     reused_takes = 0
     tts_started = perf_counter()
@@ -271,8 +300,10 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
             sp_instruct = ""
         sp_pitch = float(sp_spec.get("pitch_semitones", 0.0) or 0.0)
         speech = None if reuse is None else reuse.get(n + 1)
+        if speech is not None and not compatible_take(sp_spec, speech.engine):
+            speech = None
         prov = _get_prov(sp_spec)
-        profile = getattr(prov, "reference_profile", None)
+        profile = getattr(prov, "reference_profile", None) or getattr(prov, "voice_stamp", None)
         if speech is not None and profile and profile not in speech.notes and speech.engine != "replacement":
             speech = None
         source_tag = "reuse"
@@ -283,6 +314,11 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
             t_sent = perf_counter()
             speech = _synth_cached(prov, spoken_text(text, lang), lang, sp_voice, sp_speed, cache,
                                    instruct=sp_instruct, refresh=reuse is not None)
+            if speech.from_cache and not compatible_take(sp_spec, speech.engine, allow_recording=False):
+                speech = _synth_cached(prov, spoken_text(text, lang), lang, sp_voice, sp_speed, cache,
+                                       instruct=sp_instruct, refresh=True)
+            if not compatible_take(sp_spec, speech.engine, allow_recording=False):
+                raise ValueError("本机英文旁白与指定的 Kokoro 声线不符，已停止配音。")
             if abs(sp_pitch) >= 0.05:
                 shifted_audio = _shift_pitch_semitones(speech.audio, SR, sp_pitch)
                 speech = Speech(
@@ -343,7 +379,8 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
                 gap = _pause(text, pauses, new_act)
             if i_next != i_now:             # a shot ends here: give its action the time it needs
                 begun = lead_s if i_now == 0 else char_time[bounds[i_now][0]] - VISUAL_LEAD
-                need = scenes.get(shots[i_now]["scene"]).MIN_S + float(shots[i_now].get("hold", 0))
+                action_time = 0.0 if presenter else scenes.get(shots[i_now]["scene"]).MIN_S
+                need = action_time + float(shots[i_now].get("hold", 0))
                 natural = gap
                 gap = max(gap, begun + need + VISUAL_LEAD - cursor)
                 waited[i_now] = gap - natural
@@ -351,7 +388,7 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
             sample_cursor += len(pieces[-1])
             cursor += gap
     last = shots[-1]
-    end_pad = float(last.get("hold", 0)) + float(storyboard.get("tail_s", 1.2 if has_speakers else TAIL))
+    end_pad = float(last.get("hold", 0)) + float(storyboard.get("tail_s", .5 if presenter else 1.2 if has_speakers else TAIL))
     pieces.append(np.zeros(int(end_pad * SR), np.float32))
     audio = np.concatenate(pieces)
     duration = len(audio) / SR
@@ -395,7 +432,8 @@ def narrate(storyboard: dict, config: dict, log=print, draft: bool = False,
         "model": spec.get("model"),
         "voice": spec.get("voice"),
         "speed": speed,
-        "mode": "draft" if draft else (config["tts"].get("zh_mode", "config") if lang == "zh" else "config"),
+        "mode": "draft" if draft else "final" if spec.get("real_pip") or spec.get("provider") in ("doubao", "personal_clone") else (
+            config["tts"].get("zh_mode", "config") if lang == "zh" else "config"),
     }
     tts_cache_meta = {
         "hits": cache_hits,

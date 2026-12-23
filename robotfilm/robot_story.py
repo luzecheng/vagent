@@ -36,6 +36,8 @@ from PIL import Image
 from scipy import ndimage
 
 from vagent import config as configmod
+from vagent.episode.beats_ast import require_active_actor
+from vagent.episode.scaffold import EPISODE_ACTORS, saved_actor
 from story import narrate as narration
 from story.render import FPS
 from story.stage import GOLD, WHITE, ramp, text
@@ -1942,6 +1944,8 @@ def clip_timeline(timeline: dict, start: float, end: float) -> dict:
             if sub_end > sub_start:
                 sub["start"], sub["end"] = round(sub_start, 3), round(sub_end, 3)
                 subs.append(sub)
+        if shot.get("subs") and not subs:
+            shot["_clipped_subtitle_gap"] = True
         shot["subs"] = subs
         shots.append(shot)
     out["shots"] = shots
@@ -2800,6 +2804,27 @@ def _resolve_sfx_events(
     return events
 
 
+def _resolve_actor(requested, beats):
+    """An archived episode's actor is not a new request for the legacy stage.
+
+    Presenter episodes in ``beats.py`` are respected in
+    ``auto`` mode, while legacy ``three3d``/``2d`` episodes upgrade to the default
+    ``cycles_lakeside`` stage unless explicitly overridden via ``--actor``.
+    """
+    option = str(requested or "auto").lower()
+    require_active_actor(option)
+    if option != "auto":
+        return option
+    saved = str(getattr(beats, "ACTOR", "") or "").lower()
+    require_active_actor(saved)
+    if saved == "real_pip":
+        return saved
+    if saved in {"three3d", "2d"}:
+        print(f"Using cycles_lakeside for this rerender. To reproduce the archived stage, "
+              f"pass --actor {saved}.", flush=True)
+    return "cycles_lakeside"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
@@ -2842,13 +2867,13 @@ def main(argv=None):
                     help="optional source-timeline start in seconds for a local short render")
     ap.add_argument("--director-strategy-dispatch", action=argparse.BooleanOptionalAction, default=True,
                     help="dispatch the local Visual Director strategy to renderers (default: enabled)")
-    ap.add_argument("--actor", choices=["auto", "2d", "three3d", "cycles_lakeside"], default="auto",
-                    help="robot actor renderer: auto (respects beats.ACTOR, default cycles_lakeside), "
-                         "cycles_lakeside (100%% Blender Cycles unbroken lakeside stone-skipping + talking pier), "
+    ap.add_argument("--actor", choices=("auto", *EPISODE_ACTORS), default="auto",
+                    help="auto reads the episode actor, real_pip defaults to Chinese MuseTalk and presenter-free English, "
+                         "cycles_lakeside (Blender Cycles lakeside cinema), "
                          "three3d (Three.js 3D stage), or 2d (legacy Cairo puppet)")
     ap.add_argument("--render-mode", choices=["auto", "fast3d", "cairo"], default="auto",
                     help="compositing pipeline: auto (uses fast3d for three3d unless beats.THREE3D_FULL_STAGE=False), "
-                         "fast3d (unified Three.js 3D midnight stage + FFmpeg hardware fast compose), "
+                         "fast3d (FFmpeg hardware compose for Cycles or Three.js), "
                          "or cairo (classic per-frame Cairo background compositor)")
     ap.add_argument("--bg-layer-mode", choices=["auto", "unified", "bg_only", "decoupled"], default="auto",
                     help="3D background composition mode: auto (respects beats.THREE3D_BACKGROUND_ONLY / THREE3D_DECOUPLED_BG), "
@@ -2865,6 +2890,10 @@ def main(argv=None):
                          "<episode>/robot2/derivatives/ (default: auto-enabled on full renders)")
     args = ap.parse_args(argv)
     folder = args.folder.resolve()
+    try:
+        saved_actor(folder)  # Reject retired stages before audio locks, QA reports or the render manifest.
+    except ValueError as exc:
+        ap.error(str(exc))
     if (args.lang in ("zh", "all") and not args.sheet and not args.preview and not args.qa_frames
             and folder.is_dir() and (args.lang == "zh" or (folder / "timeline.json").exists()
                                     or (folder / "build/voice_review_zh.json").exists())):
@@ -2920,11 +2949,24 @@ def _render(folder, args):
     from vagent.audio.mix import mix
     from vagent.render.engine import embed_artwork
     beats = load_beats(folder)
+    actor_mode = _resolve_actor(getattr(args, "actor", "auto"), beats)
+    print(f"Robot stage: {actor_mode}", flush=True)
     qa_had_errors = False
     for lang in (["zh", "en"] if args.lang == "all" else [args.lang]):
         tag = "" if lang == "zh" else f"_{lang}"
         name, W, H = FORMATS[lang]
         tl = normalize_timeline(merged_timeline(folder, lang))
+        if actor_mode == "real_pip":
+            # Build the timed content on the full timeline before slicing a clip.
+            spec = getattr(beats, "SKY_OVERLAY", None) or getattr(beats, "MANIM_SKY_OVERLAY", {}) or {}
+            if isinstance(spec, dict):
+                spec = spec.get(lang, spec.get("default", spec))
+                if spec.get("script") == f"robot2/manim_sky_{lang}.py":
+                    from vagent.episode.director import ensure_real_pip_content
+                    ensure_real_pip_content(folder, tl, lang)
+            for shot in tl["shots"]:
+                for number, sub in enumerate(shot.get("subs", []), 1):
+                    sub["_real_pip_index"] = number
         original_takes = tl.get("sentences", [])
         tts_eng = tl.get("tts_engine") if isinstance(tl.get("tts_engine"), dict) else {}
         if lang == "zh" and (tts_eng.get("mode") == "fast" or tts_eng.get("provider") == "kokoro"):
@@ -2981,8 +3023,6 @@ def _render(folder, args):
                     )
             except (OSError, json.JSONDecodeError):
                 pass
-        actor_opt = str(getattr(args, "actor", "auto") or "auto").lower()
-        actor_mode = str(getattr(beats, "ACTOR", "cycles_lakeside") or "cycles_lakeside").lower() if actor_opt == "auto" else actor_opt
         render_mode_opt = str(getattr(args, "render_mode", "auto") or "auto").lower()
         use_fast3d = (
             actor_mode in {"three3d", "cycles_lakeside"}
@@ -2991,7 +3031,33 @@ def _render(folder, args):
                 or (render_mode_opt == "auto" and (actor_mode == "cycles_lakeside" or bool(getattr(beats, "THREE3D_FULL_STAGE", True))))
             )
         )
-        if args.qa_frames:
+        if args.qa_frames or (args.sheet and actor_mode == "real_pip"):
+            if actor_mode == "real_pip":
+                from .real_pip import render_real_pip_qa_frames
+                qa_samples = qa_preflight_samples(film, max_samples=6)
+                qa_report = render_real_pip_qa_frames(
+                    folder,
+                    tl,
+                    beats,
+                    lang,
+                    W,
+                    H,
+                    qa_samples=qa_samples,
+                    sky_overlay=getattr(film, "sky_overlay", None),
+                    clip_start=clip_start,
+                    driving_voice=source_voice,
+                )
+                print(f"wrote QA grid ({lang}): {qa_report['grid']}", flush=True)
+                for item in qa_report["frames"]:
+                    print(f"  QA frame [{item['label']}]: {item['path']}", flush=True)
+                for err in qa_report["errors"]:
+                    print(f"🔴 [{err['code']}] {err['message']}", flush=True)
+                for warn in qa_report["warnings"]:
+                    print(f"🟡 [{warn['code']}] {warn['message']}", flush=True)
+                print(f"wrote QA preflight report ({lang}): {qa_report['report_path']}", flush=True)
+                if not qa_report["ok"]:
+                    qa_had_errors = True
+                continue
             if actor_mode == "three3d":
                 ground_ratio = float(getattr(film, "ground", H * 0.71)) / max(1.0, float(getattr(film, "H", H)))
                 cover_st, cover_dur = film._sky_overlay_cover_window()
@@ -3097,13 +3163,16 @@ def _render(folder, args):
                                           "shots": film.renderer_trace}, ensure_ascii=False, indent=2) + "\n",
                               encoding="utf-8")
         print("wrote renderer trace", trace_path, flush=True)
-        sheet(film, folder / f"robot2/review/sheet{tag}_{name}.png", at=args.at)
-        print("wrote sheet", lang, flush=True)
-        samples = layout_samples(film)
-        for warning in sky_layout_warnings(film, samples):
-            print(f"🟡 {warning}", flush=True)
-        if args.sheet:
-            sheet(film, folder / f"robot2/review/layout{tag}_{name}.png", samples=samples)
+        if actor_mode != "real_pip":
+            sheet(film, folder / f"robot2/review/sheet{tag}_{name}.png", at=args.at)
+            print("wrote sheet", lang, flush=True)
+            samples = layout_samples(film)
+            for warning in sky_layout_warnings(film, samples):
+                print(f"🟡 {warning}", flush=True)
+            if args.sheet:
+                sheet(film, folder / f"robot2/review/layout{tag}_{name}.png", samples=samples)
+                continue
+        elif args.sheet:
             continue
         custom_out = getattr(args, "out_name", None)
         cover_png = (
@@ -3111,7 +3180,7 @@ def _render(folder, args):
             if custom_out
             else folder / f"robot2/cover{tag}_{name}.png"
         )
-        if not use_fast3d:
+        if not use_fast3d and actor_mode != "real_pip":
             surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, W, H)
             film.draw(cairo.Context(surf), 0.0)
             surf.write_to_png(str(cover_png))
@@ -3165,7 +3234,30 @@ def _render(folder, args):
         else:
             out = folder / "robot2" / (f"preview{tag}_{name}.mp4" if args.preview else f"robot2{tag}_{name}.mp4")
         stage_mp4: Path | None = None
-        if use_fast3d:
+        if actor_mode == "real_pip":
+            from .real_pip import render_real_pip_episode
+            pip_res = render_real_pip_episode(
+                folder,
+                tl,
+                beats,
+                lang,
+                W,
+                H,
+                source_voice,
+                final,
+                out,
+                cover_png,
+                sky_overlay=getattr(film, "sky_overlay", None),
+                clip_start=clip_start,
+                duration=render_duration,
+                closing_fade=bool(getattr(beats, "CLOSING_FADE", True)),
+            )
+            fps = int(pip_res["fps"])
+            frames = int(pip_res["frames"])
+            stage_mp4 = out
+            print(f"{actor_mode} compose {lang}: pack={pip_res['pack_name']}, fps={fps}, "
+                  f"frames={frames}, repaired={pip_res.get('repaired_frames', frames)}", flush=True)
+        elif use_fast3d:
             ground_ratio = float(getattr(film, "ground", H * 0.71)) / max(1.0, float(getattr(film, "H", H)))
             cover_st, cover_dur = film._sky_overlay_cover_window()
             bg_mode = str(getattr(args, "bg_layer_mode", "auto") or "auto").lower()
@@ -3354,14 +3446,15 @@ def _render(folder, args):
                 flagged = [row["id"] for row in checks if row["flagged"]]
                 if flagged:
                     raise ValueError(f"成片音色需要复核，录音段 {flagged}，详见 {report}")
-        if not args.preview and use_fast3d and not req_clip_start and req_clip_end is None:
+        if not args.preview and (use_fast3d or actor_mode == "real_pip") and not req_clip_start and req_clip_end is None:
             from story.captions import write_srt
             write_srt(tl, folder / f"字幕_{lang}.srt")
-            from .final_review import inspect_movie
-            audit = inspect_movie(out, tl, lang, folder / "robot2/review", stage=stage_mp4,
-                                  subtitle_y=float(getattr(beats, "SUBTITLE_Y", .775)))
-            if audit["warnings"]:
-                print(f"Review sampled frames ({lang}): {audit['warnings']}", flush=True)
+            if use_fast3d:
+                from .final_review import inspect_movie
+                audit = inspect_movie(out, tl, lang, folder / "robot2/review", stage=stage_mp4,
+                                      subtitle_y=float(getattr(beats, "SUBTITLE_Y", .775)))
+                if audit["warnings"]:
+                    print(f"Review sampled frames ({lang}): {audit['warnings']}", flush=True)
         deriv_arg = getattr(args, "derivatives", None)
         run_derivs = (
             bool(deriv_arg)
@@ -3386,7 +3479,8 @@ def _render(folder, args):
             )
         update_manifest(folder, phase="render-complete", source_text=source_text, origin=str(folder),
                         renderer={"pipeline": "robot_story", "lang": args.lang, "world": args.world,
-                                  "render_mode": "fast3d" if use_fast3d else "cairo",
+                                  "actor": actor_mode,
+                                  "render_mode": actor_mode if actor_mode == "real_pip" else ("fast3d" if use_fast3d else "cairo"),
                                   "fast_hook": use_fast_hook,
                                   "derivatives": deriv_meta,
                                   "svg_diagrams": args.svg_diagrams, "fps": fps, "mp4_verify": mp4_meta},

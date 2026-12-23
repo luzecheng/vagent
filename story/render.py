@@ -6,7 +6,7 @@ Default format: landscape for both languages (DEFAULT_FORMATS); --portrait gives
 
 Steps: narration (vagent TTS, your configured voice) -> shot timeline from the real audio -> audio mix (background music only if config audio.music)
 (vagent's procedural score, voice at -16 LUFS) -> frames drawn with pycairo in parallel -> H.264 + AAC.
-Everything is written into the episode folder.  Nothing is uploaded or published.
+Robot monologues send narration text to Doubao for synthesis. Video files stay local.
 
 --draft    contact sheets with estimated timing and no TTS: a quick look at a new storyboard before confirming it
 --stills   narrate (TTS) and stop after the contact sheets
@@ -523,7 +523,8 @@ def main(argv=None):
                     help="all (default): Chinese, plus English when every shot has narration_en")
     ap.add_argument("--draft", action="store_true", help="contact sheets from estimated timing, no TTS (seconds)")
     ap.add_argument("--tts", choices=["config", "fast", "final", "kokoro", "cosyvoice"], default="config",
-                    help="Chinese TTS channel: config (default), fast/kokoro (~20s local draft), or final/cosyvoice")
+                    help="config/final uses the episode voice (real_pip uses Chinese personal clone and local English Kokoro). fast/kokoro uses drafts. "
+                         "Use cosyvoice only for explicit local voice requests.")
     ap.add_argument("--preview", action="store_true")
     ap.add_argument("--stills", action="store_true")
     args = ap.parse_args(argv)
@@ -539,7 +540,8 @@ def main(argv=None):
     if args.lang == "en" and not langs:
         raise SystemExit("no English version: every shot needs narration_en")
     parallel_langs = len(langs) > 1 and not args.draft and os.environ.get("VAGENT_PARALLEL_TTS", "1").lower() not in {"0", "false", "no"}
-    if parallel_langs:
+    from .personal_voice import selected
+    if parallel_langs and not selected(folder, sb, args.tts):
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=len(langs)) as executor:
             list(executor.map(lambda l: render_language(folder, sb, l, args), langs))
@@ -563,6 +565,9 @@ def _render_language(folder, sb, lang, args, *, reuse=None):
     tts_mode = getattr(args, "tts", "config")
     if tts_mode and tts_mode != "config":
         configmod.apply_tts_mode(config, mode=tts_mode)
+    from .personal_voice import configure
+
+    configure(config, folder, sb, lang, tts_mode)
     build = folder / "build"
     build.mkdir(exist_ok=True)
     tag = "" if lang == "zh" else f"_{lang}"

@@ -1,0 +1,8 @@
+{
+  "title": "先接触再反弹",
+  "source": "《卷卷照相馆》S01E03《慢一点，快门！》弹射段",
+  "terms": ["反弹", "弹射", "弹飞", "蹦床", "trampoline", "bounces off"],
+  "prevention": "用接触帧定位碰撞点，按表面法线计算反弹速度。检查转向是否早于接触，起飞点是否跳位。",
+  "reuse": "cinema_v31.motion.reflect / flight",
+  "metrics": ["early_frames", "launch_gap"]
+}

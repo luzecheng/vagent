@@ -343,6 +343,14 @@ def test_tl003_ids_must_match_the_storyboard(tmp_path):
     assert "TL003" in _codes(report)
 
 
+def test_tl003_rejects_non_object_between_matching_shots(tmp_path):
+    timeline = json.loads(json.dumps(TIMELINE_OK))
+    timeline["shots"].insert(1, None)
+    report = check_folder(_episode(tmp_path, timeline=timeline), phase="pre-render", strict=True)
+    assert any(issue.level == "error" and issue.code == "TL003" and "shots[1]" in issue.message
+               for issue in report.issues), format_text(report)
+
+
 def test_tl004_end_must_be_after_start(tmp_path):
     timeline = json.loads(json.dumps(TIMELINE_OK))
     timeline["shots"][0]["end"] = 0
@@ -355,6 +363,16 @@ def test_tl005_subtitles_stay_inside_the_episode(tmp_path):
     timeline["shots"][0]["subs"][0]["end"] = 99
     report = check_folder(_episode(tmp_path, timeline=timeline), phase="pre-render")
     assert "TL005" in _codes(report)
+
+
+@pytest.mark.parametrize("invalid", [None, 0, "bad", []])
+def test_tl005_identifies_non_object_subtitle(tmp_path, invalid):
+    timeline = json.loads(json.dumps(TIMELINE_OK))
+    timeline["shots"][1]["subs"] = [invalid]
+    report = check_folder(_episode(tmp_path, timeline=timeline), phase="pre-render", strict=True)
+    assert any(issue.level == "error" and issue.code == "TL005" and issue.where == "timeline.json"
+               and "镜头 2" in issue.message and "subs[0]" in issue.message
+               for issue in report.issues), format_text(report)
 
 
 def test_voice001_timeline_needs_the_voice_track(tmp_path):

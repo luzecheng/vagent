@@ -6,9 +6,8 @@ Guarantees:
 2. Emits valid `diagram_zh` entries (legal `DIAGRAM_KINDS`, `<= 12` char labels, zero fabricated numbers)
    so `vagent episode check --phase pre-tts --strict` passes with ZERO errors on the first try.
 3. Computes an upfront spoken-duration estimate before TTS so overly long scripts (>90s) are surfaced early.
-4. Scaffolds a ready-to-render `robot2/beats.py` wired by default for the 100% Blender Cycles
-   lakeside stone-skipping + talking pier cinema stage (`ACTOR = "cycles_lakeside"`), while
-   also supporting `actor="three3d"` and legacy `actor="2d"`.
+4. Pairs the Chinese voice clone with a continuous MuseTalk inset and English Kokoro with full-width
+   captions. Existing projects keep their selected actor when revising the hook.
 """
 from __future__ import annotations
 
@@ -20,6 +19,62 @@ from typing import Any
 
 from .. import config as configmod
 from .check import DIAGRAM_KINDS, check_folder
+from .beats_ast import parse as parse_beats, require_active_actor
+
+DEFAULT_ACTOR = "real_pip"
+REAL_PIP_VOICES = {"zh": "personal_clone", "en": "kokoro"}
+EPISODE_ACTORS = (DEFAULT_ACTOR, "cycles_lakeside", "three3d", "2d")
+
+
+def saved_actor(folder: Path) -> str:
+    """Revisions and resumed series retain the project's stage without executing its code."""
+    path = folder / "robot2" / "beats.py"
+    if not path.is_file():
+        return DEFAULT_ACTOR
+    saved = parse_beats(path).flags.get("ACTOR")
+    require_active_actor(saved)
+    return saved if saved in EPISODE_ACTORS else "cycles_lakeside"
+
+
+def _real_pip_beats(shots: list[dict[str, Any]], settings: dict[str, Any] | None = None) -> str:
+    presenter = [
+        'REAL_PIP = {',
+        '    "pack": "presenter_46s_v1",',
+        '    "background": "alpine_lake",',
+        '    "presence": {"zh": "always", "en": "off"},',
+        '    "lip_sync": {"zh": "musetalk", "en": "off"},',
+        '    # Set lip_sync to "repair" for selected cues or "off" for original footage.',
+        '    # Use hide only in cutaways mode. Each entry selects a shot or "shot.subtitle".',
+        '    "hide": [],',
+        '    "repair": [],',
+        '}',
+    ]
+    if settings is not None:
+        presenter = ["REAL_PIP = {", *(f"    {k!r}: {v!r}," for k, v in settings.items()), "}"]
+    lines = [
+        '"""Configure the real presenter and lip sync separately for each language."""',
+        'ACTOR = "real_pip"',
+        *presenter,
+        'PROPS = []',
+        'FAST_HOOK = False',
+        'STEADY_CAMERA = True',
+        'SUBTITLE_PANEL = False',
+        'THREE3D_PACE = False',
+        'SKY_ENGINE = "manim"',
+        'MANIM_AUTO = False',
+        'MANIM_SKY_FRAMELESS = True',
+        'MANIM_DIAGRAM_FPS = 25',
+        'MANIM_SKY_OVERLAY = {',
+    ]
+    for lang in ("zh", "en"):
+        lines.append(
+            f'    "{lang}": {{"script": "robot2/manim_sky_{lang}.py", "scene": "SkyExplainFull", '
+            '"fps": 25, "x": 20, "y": 410, "width": 1040, "height": 624, "alpha": 1.0},'
+        )
+    lines.extend(["}", "", "BEATS = {"])
+    lines.extend(f'    {shot["id"]}: {{}},' for shot in shots)
+    return "\n".join([*lines, "}", ""])
+
 
 _HEADING_RE = re.compile(r"^[ \t]*(?:【([^】\n]+)】|#+[ \t]+(.+?))[ \t]*$")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[。！？!?；;…])(?:[”’」』）)]*)")
@@ -208,10 +263,13 @@ def _pick_scene_and_pose(text: str, idx: int, total: int) -> tuple[str, str, str
     return "walk", "explain", "calm"
 
 
-def _render_beats_py(shots: list[dict[str, Any]], actor: str) -> str:
-    is_cycles = str(actor).lower() == "cycles_lakeside"
+def _render_beats_py(shots: list[dict[str, Any]], actor: str, real_pip_settings: dict[str, Any] | None = None) -> str:
+    actor_l = str(actor).lower()
+    if actor_l == "real_pip":
+        return _real_pip_beats(shots, real_pip_settings)
+    is_cycles = actor_l == "cycles_lakeside"
     lines = [
-        '"""Auto-scaffolded VAgent Cinema Robot beats (100% Blender Cycles Lakeside default + Frameless Manim Sky)."""',
+        '"""VAgent presentation stage and shot directions."""',
         "from __future__ import annotations",
         "",
         f'ACTOR = "{actor}"',
@@ -243,6 +301,7 @@ def _render_beats_py(shots: list[dict[str, Any]], actor: str) -> str:
         "# 100% Full-Episode Blender Cycles Lakeside config (4.5s stone-skipping hook -> unbroken talking pier):",
         "CYCLES_LAKESIDE = {",
         '    "hook_duration": 4.5,',
+        '    "auto_motion": True,',
         '    "skips": 5,',
         '    "render_width": 540,',
         '    "render_height": 960,',
@@ -286,7 +345,7 @@ def scaffold_episode(
     out_dir: Path,
     *,
     title: str | None = None,
-    actor: str = "cycles_lakeside",
+    actor: str = DEFAULT_ACTOR,
     with_beats: bool = True,
     max_chars_per_shot: int = 58,
     overwrite: bool = False,
@@ -294,8 +353,10 @@ def scaffold_episode(
     hook_choice: str = "original",
     force_hook_options: bool = False,
     hook_use_llm: bool = False,
+    real_pip_settings: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create a schema-valid episode directory from raw Chinese copywriting and verify with pre-tts checks."""
+    require_active_actor(actor)
     out_dir = Path(out_dir).resolve()
     sb_path = out_dir / "storyboard.json"
     if sb_path.exists() and not overwrite:
@@ -379,13 +440,16 @@ def scaffold_episode(
         "scenery": True,
         "shots": shots,
     }
+    personal = with_beats and actor == "real_pip"
+    if personal:
+        storyboard["presenter_voice"] = REAL_PIP_VOICES.copy()
     sb_path.write_text(json.dumps(storyboard, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     beats_path: Path | None = None
     if with_beats:
         beats_path = out_dir / "robot2" / "beats.py"
         beats_path.parent.mkdir(parents=True, exist_ok=True)
-        beats_path.write_text(_render_beats_py(shots, actor=actor), encoding="utf-8")
+        beats_path.write_text(_render_beats_py(shots, actor, real_pip_settings), encoding="utf-8")
 
     hook_files: dict[str, Any] | None = None
     if diagnosis is not None:
@@ -399,11 +463,13 @@ def scaffold_episode(
         )
 
     report = check_folder(out_dir, phase="pre-tts", strict=True)
+    voice_label = "中文使用本人克隆音色，英文使用 Kokoro" if personal else ("豆包渊博小叔 2.0" if with_beats else "本地")
     next_commands = [
-        f".venv/bin/python -m story.render {out_dir} --stills --lang zh --tts fast   # 20秒本地快速预览配音",
-        f".venv/bin/python -m story.render {out_dir} --stills --lang zh --tts final  # CosyVoice 2 定稿配音",
+        f".venv/bin/python -m story.render {out_dir} --stills --lang zh --tts final  # {voice_label} 定稿配音",
         f".venv/bin/python -m robotfilm.robot_story {out_dir} --lang zh --actor {actor}",
     ]
+    if not personal:
+        next_commands.insert(0, f".venv/bin/python -m story.render {out_dir} --stills --lang zh --tts fast   # 本地快速预览配音")
     if diagnosis is not None and diagnosis.get("variants") and selected_choice == "original":
         next_commands.insert(
             0,
@@ -441,7 +507,7 @@ def select_episode_hook(
     folder: Path,
     choice: str,
     *,
-    actor: str = "cycles_lakeside",
+    actor: str | None = None,
     with_beats: bool = True,
     max_chars_per_shot: int = 58,
     use_llm: bool = False,
@@ -482,12 +548,19 @@ def select_episode_hook(
 
     chosen_script, normalized_choice = resolve_hook_script(raw_original, diagnosis, choice)
 
-    # Rebuild storyboard.json + robot2/beats.py cleanly with the chosen script while keeping backup & diagnosis.
+    # Rewriting a hook must not silently opt an existing project into full MuseTalk.
+    selected_actor = actor or saved_actor(ep)
+    settings = None
+    if with_beats and selected_actor == "real_pip":
+        flags = parse_beats(ep / "robot2" / "beats.py").flags
+        if flags.get("ACTOR") == "real_pip":
+            settings = flags.get("REAL_PIP", {})
     res = scaffold_episode(
         chosen_script,
         ep,
         title=diagnosis.get("title") or None,
-        actor=actor,
+        actor=selected_actor,
+        real_pip_settings=settings,
         with_beats=with_beats,
         max_chars_per_shot=max_chars_per_shot,
         overwrite=True,

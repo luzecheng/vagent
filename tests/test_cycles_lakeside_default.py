@@ -1,4 +1,4 @@
-"""Regression tests for default 100% Blender Cycles lakeside cinema pipeline (`ACTOR = 'cycles_lakeside'`)."""
+"""Regression tests for explicit 100% Blender Cycles lakeside cinema pipeline (`ACTOR = 'cycles_lakeside'`)."""
 from __future__ import annotations
 
 import hashlib
@@ -17,14 +17,14 @@ from vagent.episode.director import generate_manim_sky_script
 from vagent.episode.scaffold import scaffold_episode
 
 
-def test_scaffold_episode_defaults_to_cycles_lakeside_and_passes_strict_check(tmp_path: Path):
+def test_explicit_cycles_lakeside_episode_passes_strict_check(tmp_path: Path):
     script = (
         "未来玩游戏，你可能不再需要下载一个已经设计好的世界。\n\n"
         "你只需要告诉人工智能，它就能生成一个持续交互的世界。\n\n"
         "从生成一张图片，到生成一个能够持续运行的世界，这是一次重要跃迁。\n"
     )
     ep_dir = tmp_path / "cycles_default_ep"
-    res = scaffold_episode(script, ep_dir)
+    res = scaffold_episode(script, ep_dir, actor="cycles_lakeside")
     assert res["check_ok"] is True
     assert res["check_errors"] == 0
 

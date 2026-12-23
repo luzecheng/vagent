@@ -5,13 +5,13 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
-import subprocess
 import sys
 
 from .director import REPO_ROOT, run_autonomous_director
-from .scaffold import slugify_title
+from .scaffold import saved_actor, slugify_title
 
 HEADER = re.compile(
     r"(?im)^[ \t#*]*(?:第[ \t]*(\d+|[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])[ \t]*集|(?:episode|ep\.?)[ \t]*(\d+))[ \t]*[：:–—-][ \t]*(.+?)\s*$"
@@ -79,6 +79,7 @@ def run_series(text, root, *, langs=("zh", "en"), english=None, retries=1, plan=
         state = json.loads(state_file.read_text()) if state_file.is_file() else {"jobs": {}}
         jobs = state["jobs"]
         queue = []
+        requested = {}
         inputs = state.setdefault("scripts", {})
         for n, item in zh.items():
             signature = hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()
@@ -101,6 +102,7 @@ def run_series(text, root, *, langs=("zh", "en"), english=None, retries=1, plan=
                         folder=folder.name, lang=lang, input=digest, status="pending", attempts=0, errors=[]
                     ),
                 )
+                requested.setdefault(folder, []).append(job)
                 if job["status"] == "done":
                     verified = _complete(folder, lang)
                     if verified:
@@ -112,36 +114,59 @@ def run_series(text, root, *, langs=("zh", "en"), english=None, retries=1, plan=
         if plan:
             return state
 
-        def archive_episode(name):
-            group = [j for j in jobs.values() if j["folder"] == name]
+        def archive_episode(folder):
+            group = requested[folder]
             if not all(j["status"] == "done" for j in group):
                 return
-            folder = root / name
-            if folder.resolve().parent != root:
-                raise ValueError(f"无法归档目录 {folder}")
-            if all("/" not in j["video"] for j in group):
+            if not archive and not any(j.get("delivery_pending") for j in group):
                 return
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(REPO_ROOT / "skill/make-video/clean_output.py"),
-                    str(folder),
-                    "--go",
-                    "--keep-audio",
-                ],
-                check=True,
-            )
+            if folder.is_symlink() or folder.resolve().parent != root:
+                raise ValueError(f"无法归档目录 {folder}")
+            movies = {j["lang"]: folder / j["video"] for j in group}
+            if not (folder / "publish_notes.md").exists() and not any(
+                (folder / f"publish_notes_{lang}.md").exists() for lang in movies
+            ):
+                # Pre-delivery queues did not always have copy. Preserve their
+                # explicit --archive promotion without running project cleanup.
+                legacy_langs = {j["lang"] for j in jobs.values() if j["folder"] == folder.name}
+                if archive and legacy_langs == movies.keys() and any(p.parent != folder for p in movies.values()):
+                    from ..delivery import promote_robot
+
+                    promote_robot(folder, movies)
+                    for job in group:
+                        job["video"] = _complete(folder, job["lang"])
+                        if not job["video"]:
+                            raise ValueError(f"归档后文件校验失败 {folder}")
+                    _save(state_file, state)
+                print(f"未整理成品，缺少发布文案 {folder}", file=sys.stderr)
+                return
+            from ..delivery import finalize
+            from ..qa.review_evidence import review_options
+            from ..qa.video_review import ensure_video_review
+
+            # A review outage must not retry synthesis or rerender a completed episode.
+            # Explicit re-archives verify stored evidence in finalize without rewatching old episodes.
             for job in group:
-                job["video"] = _complete(folder, job["lang"])
-                if not job["video"]:
-                    job["status"] = "failed"
-                    job["errors"].append("归档后文件校验失败")
+                if not job.get("delivery_pending"):
+                    continue
+                lang = job["lang"]
+                ensure_video_review(
+                    folder, movies[lang], lang,
+                    auto_fix=True, agent_fix=os.environ.get("VAGENT_VIDEO_REVIEW_AGENT_FIX") == "1",
+                    **review_options(),
+                )
+
+            # Keep delivery outside the rendering retry budget. A failed copy
+            # leaves the completed jobs pending only for delivery on resume.
+            deliveries = finalize(folder, movies=movies)
+            state.setdefault("deliveries", {})[folder.name] = [str(p) for p in deliveries]
+            for job in group:
+                job.pop("delivery_pending", None)
             _save(state_file, state)
 
-        if archive:
-            # Also accept a later --archive run over already completed episodes.
-            for name in {j["folder"] for j in jobs.values()}:
-                archive_episode(name)
+        # Retry interrupted deliveries and support --archive on a finished queue.
+        for folder in requested:
+            archive_episode(folder)
 
         for key, job, folder, item, en_text in queue:
             lang = job["lang"]
@@ -157,11 +182,12 @@ def run_series(text, root, *, langs=("zh", "en"), english=None, retries=1, plan=
                         langs=(lang,),
                         en_script_text=en_text,
                         series_item=item,
+                        actor=saved_actor(folder),
                     )
                     video = _complete(folder, lang)
                     if not video:
                         raise RuntimeError("未找到该语言的完整成片、短片和两张封面")
-                    job.update(status="done", video=video)
+                    job.update(status="done", video=video, delivery_pending=True)
                 except Exception as exc:
                     job.update(status="failed")
                     job["errors"].append(str(exc)[-1500:])
@@ -169,8 +195,7 @@ def run_series(text, root, *, langs=("zh", "en"), english=None, retries=1, plan=
                 _save(state_file, state)
                 if job["status"] == "done":
                     break
-            if archive:
-                archive_episode(folder.name)
+            archive_episode(folder)
         from robotfilm.final_review import similar_scenes
         from .review_page import write_page
 

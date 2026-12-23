@@ -37,11 +37,25 @@ def _simplify(text: str) -> str:
         return text
 
 
+def _alignment_model() -> str:
+    """Prefer the installed timing model, then the same local model used by listening QA."""
+    from faster_whisper.utils import download_model
+    from ..qa.asr import ASR_MODEL
+
+    for size in ("small", ASR_MODEL):
+        try:
+            download_model(size, local_files_only=True)
+            return size
+        except OSError:
+            continue
+    return "small"  # preserve the normal first-run installation behaviour
+
+
 def _recognised_units(audio: np.ndarray, text: str, lang: str, prompt: bool) -> list[tuple[str, float, float]]:
     from ..qa.asr import _model
 
     clip = resample_poly(audio, 16000, SR).astype(np.float32)
-    segments, _ = _model("small").transcribe(clip, language=lang, word_timestamps=True, beam_size=5,
+    segments, _ = _model(_alignment_model()).transcribe(clip, language=lang, word_timestamps=True, beam_size=5,
                                               initial_prompt=text if prompt else None,
                                               condition_on_previous_text=False)
     out = []

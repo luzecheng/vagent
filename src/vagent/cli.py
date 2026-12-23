@@ -52,9 +52,12 @@ def overrides(args) -> dict:
 
 def main(argv=None) -> int:
     tokens = sys.argv[1:] if argv is None else list(argv)
-    if tokens[:1] != ["x"] and tokens[:2] not in (
+    local_review = tokens[:1] == ["video-review"] and any(
+        option in tokens for option in ("--template", "--submit", "--review-json", "--help", "-h")
+    )
+    if not local_review and tokens[:1] != ["x"] and tokens[:2] not in (
         ["animation", "cinema"], ["animation", "library"], ["animation", "notes"],
-        ["animation", "series"], ["animation", "direction"], ["animation", "editorial"],
+        ["animation", "series"], ["animation", "direction"], ["animation", "adventure"], ["animation", "editorial"],
         ["animation", "refine"],
     ):
         load_env_file()
@@ -91,6 +94,27 @@ def main(argv=None) -> int:
     aesthetic.add_argument("--vlm-json", type=Path, help="offline reviewed VLM JSON")
     aesthetic.add_argument("--threshold", type=int, default=85, help="pass score threshold (default 85)")
     aesthetic.add_argument("--auto-repair", action="store_true", help="apply targeted repairs when score < threshold")
+    vrev = sub.add_parser("video-review", help="原生带声 MP4 两轮审看与边看边修闭环（时间戳+问题+改法）")
+    vrev.add_argument("folder", help="单集工程目录")
+    vrev.add_argument("--lang", choices=["zh", "en"], default="zh")
+    vrev.add_argument("--video", type=Path, help="可选：显式指定待审看的 MP4 路径")
+    vrev.add_argument("--provider", default=os.environ.get("VAGENT_VIDEO_REVIEW", "auto").lower(), choices=["auto", "agy", "gemini", "openai", "off"],
+                      help="音视频模型后端（auto 依次查找 Gemini、OpenAI，agy 仅限显式指定）")
+    vrev.add_argument("--model", help="可选模型名覆盖")
+    vrev.add_argument("--stage", choices=("preview", "final"), default="final",
+                      help="preview 预审当前系列预演与混音，final 核对交付母版")
+    mode = vrev.add_mutually_exclusive_group()
+    mode.add_argument("--review-json", type=Path, help="仅测试离线回放，不能作为交付凭据")
+    mode.add_argument("--template", action="store_true", help="打印绑定当前影片的本地双轮审片表")
+    mode.add_argument("--submit", type=Path, help="登记审片人员或制作 Agent 实际复看后的两轮观察")
+    vrev.add_argument("--max-rounds", type=int, help="最大审看轮次（默认 3）")
+    vrev.add_argument("--clean-passes", type=int, help="连续无阻塞通过所需轮次（默认 2）")
+    vrev.add_argument("--min-severity", choices=["critical", "high", "medium", "low"], default="high",
+                      help="触发返修的最低严重度（默认 high）")
+    vrev.add_argument("--auto-fix", action="store_true", help="发现阻塞问题时自动应用定向修复并重渲复看")
+    vrev.add_argument("--agent-fix", action="store_true", help="确定性规则无法覆盖时，允许本机 agy 定向改脚本")
+    vrev.add_argument("--no-rerender", action="store_true", help="仅应用修复，不自动重渲 MP4")
+    vrev.add_argument("--timeout", type=int, default=300, help="单轮审片超时秒数（默认 300）")
     agent_review = sub.add_parser("review", help="调用 Antigravity CLI 审查 episode 的分镜与视觉方案")
     agent_review.add_argument("folder")
     agent_review.add_argument("--lang", choices=["zh", "en"], default="zh")
@@ -141,26 +165,29 @@ def main(argv=None) -> int:
     series.add_argument("--lang", choices=["zh", "en", "all"], default="all")
     series.add_argument("--plan", action="store_true", help="只检查分集并写入 series.json 队列")
     series.add_argument("--retries", type=int, default=1)
-    series.add_argument("--archive", action="store_true", help="整理成功集，保留音频和分镜源文件")
+    series.add_argument("--archive", action="store_true", help="新完成的集自动整理成品。加此选项可补办本次选中的已完成集")
+    from .episode.scaffold import DEFAULT_ACTOR, EPISODE_ACTORS
     ep_scaf = ep_sub.add_parser("scaffold", help="scaffold a schema-valid storyboard.json + robot2/beats.py (or full --auto director run)")
     ep_scaf.add_argument("script", nargs="?", help="raw script .txt/.md path (or - for stdin)")
     ep_scaf.add_argument("--text", help="raw script text inline")
     ep_scaf.add_argument("--en-script", type=Path, help="optional English script .txt/.md path to align 1:1 with zh shots")
     ep_scaf.add_argument("--out", type=Path, help="target episode directory (default output/YYYY-MM-DD_<title>)")
     ep_scaf.add_argument("--title", help="override episode title")
-    ep_scaf.add_argument("--actor", choices=["cycles_lakeside", "three3d", "2d"], default="cycles_lakeside")
+    ep_scaf.add_argument("--actor", choices=EPISODE_ACTORS, default=DEFAULT_ACTOR,
+                         help="单人讲解默认用真人实拍小圆窗 real_pip，主画面展示内容")
     ep_scaf.add_argument("--max-chars", type=int, default=58, help="target max characters per shot")
     ep_scaf.add_argument("--no-beats", action="store_true", help="skip generating robot2/beats.py")
     ep_scaf.add_argument("--overwrite", action="store_true", help="overwrite existing storyboard.json")
     ep_scaf.add_argument("--auto", action="store_true",
-                         help="run full 5-stage Autonomous Director: EN transcreation -> TTS -> 6-act manim_kit -> --qa-frames self-heal -> Fast3D render + derivatives")
+                         help="run full 5-stage Autonomous Director: EN transcreation -> TTS -> 6-act manim_kit -> --qa-frames self-heal -> episode render + derivatives")
     ep_scaf.add_argument("--lang", choices=["zh", "en", "all"], default="all", help="languages to produce in --auto mode (default: all)")
-    ep_scaf.add_argument("--tts", choices=["final", "fast"], default="final", help="Chinese TTS channel in --auto mode (default: final)")
+    ep_scaf.add_argument("--tts", choices=["final", "fast"], default="final",
+                         help="real_pip 定稿时中文使用本人克隆音色，英文使用 Kokoro。fast 用于本地试听")
     ep_scaf.add_argument("--fast-hook", action=argparse.BooleanOptionalAction, default=True,
-                         help="0.3s viral fast-hook opening in --auto mode (default: enabled)")
-    ep_scaf.add_argument("--archive", action="store_true", help="tidy episode folder via clean_output.py after --auto render")
+                         help="Trim opening silence for robot stages in --auto mode")
+    ep_scaf.add_argument("--archive", action="store_true", help="兼容旧命令。正式成片通过检查后自动整理")
     ep_scaf.add_argument("--keep-audio", action=argparse.BooleanOptionalAction, default=True,
-                         help="with --archive, preserve reusable voice*.wav + timeline*.json")
+                         help="兼容旧命令。工程中的配音和时间轴默认保留")
     ep_scaf.add_argument("--no-llm", action="store_true", help="disable local CLI LLM transcreation / repair in --auto mode")
     ep_scaf.add_argument("--hook", choices=["original", "1", "2", "3"], default="original",
                          help="opening hook version: original (verbatim, default) or generated 2s hook variant 1/2/3")
@@ -175,7 +202,7 @@ def main(argv=None) -> int:
     ep_hook.add_argument("folder", type=Path, help="scaffolded episode folder")
     ep_hook.add_argument("--choice", choices=["original", "1", "2", "3"], required=True,
                          help="original (verbatim source) or hook variant 1 / 2 / 3")
-    ep_hook.add_argument("--actor", choices=["cycles_lakeside", "three3d", "2d"], default="cycles_lakeside")
+    ep_hook.add_argument("--actor", choices=EPISODE_ACTORS, help="不指定时沿用当前项目的出镜方式")
     ep_hook.add_argument("--max-chars", type=int, default=58, help="target max characters per shot")
     ep_hook.add_argument("--no-beats", action="store_true", help="skip rewriting robot2/beats.py")
     ep_hook.add_argument("--hook-llm", action="store_true", help="regenerate hook variants with local CLI LLM if needed")
@@ -427,7 +454,7 @@ def main(argv=None) -> int:
                                    english=args.en_script.read_text(encoding="utf-8-sig") if args.en_script else None,
                                    langs=("zh", "en") if args.lang == "all" else (args.lang,),
                                    retries=args.retries, plan=args.plan, archive=args.archive)
-            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+            except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
                 print(str(exc), file=sys.stderr)
                 return 1
             jobs = list(state["jobs"].values())
@@ -804,6 +831,75 @@ def main(argv=None) -> int:
         for rep in res.get("repairs_applied") or []:
             print(f"   🔧 Auto-repair: {rep['setting']} = {rep['value']} ({rep['reason']})")
         return 0 if res["passed"] else 1
+    if args.command == "video-review":
+        from .qa.review_evidence import template, review_options
+        from .qa.video_review import (
+            VideoReviewError, detect_project_movie, run_video_review_loop, validate_review_limits,
+        )
+
+        try:
+            if (args.template or args.submit or args.review_json) and (args.auto_fix or args.agent_fix):
+                raise VideoReviewError("离线回放和本地审片表不能触发自动返修")
+            policy = review_options()
+            if args.clean_passes is None:
+                args.clean_passes = policy["clean_passes_required"]
+            if args.max_rounds is None:
+                args.max_rounds = policy["max_rounds"]
+            validate_review_limits(args.max_rounds, args.clean_passes)
+            if args.clean_passes < policy["clean_passes_required"]:
+                raise VideoReviewError("不能降低工程配置的连续通过轮数")
+            folder = Path(args.folder).resolve()
+            binding = None
+            if args.stage == "preview":
+                from .animation.series_review import prepare_preview_review
+
+                if args.video or args.auto_fix or args.agent_fix:
+                    raise VideoReviewError("系列预审使用当前预演与混音，请勿指定其他视频或自动返修")
+                movie, binding = prepare_preview_review(folder, args.lang)
+            else:
+                movie = args.video or detect_project_movie(folder, args.lang)
+            if args.template:
+                if movie is None or not movie.is_file():
+                    raise VideoReviewError("未找到审片文件，请用 --video 指定正片")
+                print(json.dumps(template(movie, args.lang, args.stage, binding, args.clean_passes),
+                                 ensure_ascii=False, indent=2))
+                return 0
+            res = run_video_review_loop(
+                folder,
+                lang=args.lang,
+                movie=movie,
+                submission=args.submit,
+                stage=args.stage,
+                binding=binding,
+                provider=args.provider,
+                model=args.model,
+                review_json=args.review_json,
+                max_rounds=args.max_rounds,
+                clean_passes_required=args.clean_passes,
+                min_severity=args.min_severity,
+                auto_fix=args.auto_fix,
+                agent_fix=args.agent_fix,
+                rerender=not args.no_rerender,
+                timeout=args.timeout,
+            )
+        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as exc:
+            print(f"带声审片未完成，{exc}", file=sys.stderr)
+            return 1
+        icon = "✅" if res["ok"] else ("⚠️" if res["status"] == "needs_fix" else "ℹ️")
+        print(
+            f"{icon} 原生带声 MP4 审片 ({args.lang}, provider={res['provider']}): {res['status']} "
+            f"(连续通过 {res['consecutive_clean_passes']}/{res['clean_passes_required']} 轮，共审 {len(res['rounds'])} 轮)\n"
+            f"   报告: {res['md_path']}"
+        )
+        if res.get("message"):
+            print(res["message"])
+        for rnd in res.get("rounds") or []:
+            print(f"   - 第 {rnd['round']} 轮 [{rnd['verdict']}]: {rnd['summary']} (问题 {len(rnd['flaws'])} 项)")
+            for f in rnd.get("flaws") or []:
+                print(f"       [{f['timestamp']}] ({f['severity']}/{f['category']}) {f['problem']} -> 改法: {f['fix']}")
+            for rep in rnd.get("repairs_applied") or []:
+                print(f"       🔧 已修: {Path(rep['file']).name} {rep['setting']}={rep['value']}")
+        return 0 if res["ok"] else (2 if res["status"] == "needs_fix" else 1)
     if args.command == "studio":
         if args.studio_command == "preview":
             from robotfilm.studio import main as studio_preview_main
@@ -890,7 +986,11 @@ def main(argv=None) -> int:
             keepalive_s=zh_final.get("keepalive_s"),
         )
         if args.tts_command == "status":
+            from .tts import doubao
+
             info = {
+                "robot_final": {"provider": "doubao", "model": doubao.MODEL, "voice": doubao.VOICE,
+                                "speech_rate": doubao.SPEECH_RATE, "languages": ["zh", "en"]},
                 "worker": cv.worker_status(),
                 "zh": config["tts"]["zh"],
                 "zh_fast": zh_fast,
@@ -902,7 +1002,8 @@ def main(argv=None) -> int:
                 w = info["worker"]
                 state = f"RUNNING (pid={w.get('pid')}, reqs={w.get('requests_served', 0)}, idle={w.get('idle_s')}s)" if w.get("running") else "STOPPED"
                 print(f"CosyVoice worker: {state}  device={w.get('device')}  model={w.get('model')}")
-                print(f"zh (final): {zh_final.get('provider')}:{zh_final.get('voice')} speed={zh_final.get('speed')} keepalive={zh_final.get('keepalive_s', cv.keepalive_s)}s")
+                print(f"Robot (final zh/en): doubao:{doubao.MODEL} 渊博小叔 2.0 rate={doubao.SPEECH_RATE}")
+                print(f"Local zh: {zh_final.get('provider')}:{zh_final.get('voice')} speed={zh_final.get('speed')} keepalive={zh_final.get('keepalive_s', cv.keepalive_s)}s")
                 print(f"zh_fast   : {zh_fast.get('provider')}:{zh_fast.get('voice')} speed={zh_fast.get('speed')}  (--tts fast)")
             return 0
         if args.tts_command == "warmup":

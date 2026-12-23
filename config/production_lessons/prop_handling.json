@@ -1,0 +1,8 @@
+{
+  "title": "手中道具的持有、交接和释放",
+  "source": "《卷卷照相馆》第三集持物镜头",
+  "terms": ["香蕉皮", "握着", "握住", "拿着", "捏着", "手里拿", "递给", "交给", "接过", "捡起", "抛给", "扔出", "脱手", "按下", "banana peel", "holding a ", "hands over", "takes hold of", "picks up", "throws the", "presses the"],
+  "prevention": "先指定角色、左右手、道具握点和方向，分开握持、交接、飞行与落地。用 interaction_plan.json 编排后在正式渲染前回读烘焙场景。确认角度、间距和实际网格接触。",
+  "reuse": "vagent animation interactions",
+  "metrics": ["grip_gap", "angle_error"]
+}

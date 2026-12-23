@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import config as configmod
-from .beats_ast import DYNAMIC, parse as parse_beats
+from .beats_ast import DYNAMIC, parse as parse_beats, require_active_actor
 from .spec import SPEC_VERSION, Storyboard, load_storyboard
 
 LEVEL_ICON = {"error": "🔴", "warn": "🟡", "info": "ℹ️"}
@@ -660,9 +660,13 @@ def _check_flags(flags: dict, report: Report) -> None:
     if primary is not None and primary is not DYNAMIC and not isinstance(primary, str):
         _add(report, "error", "ACTOR001", "PRIMARY_ACTOR 必须是字符串", where)
     actor_mode = flags.get("ACTOR")
+    try:
+        require_active_actor(actor_mode)
+    except ValueError as exc:
+        _add(report, "error", "ACTOR004", str(exc), where)
     if actor_mode is not None and actor_mode is not DYNAMIC and str(actor_mode).lower() == "2d":
         _add(report, "warning", "ACTOR003",
-             "beats.py 显式启用了旧版 ACTOR='2d'；默认应使用 ACTOR='cycles_lakeside'（100% 全片 Blender Cycles 湖畔光追 + 语义全身表演）",
+             "beats.py 显式启用了旧版 ACTOR='2d'；新建单人知识讲解默认使用 ACTOR='real_pip'",
              where)
     full_stage = flags.get("THREE3D_FULL_STAGE")
     if full_stage is False:
@@ -902,8 +906,9 @@ def _check_one_timeline(timeline: dict, board: Storyboard, folder: Path, lang: s
     wanted = [shot.id for shot in board.shots]
     if ids != wanted:
         _add(report, "error", "TL003", f"镜头 id 与 storyboard 不一致：timeline {ids}，storyboard {wanted}", name)
-    for shot in shots:
+    for shot_index, shot in enumerate(shots):
         if not isinstance(shot, dict):
+            _add(report, "error", "TL003", f"shots[{shot_index}] 必须是对象", name)
             continue
         sid = shot.get("id")
         start, end = shot.get("start"), shot.get("end")
@@ -919,8 +924,9 @@ def _check_one_timeline(timeline: dict, board: Storyboard, folder: Path, lang: s
             if not isinstance(subs, list):
                 _add(report, "error", "TL005", f"镜头 {sid} 的 subs 必须是列表", name)
                 subs = []
-        for sub in subs:
+        for sub_index, sub in enumerate(subs):
             if not isinstance(sub, dict):
+                _add(report, "error", "TL005", f"镜头 {sid} 的 subs[{sub_index}] 必须是对象", name)
                 continue
             sub_start, sub_end = sub.get("start"), sub.get("end")
             if not _is_number(sub_start) or not _is_number(sub_end):

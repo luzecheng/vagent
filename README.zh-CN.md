@@ -4,7 +4,9 @@
 
 给一段中文文稿，在本地生成中文（视频号）和英文（X / Shorts）两个 9:16 竖屏成片，外加逐字对齐字幕、封面、发布文案和自动检查报告。**只在本地输出文件，从不上传或发布。**
 
-> **机器人知识视频默认形态：无道具机器人 + 定制月下 Manim 天空舞台**（中英文均为 1080×1920 竖屏，单语字幕，固定种子配音 + Whisper 异常自动重试，共享 `robotfilm/manim_kit.py` 语义组件库）。经典版、一笔故事版、九宫格道具版是旧风格，仅兼容保留。
+> **[单人知识讲解默认流程](docs/real-pip.md)** 中文版用本人克隆声音，左下角实拍圆窗从首帧到片尾一直显示。英文版用本地 Kokoro 配音，字幕全宽居中，全片不显示头像，也无需人像资产包。插画舞台搭配动态湖景，MuseTalk 为中文全片同步口型。每集的 `中文版.mp4`、`英文版.mp4` 和一份双语 `发布文案.md` 直接放在同一文件夹中。
+
+显式选用机器人舞台时，讲解使用第一版《机器人如何学会做饭》的豆包「渊博小叔 2.0」。中文和英文使用同一音色和各自的语气指令。正式合成需要已登录的火山引擎 `speech-cli`，会将待合成的旁白文字和语气指令发给豆包。程序会先检查免费额度，无法确认额度充足时停止。使用 `--tts fast` 可在本地试听草稿，使用 `--draft` 可跳过语音合成。
 
 ## VAgent Animation Studio · 3D 动画工作室
 
@@ -154,7 +156,7 @@ vagent visual scripts/xxx.txt --out output/visual_x --seconds 25
 为了避免每次手写坐标偏移并保证不同 Agent 出片一致，`robotfilm/manim_kit.py` 提供经过像素校验的 `1000×600` 透明舞台基类（`SkyStageScene`）和 9 种常用逻辑母题积木：
 `build_compare_gauges`、`build_ratio_ruin_bar`、`build_two_axis_quadrant`、`build_selective_filter`、`build_checklist_cards`、`build_fork_stress_test`、`build_repeated_game_tracks`、`build_dual_pillars_banner`、`build_three_step_loop`。
 
-### 配音固定种子与 Whisper 自愈重录
+### 可选本地 CosyVoice 配音的固定种子与 Whisper 自愈重录
 
 - `config/local.yaml` 中为 CosyVoice 2 锁定随机种子（默认 `seed: 42`），避免 `instruct2` 情绪指令模式下音色飘移。
 - 每次合成单句后，若 Whisper 自动回听误差高于阈值（默认 `15%`，如偶发吞字/口吃），系统自动用相邻种子（`seed+1`、`seed+2`、`seed+3`）在热进程内重试并保留误差最低的一版入缓存（可通过 `VAGENT_TTS_ASR_RETRY=0` 关闭）。

@@ -1,6 +1,7 @@
 """Command surface for Animation Studio. Keep GPU and TTS imports off the help path."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,13 @@ def register(sub):
     batch = actions.add_parser("batch", help="run a YAML queue of V2 projects")
     batch.add_argument("manifest", type=Path)
     batch.add_argument("--preview", action="store_true")
+    adventure = actions.add_parser(
+        "adventure", help="create one editable animal adventure from a season and shot board"
+    )
+    adventure.add_argument("manifest", type=Path)
+    adventure.add_argument("--episode", type=int, required=True)
+    adventure.add_argument("--out", type=Path, required=True)
+    adventure.add_argument("--legacy-portrait", action="store_true", help="explicitly rebuild the old vertical edition")
     notes = actions.add_parser("notes", help="prepare offline social posts for Curly episodes")
     notes.add_argument("folders", nargs="+", type=Path, metavar="PROJECT")
     notes.add_argument("--draft", action="store_true", help="write separate copy for preview.mp4")
@@ -92,7 +100,10 @@ def scaffold(script, folder, **options):
 
 def _deliver(folder: Path, movie: Path | None = None):
     """Only CLI release actions may finalize, never a gallery scan or an internal render stage."""
-    from ..delivery import finalize, read_notes
+    if os.environ.get("VAGENT_REVIEW_RENDER_ONLY") == "1":
+        return
+
+    from ..delivery import finalize, read_notes, wildheart_partner
 
     if folder.is_symlink():
         raise ValueError(f"请使用实际的工程目录 {folder}")
@@ -129,6 +140,26 @@ def _deliver(folder: Path, movie: Path | None = None):
     except ValueError as exc:
         print(f"{exc}。请先补写或审校发布文案，保留工程，暂不归档。", file=sys.stderr)
         return
+    from ..qa.review_evidence import report_paths, review_options
+    from ..qa.video_review import ensure_video_review
+
+    vrep = ensure_video_review(
+        folder, film, lang,
+        auto_fix=os.environ.get("VAGENT_VIDEO_REVIEW_AUTO_FIX") == "1",
+        agent_fix=os.environ.get("VAGENT_VIDEO_REVIEW_AGENT_FIX") == "1",
+        **review_options(),
+    )
+    print(
+        f"[原生视频审片 {lang}] {vrep['status']} · 连续通过 "
+        f"{vrep['consecutive_clean_passes']}/{vrep['clean_passes_required']} · {vrep['md_path']}",
+        file=sys.stderr,
+    )
+    partner = wildheart_partner(folder, board)
+    if partner is not None:
+        other_lang = "en" if lang == "zh" else "zh"
+        if not report_paths(partner, other_lang)[0].is_file():
+            print("本版已审片，待同集另一语言审片后一起交付。", file=sys.stderr)
+            return
     finalize(folder, movies={lang: film})
 
 
@@ -197,6 +228,13 @@ def run(args):
                 print(workflow.batch(args.manifest, quick=args.preview))
             else:
                 print(workflow.run(args.folder, args.phase, quick=args.preview, source=args.source))
+            return 0
+        if args.operation == "adventure":
+            from .wild import start_episode
+
+            out_dir = args.out.resolve()
+            print(start_episode(args.manifest.resolve(), args.episode, out_dir,
+                                legacy_portrait=args.legacy_portrait))
             return 0
         if args.operation == "library":
             from .viewer import library

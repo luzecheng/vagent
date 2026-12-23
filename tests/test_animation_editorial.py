@@ -211,7 +211,7 @@ def test_cannot_skip_script_or_viewing_via_python(tmp_path, monkeypatch):
         submit(tmp_path, review, "preview")
 
 
-def test_delivery_needs_exact_master_and_sound(tmp_path, monkeypatch):
+def test_delivery_needs_exact_master_and_sound(reviewed_stub_media, tmp_path, monkeypatch):
     p = tmp_path / "episode"
     board, film = ready(p, monkeypatch)
     monkeypatch.setattr(delivery, "_check_movie", lambda *a: None)
@@ -232,7 +232,7 @@ def test_delivery_needs_exact_master_and_sound(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("change", ["edit", "scene", "movie", "history", "observations", "rendered"])
-def test_stale_chain_stops_direct_delivery(tmp_path, change, monkeypatch):
+def test_stale_chain_stops_direct_delivery(reviewed_stub_media, tmp_path, change, monkeypatch):
     p = tmp_path / "Curly-test"
     board, film = ready(p, monkeypatch)
     assert submit(p, observed(p, "final"), "final") == "advance"

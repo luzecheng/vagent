@@ -1,0 +1,233 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "未知的森林",
+  "season": 2,
+  "episode": 2,
+  "title": "洞口的大黑鼻子",
+  "theme": "给对方留出空间",
+  "question": "小啄木鸟啄了灰风的鼻子，灰风往后退了两次，你看见洞口发生了什么变化？",
+  "hook": "这棵松树，为什么没倒？",
+  "shots": [
+    {
+      "speaker": "narrator",
+      "text": "两声过后，倒木林里又静了。",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "behind",
+      "pause": 0.78,
+      "take_end": true
+    },
+    {
+      "speaker": "ash",
+      "text": "我听见啦！你再敲一下，我来找你。",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "brave",
+      "camera": "pair",
+      "pause": 1.6,
+      "take_end": true
+    },
+    {
+      "speaker": "ink",
+      "text": "是这儿！声音从树洞里传出来的。",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.63,
+      "take_end": true
+    },
+    {
+      "speaker": "narrator",
+      "text": "灰风凑上去，往洞里一瞧。",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "profile",
+      "pause": 0.92,
+      "take_end": true
+    },
+    {
+      "speaker": "ash",
+      "text": "咦？怎么什么也看不见？",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.55,
+      "take_end": true
+    },
+    {
+      "speaker": "timber",
+      "text": "我来帮你把树挪开！",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "track",
+      "pause": 0.48,
+      "take_end": true
+    },
+    {
+      "speaker": "snow",
+      "text": "先别动。树底下那块石头，正撑着它呢。",
+      "world": "overcast",
+      "action": "warn",
+      "mood": "alert",
+      "camera": "pair",
+      "pause": 0.55,
+      "take_end": true
+    },
+    {
+      "speaker": "narrator",
+      "text": "灰风又凑近了一点。",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "profile",
+      "pause": 1.05,
+      "take_end": true
+    },
+    {
+      "speaker": "ash",
+      "text": "哎哟！谁啄了我的鼻子？",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "fear",
+      "camera": "close",
+      "pause": 0.72,
+      "take_end": true
+    },
+    {
+      "speaker": "ink",
+      "text": "灰风，你往后退一点儿。",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.48,
+      "take_end": true
+    },
+    {
+      "speaker": "ash",
+      "text": "这么远，行了吗？",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "wide",
+      "pause": 0.68,
+      "take_end": true
+    },
+    {
+      "speaker": "ink",
+      "text": "再退一点儿。你的鼻子，把人家的门堵住啦！",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "joy",
+      "camera": "close",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "speaker": "narrator",
+      "text": "大黑鼻子一让开，洞里就探出了一顶小红帽。",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.88,
+      "take_end": true
+    },
+    {
+      "speaker": "timber",
+      "text": "原来是只小啄木鸟！",
+      "world": "overcast",
+      "action": "watch",
+      "mood": "joy",
+      "camera": "close",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "speaker": "narrator",
+      "text": "小家伙没往外跳。它望着林子，敲了个古怪的节拍。",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 2.12,
+      "take_end": true
+    },
+    {
+      "speaker": "ash",
+      "text": "两下快的，一下慢的。你在叫谁呀？",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.83,
+      "take_end": true
+    },
+    {
+      "speaker": "snow",
+      "text": "听！山坡上！",
+      "world": "dusk",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "ridge",
+      "pause": 2.1,
+      "take_end": true
+    },
+    {
+      "speaker": "ink",
+      "text": "那棵还站着的松树上，有只大啄木鸟！",
+      "world": "dusk",
+      "action": "reveal",
+      "mood": "joy",
+      "camera": "vista",
+      "pause": 0.5,
+      "take_end": true
+    },
+    {
+      "speaker": "narrator",
+      "text": "这回，灰风把鼻子藏到了爪子后头。",
+      "world": "dusk",
+      "action": "watch",
+      "mood": "warm",
+      "camera": "profile",
+      "pause": 0.55,
+      "take_end": true
+    },
+    {
+      "speaker": "ash",
+      "text": "放心，门口我给你留着呢。",
+      "world": "dusk",
+      "action": "watch",
+      "mood": "warm",
+      "camera": "close",
+      "pause": 1.92,
+      "take_end": true
+    },
+    {
+      "speaker": "narrator",
+      "text": "一大一小，隔着整片倒木林，你一声，我一声。",
+      "world": "dusk",
+      "action": "reveal",
+      "mood": "joy",
+      "camera": "wide",
+      "pause": 2.1,
+      "take_end": true
+    },
+    {
+      "speaker": "ash",
+      "text": "雪角，这么多树都倒了，怎么偏偏它还站着？",
+      "world": "dusk",
+      "action": "watch",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.8,
+      "take_end": true
+    }
+  ]
+}

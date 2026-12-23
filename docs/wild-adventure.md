@@ -4,6 +4,15 @@
 
 《荒野之心》默认沿用[第一集横屏 Cinema 版](../output/Animation-Studio/WildHeart-S01E01-Cinema/studio.html)的画质。原生 1280×720，30 fps。新工程用 `animation adventure` 读取季档案与编号分镜，保留 `animation.json` 的台词和 `continuity.json` 的前后集状态，在 `cinema.json` 单独编排镜头。按照[剧情和渲染手册](series-direction.md)完成预演、审看与制作。第一集的镜数、片长和遇险事件只属于第一集。
 
+## 新集的双语交付
+
+《荒野之心》每集默认制作中文版和英文版，两版均为横屏 1280×720、30 fps。即使只说“制作下一集”，也按两版交付。用户另有指定时按当次要求执行。
+
+- `animation adventure` 建立中文分镜，中文版沿用现有中文配音。另建同集的 `-EN` 工程，英文旁白和全部角色对白只用本地 Kokoro，离线合成，不自动切换到云端。英文选声参考第二季第一集英文工程 `output/Animation-Studio/S02E01-WildHeart-Cinema-EN/src/record.py` 中的 `CAST`。
+- 两版共用本集无字幕画面，分别制作对应语言的片头、片尾、字幕和发布文案。按镜头调整英文台词，保留配乐、环境声和动作音效的时机。
+- 两版分别完成[音画审片](video-review.md)后，在 `output/视频成品/荒野之心/` 的同一集目录直接放 `中文版.mp4`、`英文版.mp4` 和一份 `发布文案.md`。中文文案在前，英文在后，用分隔线隔开。保留两边工程中的原始文案。
+- 两个工程放在 `output/Animation-Studio/` 下，英文工程名为中文工程名加 `-EN`。两边的系列名、季、集与中文片名保持一致。两版就绪后执行一次 `.venv/bin/python skill/make-video/clean_output.py "$project" --go`，指定其中任一工程即可。只处理本集，保留历史交付目录。
+
 ## 复做旧竖屏版
 
 在 VAgent 主目录运行。首次创建时需要一个空目录。已有工程直接从预览步骤开始。下面用单独的复做目录，避免改动首集。
