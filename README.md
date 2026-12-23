@@ -11,7 +11,19 @@ languages, with separate Chinese and English delivery instructions. Final synthe
 Volcengine `speech-cli` and sends narration text and instructions to Doubao after checking the free
 allowance. Use `story.render --tts fast` for local previews or `--draft` to skip synthesis.
 
+## VAgent Studio
+
+Run `.venv/bin/vagent studio desk output --open` or double-click [VAgent Studio.command](VAgent%20Studio.command) on macOS. Browse existing projects, preview alternate shots, edit timing, compare revisions and build a local review cut. The originals stay intact. See the [Studio guide](docs/studio-desk.md) for the CLI and MCP stdio server.
+
+## Robot motion library
+
+The lakeside robot automatically times gestures to the script and recorded speech in Chinese and English. Run `.venv/bin/vagent motion preview output/episode --lang en` to inspect gestures and accents before rendering.
+
+[Pulse Steps](docs/robot-motions.md) includes 16 reusable eight-count moves for the ceramic robot. Run `.venv/bin/vagent motion list` to browse them or `.venv/bin/vagent motion plan pulse_glide pulse_spin --bpm 120` to generate a shot.
+
 ## VAgent Animation Studio
+
+On macOS, try [procedural 3D with Metal](docs/metal-animation.md) using `vagent animation scaffold --engine metal --out output/Animation-Studio/MyStarCore --auto`. The sample includes two editable shots, a stereo mix and a silent preview. Existing projects retain their original renderer.
 
 Use [Animation Studio](docs/animation-studio.md) for full-screen 3D stories in English or Chinese. Each project has a storyboard editor, voice tracks, captions and a local film export. Run from the VAgent root after setup.
 

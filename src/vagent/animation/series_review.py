@@ -92,6 +92,11 @@ def prepare_preview_review(folder: Path, lang: str) -> tuple[Path, dict]:
     root = refine._validate_project(folder)
     with _lock(root):
         board = series.cinema_edit(root, series.read(root / "animation.json"))
+        if series_render.is_metal(board):
+            from .metal import scene
+            from .metal.pipeline import checked_root
+            checked_root(root)
+            board = scene.validate(board)
         if lang != board.get("lang", "zh"):
             raise ValueError("请求的预审语言与本集分镜不一致")
         return _prepare_locked(root, board, series.plan(board), series_render._version(root, board))

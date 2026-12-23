@@ -3,7 +3,7 @@
 Each sentence is broken into lines by a small dynamic program:
   * a line never exceeds max_chars (display width);
   * zh: breaks fall only between jieba words, never inside one;
-  * en: never break right after a function word (a/the/of/in/to/...);
+  * en: break after a function word only when needed to fit the width;
   * breaks at punctuation are free, other breaks cost a little;
   * lines are kept even (no full line followed by a one-word stub);
 screens are chosen before lines: a long sentence is cut into the fewest,
@@ -36,6 +36,7 @@ class Token:
     text: str
     units: int            # how many timing units this token covers
     soft_end: bool        # punctuation at its end: a natural break point
+    continues: bool = False  # a wrapped word may have punctuation inside it
 
 
 @dataclass
@@ -47,6 +48,9 @@ class Screen:
 
 
 def tokens(text: str, lang: str) -> list[Token]:
+    if lang == "en":
+        # Normalize internal apostrophes before removing quotation marks.
+        text = re.sub(r"(?<=\w)’(?=\w)", "'", text)
     text = "".join(ch for ch in text if ch not in QUOTES)
     out: list[Token] = []
     if lang == "zh":
@@ -71,6 +75,8 @@ def display(line_tokens: list[Token], lang: str) -> str:
         text = re.sub(f"[{ZH_DROP}]+", " ", text).strip()
         return re.sub(r"\s+", " ", text)
     text = " ".join(t.text for t in line_tokens)
+    if line_tokens and line_tokens[-1].continues:
+        return text
     return re.sub(r"[.;:]$", "", text)
 
 
@@ -80,11 +86,29 @@ def width(text: str, lang: str) -> float:
     return float(len(text))
 
 
+def _wrap_word(word: Token, max_chars: int) -> list[list[Token]]:
+    """Divide a single oversized English word evenly, preserving its timing units."""
+    size = len(display([word], "en"))
+    if size <= max_chars:
+        return [[word]]
+    count = (size + max_chars - 1) // max_chars
+    lines = []
+    for index in range(count):
+        start = index * size // count
+        continues = index + 1 < count
+        stop = (index + 1) * size // count if continues else None
+        lines.append([Token(word.text[start:stop], word.units if index == 0 else 0,
+                            word.soft_end and not continues, continues)])
+    return lines
+
+
 def break_lines(toks: list[Token], lang: str, max_chars: int) -> list[list[Token]]:
     n = len(toks)
-    best = [INF] * (n + 1)
+    # Prefer every valid natural break over splitting after a function word.
+    # Keeping the fallback reachable avoids backtracking through an unset index.
+    best = [(INF, INF)] * (n + 1)
     back = [0] * (n + 1)
-    best[0] = 0.0
+    best[0] = (0, 0.0)
     for j in range(1, n + 1):
         for i in range(j - 1, -1, -1):
             line = display(toks[i:j], lang)
@@ -92,21 +116,26 @@ def break_lines(toks: list[Token], lang: str, max_chars: int) -> list[list[Token
             if w > max_chars and j - i > 1:
                 break
             last = toks[j - 1]
+            forced = 0
             if j == n or last.soft_end:
                 penalty = 0.0
             elif lang == "en" and last.text.lower().strip(",.") in EN_FUNCTION:
-                penalty = INF
+                forced, penalty = 1, 20.0
             elif lang == "zh" and (toks[j].text[0] in ZH_NO_LINE_START or last.text in ZH_NO_LINE_END):
-                penalty = INF
+                continue
             else:
                 penalty = 30.0 if lang == "zh" else 20.0
             slack = (max_chars - w) ** 2 * 0.05  # the last line too: two even lines beat a full one plus a stub
-            cost = best[i] + slack + penalty + 8.0  # each extra line costs a bit
+            cost = (best[i][0] + forced, best[i][1] + slack + penalty + 8.0)
             if cost < best[j]:
                 best[j], back[j] = cost, i
     lines, j = [], n
     while j > 0:
-        lines.append(toks[back[j]:j])
+        line = toks[back[j]:j]
+        if lang == "en" and len(line) == 1:
+            lines.extend(reversed(_wrap_word(line[0], max_chars)))
+        else:
+            lines.append(line)
         j = back[j]
     return lines[::-1]
 
@@ -164,7 +193,15 @@ def screens_for_sentence(sentence: dict, lang: str, max_chars: int, max_lines: i
         cursor += used
         start = first["start"] if first else sentence["start"]
         end = last["end"] if last else sentence["end"]
-        screens.append(Screen([display(line, lang) for line in lines_for[(i, j)]], start, end, sentence["id"]))
+        lines = [display(line, lang) for line in lines_for[(i, j)]]
+        # Only a single oversized word can span more than one screen here.
+        # Share its speech interval across screens without consuming extra units.
+        page_start = start
+        for offset in range(0, len(lines), max_lines):
+            stop = offset + max_lines
+            page_end = end if stop >= len(lines) else start + (end - start) * stop / len(lines)
+            screens.append(Screen(lines[offset:stop], page_start, page_end, sentence["id"]))
+            page_start = page_end
     return screens
 
 

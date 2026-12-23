@@ -86,3 +86,4 @@ def match_shots(board: dict, *, rules=None) -> dict[str, list[str]]:
             if re.search(item.trigger, text, re.IGNORECASE):
                 found.setdefault(key, []).append(str(shot.get("id", index)))
     return found
+

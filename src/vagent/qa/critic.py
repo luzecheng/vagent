@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from typing import Any
@@ -55,19 +56,31 @@ def _normal(text: str) -> str:
 
 
 def _video_stream(info: dict[str, Any]) -> dict[str, Any] | None:
-    return next((s for s in info.get("streams", []) if s.get("codec_type") == "video"), None)
+    return next((s for s in info.get("streams", []) if s.get("codec_type") == "video"
+                 and not s.get("disposition", {}).get("attached_pic")), None)
 
 
 def _sample_frames(video: Path, times: list[float], root: Path) -> list[tuple[float, Path]]:
+    """Return decoded presentation times. A seek may land across a cut or past EOF."""
     root.mkdir(parents=True, exist_ok=True)
     output: list[tuple[float, Path]] = []
-    for index, time_s in enumerate(times):
-        target = root / f"frame_{index:03d}_{time_s:.2f}s.jpg"
-        subprocess.run([
-            "ffmpeg", "-loglevel", "error", "-y", "-ss", f"{max(0, time_s):.3f}",
-            "-i", str(video), "-frames:v", "1", "-q:v", "4", str(target),
-        ], check=True)
-        output.append((time_s, target))
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        for index, time_s in enumerate(times):
+            # Name the fresh image by its PTS in microseconds. Never pick up a stale image
+            # from another run when an overlong timeline asks for a frame past EOF.
+            subprocess.run([
+                "ffmpeg", "-loglevel", "error", "-copyts", "-start_at_zero",
+                "-ss", f"{max(0, time_s):.6f}", "-i", str(video), "-map", "0:V:0",
+                "-frames:v", "1", "-fps_mode", "passthrough", "-enc_time_base", "1:1000000",
+                "-pix_fmt", "yuvj420p", "-frame_pts", "1", "-q:v", "4", str(Path(tmp) / "%d.jpg"),
+            ], check=True)
+            image = next(Path(tmp).glob("*.jpg"), None)
+            if image is None:
+                continue
+            pts = int(image.stem) / 1_000_000
+            target = root / f"frame_{index:03d}_{pts:.6f}s.jpg"
+            image.replace(target)
+            output.append((pts, target))
     return output
 
 
@@ -78,6 +91,25 @@ def _frame_signature(path: Path) -> np.ndarray:
 
 def _similarity(a: np.ndarray, b: np.ndarray) -> float:
     return float(1.0 - np.mean(np.abs(a - b)))
+
+
+def _timeline(folder: Path, video: Path, lang: str | None = None) -> tuple[str, Path, dict[str, Any]]:
+    """Use a standalone language token or the sole available timeline for monolingual edits."""
+    if lang is None:
+        tokens = re.split(r"[^a-z0-9]+", video.stem.lower())
+        lang = next((s for s in reversed(tokens) if s in ("en", "zh")), None)
+    if lang not in (None, "zh", "en"):
+        raise ValueError(f"Unsupported language {lang}")
+    for code in ([lang] if lang else ["zh", "en"]):
+        for path in (folder / f"timeline_{code}.json", folder / "timeline.json",
+                     folder / "build" / f"timeline_{code}.json"):
+            if not path.is_file():
+                continue
+            timeline = _json(path)
+            declared = timeline.get("lang") or ("zh" if path.name == "timeline.json" else code)
+            if declared == code:
+                return code, path, timeline
+    raise FileNotFoundError(f"No matching {lang or 'zh/en'} timeline for {video.name}")
 
 
 def _shots(storyboard: dict[str, Any], timeline: dict[str, Any], lang: str) -> list[dict[str, Any]]:
@@ -101,11 +133,13 @@ def _shots(storyboard: dict[str, Any], timeline: dict[str, Any], lang: str) -> l
                 "subs": [screen for screen in screens if float(screen.get("start", 0)) < end and float(screen.get("end", 0)) > start],
             })
         timed = source
-    by_id = {s.get("id"): s for s in timed}
+    by_id = {str(s.get("id")): s for s in timed}
     result = []
     for shot in source:
-        current = by_id.get(shot.get("id"), {})
-        result.append({**shot, **current, "source_text": shot.get("narration") or current.get("narration", "")})
+        current = by_id.get(str(shot.get("id")), {})
+        field = "narration_en" if lang == "en" else "narration"
+        source_text = shot.get(field) or current.get("narration") or current.get(field, "")
+        result.append({**shot, **current, "source_text": source_text})
     return result
 
 
@@ -144,20 +178,23 @@ def _metadata_findings(video: Path, info: dict[str, Any], timeline: dict[str, An
         findings.append(Finding(None, None, "file_integrity", "verified", "未找到视频流", "high", "robotfilm.compose"))
     if audio_stream is None:
         findings.append(Finding(None, None, "audio", "verified", "MP4 没有音频流", "high", "audio.mix"))
-    elif abs(float(video_stream.get("duration", actual)) - float(audio_stream.get("duration", actual))) > 0.25:
+    elif video_stream is not None and abs(float(video_stream.get("duration", actual)) - float(audio_stream.get("duration", actual))) > 0.25:
         findings.append(Finding(None, None, "audio_video_duration", "verified",
             f"视频流与音频流时长相差 {abs(float(video_stream.get('duration', actual)) - float(audio_stream.get('duration', actual))):.2f}s",
             "high", "audio.mix"))
     return findings
 
 
-def _repetition_findings(video: Path, shots: list[dict[str, Any]], frame_root: Path) -> tuple[list[Finding], list[dict[str, Any]]]:
+def _repetition_findings(video: Path, shots: list[dict[str, Any]], frame_root: Path, *,
+                         frame_times: dict[str, float] | None = None) -> tuple[list[Finding], list[dict[str, Any]]]:
     times = []
     for shot in shots:
         start, end = float(shot.get("start", 0)), float(shot.get("end", 0))
         if end > start:
             times.extend([start + (end - start) * 0.25, start + (end - start) * 0.75])
     sampled = _sample_frames(video, times, frame_root)
+    if frame_times is not None:
+        frame_times.update((str(path), ts) for ts, path in sampled)
     rows = []
     findings = []
     for (time_a, path_a), (time_b, path_b) in zip(sampled, sampled[1:]):
@@ -167,7 +204,7 @@ def _repetition_findings(video: Path, shots: list[dict[str, Any]], frame_root: P
         rows.append({"time_a": time_a, "time_b": time_b, "similarity": round(similarity, 4),
                      "frame_a": str(path_a), "frame_b": str(path_b)})
         if similarity >= 0.985 and time_b - time_a >= 1.0:
-            shot = next((s for s in shots if float(s.get("start", 0)) <= time_a <= float(s.get("end", 0))), {})
+            shot = next((s for s in shots if float(s.get("start", 0)) <= time_a < float(s.get("end", 0))), {})
             findings.append(Finding(time_a, shot.get("source_text") or None, "visual_repetition", "needs_review",
                 f"抽样画面 {time_a:.2f}s→{time_b:.2f}s 相似度 {similarity:.3f}；这只能证明画面变化很小，不能证明语义上无意义重复",
                 "medium", "robotfilm.robot_story", [str(path_a), str(path_b)]))
@@ -194,21 +231,9 @@ def _audio_metrics(folder: Path, lang: str) -> dict[str, Any] | None:
             "silence_ratio_below_-55dBFS": round(silence, 4)}
 
 
-def _semantic_review(shots: list[dict[str, Any]], frame_paths: dict[float, Path]) -> list[dict[str, Any]]:
-    return [{
-        "shot_id": shot.get("id"),
-        "timestamp_s": float(shot.get("start", 0)) + 0.5,
-        "source_text": shot.get("source_text"),
-        "category": "visual_semantics",
-        "status": "unknown",
-        "evidence": "已抽取镜头帧和 storyboard visual/diagram，但本地 critic 未调用视觉模型，不能验证画面是否准确表达文案。",
-        "confidence": "unknown",
-        "responsible_module": "robotfilm.robot_story",
-    } for shot in shots]
-
-
 def critique(folder: Path, video: Path | None = None, sample_dir: Path | None = None,
-             vision_json: Path | None = None, vision_ollama: str | None = None) -> dict[str, Any]:
+             vision_json: Path | None = None, vision_ollama: str | None = None, *,
+             lang: str | None = None) -> dict[str, Any]:
     """Critique one rendered MP4 against the folder's script/storyboard, read-only."""
     folder = folder.resolve()
     board_file = folder / "animation.json"
@@ -218,23 +243,13 @@ def critique(folder: Path, video: Path | None = None, sample_dir: Path | None = 
             from ..animation.v2.critic import critique as check_animation
             return check_animation(folder, video)
     storyboard = _json(folder / "storyboard.json")
-    timeline_path = folder / "timeline.json"
-    if not timeline_path.exists():
-        timeline_path = folder / "build" / "timeline_zh.json"
-    timeline = _json(timeline_path)
     if video is None:
         candidates = sorted((folder / "robot2").glob("*.mp4")) + sorted(folder.glob("*.mp4"))
         if not candidates:
             raise FileNotFoundError(f"no MP4 found under {folder}")
         video = candidates[0]
     video = video.resolve()
-    lang = "en" if "en" in video.name.lower() else "zh"
-    if lang == "en":
-        english_timeline = folder / "timeline_en.json"
-        if not english_timeline.exists():
-            english_timeline = folder / "build" / "timeline_en.json"
-        if english_timeline.exists():
-            timeline = _json(english_timeline)
+    lang, timeline_path, timeline = _timeline(folder, video, lang)
     shots = _shots(storyboard, timeline, lang)
     info = _probe(video)
     total = _duration(info)
@@ -251,8 +266,15 @@ def critique(folder: Path, video: Path | None = None, sample_dir: Path | None = 
         if audio_metrics["silence_ratio_below_-55dBFS"] > 0.8:
             findings.append(Finding(None, None, "audio_dead_air", "needs_review",
                 f"低于 -55 dBFS 的样本占比 {audio_metrics['silence_ratio_below_-55dBFS']:.1%}", "medium", "audio.mix"))
-    repetition, samples = _repetition_findings(video, shots, sample_dir)
-    findings.extend(repetition)
+    samples = []
+    frame_times: dict[str, float] = {}
+    checks_run = ["file_integrity", "audio_video_duration", "subtitle_timing"]
+    has_video = _video_stream(info) is not None
+    if has_video:
+        repetition, samples = _repetition_findings(video, shots, sample_dir, frame_times=frame_times)
+        findings.extend(repetition)
+        if samples:
+            checks_run.append("frame_similarity")
     # Existing semantic source artifacts are auditable even without a VLM.
     source_plan, plan_path, full_plan = source_rows(folder, lang)
     design = design_findings(shots, full_plan, plan_path)
@@ -260,36 +282,44 @@ def critique(folder: Path, video: Path | None = None, sample_dir: Path | None = 
         item.get("timestamp_s"), item.get("source_text"), item.get("category", "design_semantic"),
         item.get("status", "unknown"), item.get("evidence", "unknown"), item.get("confidence", "unknown"),
         item.get("responsible_module"), item.get("frame_paths", [])) for item in design)
-    frame_map: dict[int, list[str]] = {}
-    for row in samples:
-        for shot in shots:
-            if float(shot.get("start", 0)) <= row["time_a"] <= float(shot.get("end", 0)):
-                frame_map.setdefault(int(shot["id"]), []).extend([row["frame_a"], row["frame_b"]])
-                break
-    frame_map = {key: list(dict.fromkeys(value)) for key, value in frame_map.items()}
-    adapter = (JsonVisionAdapter(vision_json) if vision_json else
-               OllamaVisionAdapter(vision_ollama) if vision_ollama else UnavailableVisionAdapter())
-    semantic = render_judgments(shots, source_plan, plan_path, frame_map, adapter)
+    # Each observation belongs to its own half-open shot interval. Adjacent pairs
+    # used for repetition detection may straddle a cut.
+    paths_by_time = {ts: path for path, ts in frame_times.items()}
+    frame_map = {
+        int(s["id"]): [path for ts, path in paths_by_time.items()
+                       if float(s.get("start", 0)) <= ts < float(s.get("end", 0))]
+        for s in shots
+    }
+    adapter = UnavailableVisionAdapter()
+    if has_video and vision_json:
+        adapter = JsonVisionAdapter(vision_json)
+    elif has_video and vision_ollama:
+        adapter = OllamaVisionAdapter(vision_ollama)
+    semantic = render_judgments(shots, source_plan, plan_path, frame_map, adapter, frame_times=frame_times)
+    script_key = "script_en" if lang == "en" else "script"
     report = {
         "schema_version": "v0.3",
         "base_schema_version": "v0.2",
         "mode": "read_only",
         "video": str(video),
         "language": lang,
-        "inputs": {"script": storyboard.get("script", str(folder / "script_zh.txt")),
-                   "storyboard": str(folder / "storyboard.json"), "timeline": str(english_timeline if lang == "en" else timeline_path)},
+        "inputs": {"script": storyboard.get(script_key, str(folder / f"script_{lang}.txt")),
+                   "storyboard": str(folder / "storyboard.json"), "timeline": str(timeline_path)},
         "deterministic_checks": {"video_duration_s": round(total, 3), "audio_metrics": audio_metrics, "samples": samples,
-                                  "checks_run": ["file_integrity", "audio_video_duration", "subtitle_timing", "frame_similarity"]},
+                                  "checks_run": checks_run},
         "findings": [asdict(f) for f in findings],
         "semantic_audit": {
             "adapter": getattr(adapter, "name", type(adapter).__name__),
             "design_findings": design,
+            "design_covered_shots": [sid for sid, row in source_plan.items()
+                                     if sid in frame_map and row.get("enabled", True)],
             "render_judgments": semantic,
             "svg_renderer_source": "robotfilm/svg_diagrams.py",
             "svg_plan_source": plan_path,
             "comparison_boundary": "design findings inspect source intent; render judgments inspect sampled frames only when a VLM adapter is supplied",
         },
-        "unverified_judgments": semantic + [{
+        "unverified_judgments": [s for s in semantic if s["status"] != "verified"
+                                 or s["alignment"] not in ("mismatch", "aligned")] + [{
             "category": "missing_motion", "status": "unknown", "confidence": "unknown",
             "evidence": "静态抽样能发现画面相似，但不能可靠判断动作是否缺失或是否符合旁白。",
             "responsible_module": "robotfilm.robot_story",
@@ -333,13 +363,16 @@ def markdown(report: dict[str, Any]) -> str:
               "设计审计与渲染审计分开：设计审计只判断 Storyboard/diagram plan 是否自洽；渲染审计只有在提供图片理解适配器时才会给出画面语义判断。", ""]
     for item in semantic.get("design_findings", []):
         lines.append(f"- 设计问题：镜头 {item.get('timestamp_s', 'unknown')}s，{item['evidence']}")
+    for item in semantic.get("render_judgments", []):
+        if item.get("status") == "verified" and item.get("alignment") in ("aligned", "mismatch"):
+            lines.append(f"- 镜头 {item['shot_id']} · {item['alignment']} · {item['evidence']}")
     lines += ["", "## 限制", ""] + [f"- {item}" for item in report["limitations"]] + [""]
     return "\n".join(lines)
 
 
 def write(folder: Path, video: Path | None = None, vision_json: Path | None = None,
-          vision_ollama: str | None = None) -> tuple[Path, Path]:
-    report = critique(folder, video=video, vision_json=vision_json, vision_ollama=vision_ollama)
+          vision_ollama: str | None = None, *, lang: str | None = None) -> tuple[Path, Path]:
+    report = critique(folder, video=video, vision_json=vision_json, vision_ollama=vision_ollama, lang=lang)
     stem = Path(report["video"]).stem
     suffix = "" if video is None else f"_{stem}"
     json_path, md_path = folder / f"quality_critic{suffix}.json", folder / f"quality_critic{suffix}.md"

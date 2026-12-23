@@ -21,7 +21,11 @@ The contracts are `ScriptAdapter`, `VisualAdapter`, `VoiceAdapter`, `MotionAdapt
 
 ## State and recovery
 
-Each task directory contains `studio_state.json` with task id, current stage, attempts, completed stages, artifacts, and structured errors. Re-running the same command skips a completed production or critic stage when its artifacts still exist. Each stage has at most one retry by default (`--max-retries 0|1`). No existing output is deleted.
+Each task directory contains `studio_state.json` with the script's task ID, progress, attempts, artifacts, errors and SHA-256 digests in `stage_outputs`. Studio reuses a completed stage only for the same script and only if its recorded outputs still match. Changing the script or losing a final MP4 reruns production and review. Losing just a report reruns review. Legacy completed tasks without digests rebuild once on the next run.
+
+Production must write a nonempty final MP4 in the project root or an episode directory such as `part1/`. Studio passes the current run's videos to the critic grouped by episode. The critic must write a JSON object in `quality_critic_<video-stem>.json` for each final. A single video can also use `quality_critic.json`. Studio tracks Markdown reports written alongside the JSON. Existing unrelated files, intermediate clips and partial outputs from failed attempts cannot complete a stage.
+
+Each stage has at most one retry by default (`--max-retries 0|1`). Rebuilding a previously successful stage starts a fresh attempt budget. Adapters may overwrite their own output filenames when rebuilding. Use a separate output folder to retain an earlier edition.
 
 ## Interfaces and provider boundary
 

@@ -9,6 +9,7 @@ from dataclasses import dataclass, asdict
 import base64
 import json
 from pathlib import Path
+import re
 import urllib.request
 import urllib.error
 from typing import Any, Protocol
@@ -33,6 +34,15 @@ class VisualJudgment:
     evidence: str
     responsible_module: str | None = "robotfilm.robot_story"
     details: dict[str, Any] | None = None
+    alignment: str = "unknown"  # status records certainty, alignment records direction
+
+
+def alignment_of(row: dict[str, Any]) -> str:
+    """Read an explicit decision, including the comparison in older Ollama traces."""
+    details = row.get("details") or {}
+    comparison = details.get("comparison") or details.get("comparison_json") or {}
+    value = row.get("alignment", comparison.get("alignment"))
+    return value if value in ("aligned", "mismatch", "partial") else "unknown"
 
 
 class VisualModelAdapter(Protocol):
@@ -62,7 +72,8 @@ class JsonVisionAdapter:
 
     def __init__(self, path: Path):
         raw = json.loads(path.read_text(encoding="utf-8"))
-        self.rows = {int(row["shot_id"]): row for row in raw.get("judgments", raw)}
+        items = raw if isinstance(raw, list) else raw["judgments"]
+        self.rows = {int(row["shot_id"]): row for row in items}
 
     def judge(self, request: VisualRequest) -> VisualJudgment:
         row = self.rows.get(request.shot_id)
@@ -72,6 +83,7 @@ class JsonVisionAdapter:
             row.get("category", "visual_semantics"), row.get("status", "unknown"),
             row.get("confidence", "unknown"), row.get("evidence", "reviewed JSON judgment"),
             row.get("responsible_module", "vision.adapter"),
+            details=row.get("details"), alignment=alignment_of(row),
         )
 
 
@@ -79,7 +91,7 @@ class OllamaVisionAdapter:
     """Minimal local-only two-pass adapter for an Ollama vision model.
 
     The first request describes visible pixels without narration.  The second
-    compares that description and ordered frames with the source intent.  It
+    compares that description and the same frame with the source intent.  It
     is deliberately conservative: malformed or unavailable responses become
     ``unknown`` rather than a guessed score.
     """
@@ -151,17 +163,18 @@ class OllamaVisionAdapter:
             "description": describe_prompt, "comparison": compare_prompt},
             "visible_raw": visible_raw, "visible_json": visible,
             "comparison_raw": compare_raw, "comparison_json": compare,
-            "frames": request.frame_paths}
+            "frames": request.frame_paths, "evaluated_frame": mid}
         if not compare or "error" in compare:
             return VisualJudgment("visual_semantics", "unknown", "unknown",
                                   "本地视觉模型未返回可解析的比较结果；保留 unknown。",
                                   details=self.last_trace)
-        alignment = compare.get("alignment", "unknown")
+        alignment = alignment_of(compare)
         status = {"aligned": "verified", "partial": "needs_review", "mismatch": "verified"}.get(alignment, "unknown")
         confidence = compare.get("confidence", "unknown")
         evidence = str(compare.get("evidence", "未提供证据"))
         return VisualJudgment("visual_semantics", status, confidence, evidence,
-                              "vision.ollama_qwen3_vl", details=self.last_trace | {"comparison": compare})
+                              "vision.ollama_qwen3_vl", details=self.last_trace | {"comparison": compare},
+                              alignment=alignment)
 
 
 def load_diagram_plan(folder: Path, lang: str) -> tuple[dict[str, Any], str | None]:
@@ -190,12 +203,12 @@ def design_findings(shots: list[dict[str, Any]], plan: dict[str, Any], plan_path
     rows = {int(row["shot_id"]): row for row in plan.get("plans", []) if row.get("shot_id") is not None}
     findings = []
     for issue in plan.get("review", {}).get("issues", []):
-        shot_id = None
-        for shot in shots:
-            if f"镜头 {shot.get('id')}" in issue.get("message", ""):
-                shot_id = shot.get("id")
-                break
-        shot = next((s for s in shots if s.get("id") == shot_id), {})
+        ref = issue.get("shot_id")
+        if ref is None:
+            match = re.search(r"镜头\s*(\d+)", issue.get("message", ""))
+            ref = match[1] if match else None
+        shot = next((s for s in shots if str(s["id"]) == str(ref)), {})
+        shot_id = shot.get("id")
         findings.append({
             "shot_id": shot_id,
             "timestamp_s": float(shot.get("start", 0)) if shot else None,
@@ -222,21 +235,24 @@ def design_findings(shots: list[dict[str, Any]], plan: dict[str, Any], plan_path
 
 
 def render_judgments(shots: list[dict[str, Any]], plan: dict[int, dict[str, Any]], plan_path: str | None,
-                     frame_map: dict[int, list[str]], adapter: VisualModelAdapter) -> list[dict[str, Any]]:
+                     frame_map: dict[int, list[str]], adapter: VisualModelAdapter, *,
+                     frame_times: dict[str, float] | None = None) -> list[dict[str, Any]]:
     rows = []
     for shot in shots:
         sid = int(shot.get("id"))
         intent = plan.get(sid, {})
+        paths = frame_map.get(sid, [])
+        times = [(frame_times or {}).get(path) for path in paths]
         request = VisualRequest(
-            sid, float(shot.get("start", 0)) + 0.5, shot.get("source_text"), shot.get("visual"),
+            sid, times[len(times) // 2] if times else None, shot.get("source_text"), shot.get("visual"),
             intent, {"renderer": "robotfilm/svg_diagrams.py", "plan_path": plan_path,
                      "motif": intent.get("motif"), "kind": intent.get("kind"),
                      "labels": intent.get("labels", []), "actions": intent.get("actions", [])},
-            frame_map.get(sid, []),
+            paths,
         )
         judgment = adapter.judge(request)
         rows.append({"shot_id": sid, "timestamp_s": request.timestamp_s, "source_text": request.source_text,
-                     **asdict(judgment), "frame_paths": request.frame_paths,
+                     **asdict(judgment), "frame_paths": request.frame_paths, "frame_times_s": times,
                      "design_intent": intent, "svg_source": request.svg_source,
                      "adapter": getattr(adapter, "name", type(adapter).__name__)})
     return rows

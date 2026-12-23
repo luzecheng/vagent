@@ -1,0 +1,24 @@
+{
+  "format": "vagent.motion-study/1",
+  "title": "第 5 集《一张空照片》追逐试镜修正版",
+  "movie": "追逐试镜_修正版.mp4",
+  "fps": 24,
+  "duration": 11.5,
+  "shots": [
+    {
+      "id": "swing",
+      "start": 0,
+      "text": "卷卷挥网追苍蝇。"
+    },
+    {
+      "id": "climb",
+      "start": 2.5,
+      "text": "先站在梯子前面，再交替迈步。"
+    },
+    {
+      "id": "hang",
+      "start": 5.375,
+      "text": "铜钩托住前沿，身体下坠再弹进网里。"
+    }
+  ]
+}

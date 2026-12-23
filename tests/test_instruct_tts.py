@@ -272,6 +272,20 @@ def test_phonetic_asr_catches_single_polyphone_error_and_ignores_homophones():
         "zh",
     ) == 0.0
 
+    # Content-word 地[di] homophone (e.g. Whisper writing 地规 for 递归) must NOT fold 地 -> 的[de]
+    assert phonetic_mismatches(
+        "就可能形成持续的递归改进循环。",
+        "就可能形成持续的地规改进循环",
+        "zh",
+    ) == []
+    assert phonetic_error_rate(
+        "就可能形成持续的递归改进循环。",
+        "就可能形成持续的地规改进循环",
+        "zh",
+    ) == 0.0
+    # Structural particle swap (慢慢地走 vs 慢慢的走) remains harmless
+    assert phonetic_mismatches("慢慢地走过去", "慢慢的走过去", "zh") == []
+
 
 def test_short_zh_question_grounds_cosyvoice_to_zero_shot():
     class FakeCV:

@@ -1,0 +1,101 @@
+{
+  "format": "vagent.metal/1",
+  "engine": "metal",
+  "title": "星核唤醒",
+  "lang": "zh",
+  "width": 1280,
+  "height": 720,
+  "fps": 30,
+  "shots": [
+    {
+      "id": "drop",
+      "frames": 48,
+      "text": "蓝色星核坠入一圈暗金色的刻度。接触的一瞬，圆盘由内向外点亮。",
+      "camera": {
+        "eye": [1.2, 2.8, 5.8], "target": [0, 1.12, 0], "width": 4.7, "dof": 0.65,
+        "keyframes": [
+          {"frame": 36, "eye": [0.25, 1.7, 4.2], "target": [0, 0.62, 0], "width": 3.2, "ease": "smooth"},
+          {"frame": 47, "eye": [-0.4, 2.1, 4.8], "target": [0, 0.76, 0], "width": 4.2}
+        ]
+      },
+      "light": {
+        "warmth": 0.08, "fog": 0.055, "sky": 0.28, "power": 0.42, "lamp": [0, 2.2, 0],
+        "keyframes": [
+          {"frame": 24, "lamp": [0, 1.5, 0]},
+          {"frame": 35, "power": 0.25, "warmth": 0.08},
+          {"frame": 36, "lamp": [0, 0.58, 0], "power": 1.9, "warmth": 0.8},
+          {"frame": 47, "lamp": [0, 0.84, 0], "power": 0.5, "warmth": 0.52}
+        ]
+      },
+      "objects": [
+        {"kind": "ground", "position": [0,-0.07,0], "size": [64,0.14,64], "color": "#1d2b45", "emission": 0},
+        {"kind": "cylinder", "position": [0,0.1,0], "size": [2.36,0.2,2.36], "color": "#303b55", "metallic": 0.92},
+        {"kind": "cylinder", "position": [0,0.21,0], "size": [2.26,0.03,2.26], "color": "#efaa56", "metallic": 0.9},
+        {"kind": "cylinder", "position": [0,0.24,0], "size": [2.12,0.05,2.12], "color": "#183146", "metallic": 0.8},
+        {"kind": "shadow", "position": [0,0.27,0], "size": [1.5,0.01,1.5], "color": "#000000", "opacity": 0.5},
+        {"kind": "box", "position": [0,0.286,0], "size": [0.16,0.042,0.035], "color": "#f6ae58",
+         "repeat": {"count": 36, "radius": 0.91, "turn": [0,-0.1745329252,0]},
+         "keyframes": [{"frame": 36, "emission": 0.1}, {"frame": 40, "emission": 2.2}, {"frame": 47, "emission": 0.85}]},
+        {"kind": "glass", "position": [0,0.14,0], "size": [0.18,0.28,0.18], "color": "#64cfff", "emission": 0.28,
+         "repeat": {"count": 32, "radius": 1.65, "turn": [0,-0.19634954,0]},
+         "keyframes": [{"frame": 41, "emission": 0.28}, {"frame": 47, "emission": 1.35, "color": "#ffb35a"}]},
+        {"kind": "sphere", "position": [0,2.04,0], "size": [0.56,0.56,0.56], "color": "#68dcff", "metallic": 0.65, "emission": 0.65,
+         "keyframes": [
+           {"frame": 9, "position": [0,1.947,0]},
+           {"frame": 18, "position": [0,1.666,0]},
+           {"frame": 27, "position": [0,1.199,0]},
+           {"frame": 35, "color": "#68dcff", "emission": 0.65},
+           {"frame": 36, "position": [0,0.545,0], "color": "#fff2bc", "emission": 3.5},
+           {"frame": 47, "position": [0,0.81,0], "color": "#ffd282", "emission": 1.25, "ease": "smooth"}
+         ]},
+        {"kind": "flare", "position": [0,0.55,0.32], "size": [4.6,0.64,1], "color": "#ffd480", "emission": 0,
+         "keyframes": [{"frame": 35, "emission": 0}, {"frame": 37, "emission": 2.5}, {"frame": 47, "emission": 0}]}
+      ]
+    },
+    {
+      "id": "orbit",
+      "frames": 72,
+      "text": "玻璃柱沿着光波依次升起。一座袖珍星盘托起星核，镜头越过它俯看轨道。",
+      "camera": {
+        "eye": [-0.45,2.14,4.85], "target": [0,0.77,0], "width": 4.3, "dof": 0.28,
+        "keyframes": [
+          {"frame": 30, "eye": [-3.9,3.6,4.4], "target": [0,1,0], "width": 7.35},
+          {"frame": 71, "eye": [-3.5,8.1,0.5], "target": [0,0.52,0], "width": 9.7, "ease": "smooth"}
+        ]
+      },
+      "light": {
+        "warmth": 0.52, "fog": 0.035, "sky": 0.28, "lamp": [0,0.84,0], "power": 0.5,
+        "keyframes": [{"frame": 41, "lamp": [0,1.96,0], "warmth": 0.93, "power": 1.4, "sky": 0.52, "ease": "smooth"}]
+      },
+      "objects": [
+        {"kind": "ground", "position": [0,-0.07,0], "size": [64,0.14,64], "color": "#1d2b45", "emission": 0},
+        {"kind": "cylinder", "position": [0,0.1,0], "size": [2.36,0.2,2.36], "color": "#303b55", "metallic": 0.92},
+        {"kind": "cylinder", "position": [0,0.21,0], "size": [2.26,0.03,2.26], "color": "#efaa56", "metallic": 0.9},
+        {"kind": "cylinder", "position": [0,0.24,0], "size": [2.12,0.05,2.12], "color": "#183146", "metallic": 0.8},
+        {"kind": "shadow", "position": [0,0.27,0], "size": [1.5,0.01,1.5], "color": "#000000", "opacity": 0.5},
+        {"kind": "box", "position": [0,0.286,0], "size": [0.16,0.042,0.035], "color": "#f6ae58", "emission": 0.85,
+         "repeat": {"count": 36, "radius": 0.91, "turn": [0,-0.1745329252,0]}},
+        {"kind": "sphere", "position": [0,0.81,0], "size": [0.56,0.56,0.56], "color": "#ffd282", "metallic": 0.65, "emission": 1.25,
+         "keyframes": [
+           {"frame": 41, "position": [0,1.94,0], "size": [0.82,0.82,0.82], "emission": 2.6, "ease": "smooth"},
+           {"frame": 71, "position": [0,1.82,0], "emission": 1.6, "ease": "smooth"}
+         ]},
+        {"kind": "glass", "position": [0,0.14,0], "size": [0.18,0.28,0.18], "color": "#ffb35a", "emission": 1.35,
+         "repeat": {"count": 32, "radius": 1.65, "turn": [0,-0.19634954,0], "delay": 1},
+         "keyframes": [
+           {"frame": 18, "position": [0,0.88,0], "size": [0.18,1.76,0.18], "emission": 0.48, "color": "#51d9ff", "ease": "smooth"},
+           {"frame": 38, "position": [0,0.4,0], "size": [0.18,0.8,0.18], "emission": 1, "ease": "smooth"}
+         ]},
+        {"kind": "sphere", "position": [0,0.44,0], "size": [0.075,0.075,0.075], "color": "#ffcd72", "emission": 1.25,
+         "repeat": {"count": 80, "radius": 2.35, "spin": 0.97},
+         "keyframes": [{"frame": 64, "position": [0,1.25,0], "ease": "smooth"}]},
+        {"kind": "glass", "position": [0,0.19,0], "size": [0.28,0.28,0.28], "color": "#8beaff", "emission": 0.65,
+         "repeat": {"count": 12, "radius": 2.98, "turn": [0,0.523599,0], "spin": -0.67},
+         "keyframes": [{"frame": 68, "position": [0,1.6,0], "rotation": [2.4,3.8,1.4], "emission": 1.1, "ease": "smooth"}]},
+        {"kind": "box", "position": [0,0.06,0], "size": [0.38,0.1,0.075], "color": "#ffc65c", "metallic": 0.88,
+         "repeat": {"count": 48, "radius": 3.65, "turn": [0,-0.130899694,0]},
+         "keyframes": [{"frame": 25, "emission": 0.1}, {"frame": 52, "emission": 1.4, "ease": "smooth"}]}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="studio" content="__LOCAL_TOKEN__">
+<title>VAgent · 导演工作台</title>
+<link rel="stylesheet" href="/desk.css">
+<script src="/desk.js" defer></script>
+</head>
+<body>
+<header>
+  <strong class="brand"><i></i> VAgent <b>Studio</b></strong>
+  <select id="project" aria-label="当前项目"></select><select id="lang" aria-label="语言"></select>
+  <button id="create">＋ 新建</button><span class="spacer"></span>
+  <button id="handoff">导出分镜</button><button id="render" class="primary">合成候选片</button>
+</header>
+<div class="work">
+ <main>
+  <nav id="modes"><button data-mode="screen" class="on">监看</button><button data-mode="graph">节点画布</button><button data-mode="proposal">导演提案</button>
+   <span class="spacer"></span><button id="animatic">▶ 动态分镜</button><button id="source">源片</button>
+  </nav>
+  <div id="monitor">
+   <div id="screen"><video id="movie" playsinline controls preload="metadata"></video><div id="blank"></div></div>
+   <div id="graph" hidden><div class="tools"><button id="zoomOut">−</button><button id="zoomIn">＋</button><button id="focus">定位当前镜</button><small>拖动节点保存位置 · 连线把前镜设为依赖</small></div><div id="viewport"><div id="canvas"></div></div></div>
+   <div id="proposal" hidden></div>
+  </div>
+  <div class="line"><span id="now"></span><span class="spacer"></span>
+    <button id="prev" title="上一镜">‹</button><button id="next" title="下一镜">›</button>
+    <button id="mute">静音</button><button id="frameBack">−1 帧</button><button id="frameNext">＋1 帧</button>
+  </div>
+  <div id="rail"><div id="timeline"></div></div>
+  <div id="foot"></div>
+ </main>
+ <aside><div id="tabs">
+   <button data-tab="edit" class="on">镜头</button><button data-tab="assets">资产</button>
+   <button data-tab="review">审片</button><button data-tab="jobs">任务</button>
+ </div><div id="inspector"></div></aside>
+</div>
+<footer role="status" id="status">正在读取本地作品库…</footer>
+<dialog id="newProject">
+ <form id="createForm"><h2>新建分镜</h2><label>项目名<input id="projectName" required maxlength="90"></label>
+ <label>剧本 · 每行一个镜头<textarea id="script" rows="8" required></textarea></label>
+ <label>帧率<select id="fps"><option>24</option><option>25</option><option>30</option><option>60</option></select></label>
+ <div class="row"><button type="button" id="cancel">取消</button><button class="primary">创建项目</button></div></form>
+</dialog>
+</body></html>

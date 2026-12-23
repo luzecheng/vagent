@@ -107,6 +107,10 @@ def publish(root, board, preview=False):
         save(build / "timing.json", cue_sheet(board, read(build / "sound.json")))
         movie = encode(root, board, tmp, preview)
         report = check(root, board, movie, preview)
+        if not preview:
+            from ...qa.motion_review import write_checks
+
+            write_checks(root, board, movie=movie, candidate=movie.name)
         save(tmp / "review.json", report)
         if not (preview and (root / "rendered.json").exists()):
             (build / "thumbs").mkdir(exist_ok=True)

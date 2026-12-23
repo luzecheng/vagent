@@ -126,6 +126,10 @@ def publish(root,preview=False):
         tmp=Path(td)
         movie=encode(root,board,tmp,preview)
         report=checks(root,board,movie,preview)
+        if not preview:
+            from ...qa.motion_review import write_checks
+
+            write_checks(root, board, movie=movie, candidate=movie.name)
         save(tmp/'review.json',report)
         shipped=(root/'rendered.json').exists()
         if not (preview and shipped):

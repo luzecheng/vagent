@@ -2,6 +2,10 @@
 
 All agents producing videos in `/Users/luzhongliang/vagent` MUST follow `skill/make-video/SKILL.md`. Use **`ACTOR = "real_pip"`** for new solo knowledge videos. The Chinese edition keeps the real presenter visible throughout. The English edition uses full-width centered captions with no presenter. Follow [real presenter production](docs/real-pip.md) for setup, review and local MuseTalk lip sync. Preserve explicit stage or voice choices and archived projects.
 
+## Independent creative review
+
+For new productions, define the intended audience effect and the most important visible outcome. Use Studio `proposal` with that goal to retrieve relevant experience. Compare the original and a viable alternative on audience comprehension, staging, framing, timing and the cost of changing tools. Use `cycle` to inspect automatic review or `evolve` for a specific goal and shot. Check the actual frames and listen to the cut before recommending a version. Explain what is gained and lost and which evidence supports the choice. Preserve the established series style and the existing delivery checks. AI opinions and technical results have separate provenance. Reserve Studio `feedback` for an explicit user opinion. See [Studio review](docs/studio-desk.md).
+
 ## Review new releases
 
 Follow [video review](docs/video-review.md) for each new language edition. For widescreen series, review the current preview with the production mix before full rendering. Check the exact final MP4 with sound twice in succession before delivery. Use actual local observations or an authorized audiovisual provider. Keep unapproved cuts in the editable project, including when a provider is unavailable. Leave historical deliveries alone.
@@ -21,6 +25,8 @@ For a requested robot host, use the original 《机器人如何学会做饭》 n
 ## VAgent Animation Studio
 
 For each new 《荒野之心》 episode, default to separate Chinese and English widescreen editions. Keep the established Chinese cast. Use **local Kokoro only** for all English narration and dialogue. After both reviews, deliver `中文版.mp4`, `英文版.mp4` and one bilingual `发布文案.md` together in the episode folder. Follow the [series language and delivery guide](docs/wild-adventure.md) for both editions.
+
+For widescreen series, follow [resume and shot repair](docs/series-cache.md). Restart the original series command after an interruption. Keep local fixes on their intended shots, check cache usage before trimming, and repeat the required reviews for changed picture or sound.
 
 For original animated series, default to the approved local Blender Cycles Cinema workflow in [series direction](docs/series-direction.md). Preserve the visual identity and spend the next iteration on the script, staging, timing and cuts. 《卷卷照相馆》 follows the revised E05 3D studio cut at 1280×720 / 24 fps. 《荒野之心》 follows S01E01 Cinema at 1280×720 / 30 fps. Reuse the corresponding cast, groom, lighting and finishing references. Keep legacy formats for explicitly requested editions. New episodes require their own choreography.
 

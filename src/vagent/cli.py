@@ -52,13 +52,17 @@ def overrides(args) -> dict:
 
 def main(argv=None) -> int:
     tokens = sys.argv[1:] if argv is None else list(argv)
+    from .studio import commands as studio_commands
+    desk = len(tokens) >= 2 and tokens[0] == "studio" and tokens[1] in studio_commands.COMMANDS
     local_review = tokens[:1] == ["video-review"] and any(
         option in tokens for option in ("--template", "--submit", "--review-json", "--help", "-h")
     )
-    if not local_review and tokens[:1] != ["x"] and tokens[:2] not in (
+    if not local_review and not desk and tokens[:1] not in (["x"], ["critic-v2"]) and tokens[:2] not in (
         ["animation", "cinema"], ["animation", "library"], ["animation", "notes"],
-        ["animation", "series"], ["animation", "direction"], ["animation", "adventure"], ["animation", "editorial"],
-        ["animation", "refine"],
+        ["animation", "checks"], ["animation", "interactions"], ["animation", "series"],
+        ["animation", "direction"], ["animation", "adventure"], ["animation", "editorial"],
+        ["animation", "refine"], ["animation", "cache"], ["animation", "shot-scene"],
+        ["animation", "scaffold"], ["animation", "preview"], ["animation", "render"],
     ):
         load_env_file()
     parser = argparse.ArgumentParser(prog="vagent", description="Chinese script in, zh + en short videos out.")
@@ -77,8 +81,11 @@ def main(argv=None) -> int:
     run.add_argument("--stage", choices=["audio", "plan", "all"], default="all", help="stop after this stage")
     chk = sub.add_parser("check", help="rerun the automatic checks on an output folder and rewrite its report.md")
     chk.add_argument("folder")
+    from .qa.v2 import cli as critic_v2_cli
+    critic_v2_cli.register(sub)
     critic = sub.add_parser("critic", help="read-only MP4 quality critic against script/storyboard")
     critic.add_argument("folder")
+    critic.add_argument("--lang", choices=("zh", "en"))
     critic.add_argument("--video", help="specific MP4; default is the first robot2 MP4")
     critic.add_argument("--vision-json", help="offline reviewed vision judgments JSON; never calls a provider")
     critic.add_argument("--vision-ollama", metavar="MODEL", help="local Ollama vision model, e.g. qwen3-vl:2b-instruct")
@@ -124,6 +131,7 @@ def main(argv=None) -> int:
     agent_review.add_argument("--timeout", type=int, default=300)
     studio = sub.add_parser("studio", help="VAgent Studio bounded workflow")
     studio_sub = studio.add_subparsers(dest="studio_command", required=True)
+    studio_commands.register(studio_sub)
     studio_run = studio_sub.add_parser("run", help="produce an MP4 and critic report")
     studio_run.add_argument("script", help="script text file")
     studio_run.add_argument("--out", required=True, help="task output folder")
@@ -287,6 +295,8 @@ def main(argv=None) -> int:
     qa_ab.add_argument("--reveal", action="store_true")
     from .animation import cli as animation_cli
     animation_cli.register(sub)
+    from .motions import cli as motion_cli
+    motion_cli.register(sub)
     from .references import cli as references_cli
     references_cli.register(sub)
 
@@ -322,8 +332,14 @@ def main(argv=None) -> int:
     dlg_assets = dlg_sub.add_parser("assets", help="list reusable .glb 3D props and built-in Three.js storybook stage templates")
     dlg_assets.add_argument("--json", dest="as_json", action="store_true", help="machine-readable JSON output")
     args = parser.parse_args(tokens)
+    if desk:
+        return studio_commands.run(args)
+    if args.command == "critic-v2":
+        return critic_v2_cli.run(args)
     if args.command == "x":
         return references_cli.run(args)
+    if args.command == "motion":
+        return motion_cli.run(args)
     if args.command == "animation":
         return animation_cli.run(args)
     if args.command == "dialogue":
@@ -744,7 +760,7 @@ def main(argv=None) -> int:
         try:
             json_path, md_path = criticmod.write(Path(args.folder), Path(args.video) if args.video else None,
                                                   Path(args.vision_json) if args.vision_json else None,
-                                                  args.vision_ollama)
+                                                  args.vision_ollama, lang=args.lang)
         except (FileNotFoundError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
             print(f"critic failed: {exc}", file=sys.stderr)
             return 2

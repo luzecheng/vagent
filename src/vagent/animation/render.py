@@ -46,11 +46,15 @@ def _run(*cmd):
 
 def _webgl(path, board, duration, *, qa=False, workers=1):
     width, height, fps = (360, 640, 10) if qa else (1080, 1920, 30)
+    stage_html = {
+        "vagent.family/1": STAGE.with_name("bedroom.html"),
+        "vagent.wild/1": STAGE.parent / "wild/index.html",
+    }.get(board.format, STAGE)
     _run(
         _node(),
         STORYBOOK_RENDERER,
         "--html",
-        STAGE.with_name("bedroom.html") if board.format == "vagent.family/1" else STAGE,
+        stage_html,
         "--plan",
         path.with_suffix(".json"),
         "--out",
@@ -147,27 +151,63 @@ def verify(video, plan):
     }
 
 
-def produce(board: Board, folder: Path, *, preview=False, workers=3):
-    from .viewer import write_viewer
+def produce(board: Board | dict, folder: Path, *, preview=False, workers=3):
+    from .metal import selected as is_metal
+    if is_metal(board):
+        from .metal.pipeline import produce as render_metal
+        return render_metal(folder, board, preview=preview)
 
+    from .viewer import write_viewer
+    from ..qa.motion_review import prepare as prepare_checks, write_checks
+
+    active_board = board.model_dump(mode="json")
+    if board.format == "vagent.wild/1":
+        from .series import FORMAT, PRODUCTION, cinema_edit
+
+        edit = cinema_edit(folder, active_board)
+        if edit.get("format") == FORMAT:
+            if edit.get("production") != PRODUCTION:
+                raise ValueError("本集为独立横屏工程，请按本集制作说明操作，避免旧流程覆盖。")
+            from .series_render import produce as produce_series
+
+            return produce_series(folder, edit, preview=preview)
+    prepare_checks(folder, active_board)
     build = folder / "build"
-    plan = prepare(board, folder)
-    times = _preview(board, plan, folder)
+    if board.format == "vagent.wild/1":
+        from .wild import prepare as prepare_film
+        from .wild_score import mix as mix_film
+    else:
+        prepare_film, mix_film = prepare, mix
+    plan = prepare_film(board, folder)
+    cycles = board.format == "vagent.wild/1" and not preview
     (build / "board.json").write_text(board.model_dump_json(indent=2))
-    write_viewer(board, folder, times)
+    if not cycles:
+        times = _preview(board, plan, folder)
+        write_viewer(board, folder, times)
     if preview:
         return folder / "studio.html"
 
     out = folder / f"animation_{board.lang}.mp4"
-    mix(plan, build)
+    mix_film(plan, build)
     stage = build / "timeline.mp4"
-    _webgl(stage, board, plan["duration"], workers=workers)
+    if cycles:
+        from .cycles_wild.finish import render_stage
+
+        times, render_stats = render_stage(folder, plan)
+    else:
+        _webgl(stage, board, plan["duration"], workers=workers)
     temp = build / "export.mp4"
     cover = build / "export-cover.jpg"
     _first_frame(stage, cover)
     _mux(stage, build / "mix.wav", cover, temp, board)
     report = verify(temp, plan)
+    if board.format == "vagent.wild/1":
+        from .wild import inspect_cut
+
+        report.update(inspect_cut(temp, plan, build))
+        report["production"] = render_stats
     # Preserve the previous export until the new movie passes decoding and A/V checks.
+    write_checks(folder, active_board, movie=temp, candidate=out.name)
     temp.replace(out)
     cover.replace(build / "cover.jpg")
     (folder / f"captions_{board.lang}.srt").write_text(subtitles(plan), encoding="utf-8")
@@ -175,9 +215,18 @@ def produce(board: Board, folder: Path, *, preview=False, workers=3):
     (folder / "rendered.json").write_text(board.model_dump_json(indent=2), encoding="utf-8")
     summary = " ".join(s.text for s in board.shots[:2])
     tags = "#3DAnimation #Storytime" if board.lang == "en" else "#三维动画 #故事时间"
-    (folder / "publish_notes.md").write_text(
-        f"# {board.title}\n\n{summary}\n\n{tags}\n", encoding="utf-8"
-    )
+    notes = f"# {board.title}\n\n{summary}\n\n{tags}\n"
+    if board.format == "vagent.wild/1":
+        notes = (
+            f"# 《{board.series}》第{board.episode}集 · {board.title}\n\n{board.hook}\n\n"
+            f"亲子讨论 · {board.question}\n\n#原创动画 #{board.theme} #动物冒险\n"
+        )
+    from ..delivery import write_generated_notes
+
+    write_generated_notes(folder, notes, source="animation")
     write_viewer(board, folder, times, out)
     stage.unlink(missing_ok=True)
+    from ..studio.production import observe
+
+    observe(folder, out, board.lang)
     return out

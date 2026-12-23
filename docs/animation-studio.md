@@ -1,5 +1,17 @@
 # VAgent Animation Studio · 3D 动画工作室
 
+原创系列默认使用[电影动画制作与剧情编排](series-direction.md)。画质沿用《卷卷照相馆》第五集三维修正版和《荒野之心》第一集横屏 Cinema 版。新集先编排动作、因果和镜头衔接，再看静音预演。下面的单集工程与通用脚手架保留各自的制作方式。
+
+跨项目改镜和审片可用[导演工作台](studio-desk.md)。工作台生成的预览、候选片与批注独立保存，正式动画仍按系列制作手册验收。
+
+## Metal 程序化动画
+
+在 macOS 上可用 [Metal 引擎](metal-animation.md) 制作横屏、竖屏或方形几何短片。运行 `vagent animation scaffold --engine metal --out output/Animation-Studio/MyStarCore --auto` 可建立一份带混音的双镜头工程并生成静音预演。后续沿用 `animation direction`、`video-review`、`animation render` 和镜头缓存。已有 Blender 系列继续使用原引擎。
+
+## 跨集复用与动作检查
+
+用 `vagent animation checks` 查可复用的动作和检查方法。建项与预览时看 `build/motion_brief.md`。交付前按[制作经验与实测指南](production-lessons.md)核对具体剪辑。试镜和正片分别验收。
+
 ## 《卷卷照相馆》每集发布文案
 
 每集正式 MP4 旁保留一份 `publish_notes.md`。抖音用一句话点出反差，小红书补充值得回看的细节、互动问题和封面短句，YouTube 用英文填写 Title、Tags、Description 和话题。每个平台都要有独立的标题、简介和话题，留住结尾的包袱。命令只写本地文件。
@@ -23,6 +35,10 @@
 ## Cinema 3.0 本地横屏动画
 
 用 [Cinema 制作与归档手册](cinema-v3.md) 和 `vagent animation cinema` 制作《卷卷照相馆》的户外镜头。支持带声音的低分辨率预览、Blender 关键帧工程、断点补帧、单独调色、逐帧审片与离线归档。第一套场景提供雨后和冬日两种试光配置。
+
+## 动物冒险连续剧
+
+使用 [动物冒险动画制作指南](wild-adventure.md) 和 `vagent animation adventure` 从季档案与单集分镜创建工程。《荒野之心》新工程在 `cinema.json` 编排横屏镜头，沿用四足动画、毛发、森林光影和浅水场景。Three.js 有声预演与 `animation pilot` 保留用于旧竖屏工程。以下通用脚手架的动物列表和本地 Kokoro 设置适用于原有普通故事。
 
 ## 一键制作
 

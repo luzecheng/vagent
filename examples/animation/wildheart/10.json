@@ -1,0 +1,243 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "寻找新家园",
+  "season": 1,
+  "episode": 10,
+  "title": "新的家园",
+  "question": "真正的长大意味着什么？",
+  "theme": "成长、归属与责任",
+  "hook": "雪山另一侧发生了什么？",
+  "shots": [
+    {
+      "text": "灰风竖起耳朵，朝着狼嚎传来的方向奔跑。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "run",
+      "mood": "alert",
+      "camera": "track",
+      "pause": 0.59,
+      "take_end": true
+    },
+    {
+      "text": "穿过树林，越过草地，它终于看见了那道熟悉的身影。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.68,
+      "take_end": true
+    },
+    {
+      "text": "妈妈！",
+      "speaker": "ash",
+      "world": "after",
+      "action": "listen",
+      "mood": "joy",
+      "camera": "close",
+      "pause": 0.58,
+      "take_end": true
+    },
+    {
+      "text": "母狼转过身，惊喜地跑了过来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "run",
+      "mood": "joy",
+      "camera": "track",
+      "pause": 0.66,
+      "take_end": true
+    },
+    {
+      "text": "灰风扑进妈妈的怀里。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "nuzzle",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 1.24,
+      "take_end": true
+    },
+    {
+      "text": "原来，洪水发生之后，狼群一直在松冠岭寻找失散的成员，并最终迁移到了附近的高地。",
+      "speaker": "narrator",
+      "world": "memory",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.7,
+      "take_end": true
+    },
+    {
+      "text": "妈妈告诉灰风，它们仍在寻找适合长期生活的新地方。",
+      "speaker": "narrator",
+      "world": "memory",
+      "action": "walk",
+      "mood": "sad",
+      "camera": "pair",
+      "pause": 0.66,
+      "take_end": true
+    },
+    {
+      "text": "灰风兴奋地带着家人来到刚刚发现的绿色山谷。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "run",
+      "mood": "joy",
+      "camera": "track",
+      "pause": 0.67,
+      "take_end": true
+    },
+    {
+      "text": "那里有清澈的溪流、茂密的森林和开阔的草地。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "joy",
+      "camera": "vista",
+      "pause": 0.75,
+      "take_end": true
+    },
+    {
+      "text": "墨羽寻找筑巢的树木，木牙在溪流边寻找新的住所，雪角回到了适合自己的岩壁和草坡。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "joy",
+      "camera": "wide",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "不同的动物，在这片山谷中找到了属于自己的生活空间。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "warm",
+      "camera": "ridge",
+      "pause": 0.72,
+      "take_end": true
+    },
+    {
+      "text": "夜幕降临，灰风和三个伙伴坐在山坡上，望着满天繁星。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "wide",
+      "pause": 0.83,
+      "take_end": true
+    },
+    {
+      "text": "妈妈轻轻问它。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "listen",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "这一路，你学到了什么？",
+      "speaker": "mother",
+      "world": "dusk",
+      "action": "listen",
+      "mood": "warm",
+      "camera": "close",
+      "pause": 0.71,
+      "take_end": true
+    },
+    {
+      "text": "灰风想了想。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "walk",
+      "mood": "sad",
+      "camera": "close",
+      "pause": 0.95,
+      "take_end": true
+    },
+    {
+      "text": "我以前以为，长大就是变得越来越厉害。",
+      "speaker": "ash",
+      "world": "dusk",
+      "action": "listen",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.68,
+      "take_end": true
+    },
+    {
+      "text": "现在我知道，长大还意味着学会思考、学会承担责任，也学会相信伙伴。",
+      "speaker": "ash",
+      "world": "dusk",
+      "action": "listen",
+      "mood": "brave",
+      "camera": "close",
+      "pause": 0.83,
+      "take_end": true
+    },
+    {
+      "text": "从那天起，灰风不再是那个只想证明自己勇敢的小狼。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "walk",
+      "mood": "warm",
+      "camera": "ridge",
+      "pause": 0.75,
+      "take_end": true
+    },
+    {
+      "text": "它开始思考，自己能为这片新家园做些什么。",
+      "speaker": "narrator",
+      "world": "dusk",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "vista",
+      "pause": 0.83,
+      "take_end": true
+    },
+    {
+      "text": "几天后，墨羽带来了一个新的消息。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.67,
+      "take_end": true
+    },
+    {
+      "text": "雪山另一侧的森林，出现了大片倒伏的树木。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.86,
+      "take_end": true
+    },
+    {
+      "text": "灰风望向远方。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "pair",
+      "pause": 0.96,
+      "take_end": true
+    },
+    {
+      "text": "新的冒险，才刚刚开始。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.9,
+      "take_end": true
+    }
+  ]
+}

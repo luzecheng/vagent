@@ -137,6 +137,9 @@ def _encode(folder, board, frames):
                       sha256=hashlib.sha256(movie.read_bytes()).hexdigest(),
                       source=[dict(start_frame=a, end_exclusive=z, width=w, height=w*16//9, stage=stage)
                               for a,z,w,stage in RANGES])
+        from ...qa.motion_review import write_checks
+
+        write_checks(folder, board.model_dump(mode="json"), movie=movie, candidate=out.name)
         movie.replace(out)
         cover.replace(build/"cover.jpg")
         (work/"shots.jpg").replace(folder/"shots.jpg")

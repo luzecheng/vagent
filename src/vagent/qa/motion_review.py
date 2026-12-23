@@ -235,3 +235,43 @@ def write_checks(root, board, *, movie=None, strict=False, enforce=True, candida
     if (movie and enforce and incomplete) or (strict and report["status"] != "pass"):
         raise ValueError(f"动作检查{LABELS[report['status']]}，见 {md}")
     return report
+
+
+def prepare(root, board=None):
+    """Use the active edit and keep the last delivery report intact."""
+    if board is None:
+        board = _json(Path(root) / "animation.json")
+    report = write_checks(root, board)
+    if any(row["lesson"] == "prop_handling" for row in report["checks"]) or (Path(root)/"interaction_plan.json").exists():
+        from .v2.prop_preflight import brief
+
+        props = brief(root, board)
+        if props and props["unplanned_shots"]:
+            print("尚未编排道具交互的候选镜头 " + "、".join(props["unplanned_shots"]), file=sys.stderr)
+    if report["checks"]:
+        titles = "、".join(r["title"] for r in report["checks"])
+        print(f"本次动作检查涵盖{titles}，见 {Path(root) / 'build/motion_brief.md'}", file=sys.stderr)
+    return report
+
+
+def check_project(root, *, video=None, board_path=None, strict=False):
+    root = Path(root)
+    if not root.is_dir():
+        raise ValueError(f"Missing project {root}")
+    alternate = video is not None or board_path is not None
+    if board_path is None:
+        board_path = next((root / f for f in ("rendered.json", "cinema.json", "animation.json", "storyboard.json")
+                           if (root / f).is_file()), None)
+        if board_path is None:
+            raise ValueError(f"Missing board in {root}")
+    board = _json(board_path)
+    if video is None and not alternate:
+        name = board.get("movie") or "animation_" + board.get("lang", "zh") + ".mp4"
+        if not isinstance(name, str) or Path(name).name != name or not name.endswith(".mp4"):
+            raise ValueError("Expected a local movie name")
+        if (root / name).is_file():
+            video = root / name
+    elif video is not None and not video.is_file():
+        raise ValueError(f"Missing movie {video}")
+    return write_checks(root, board, movie=video, strict=strict, alternate=alternate)
+

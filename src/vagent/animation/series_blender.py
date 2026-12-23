@@ -1,6 +1,122 @@
-"""Cycles defaults for new episodes. Importable directly by Blender without Vagent."""
+"""Cycles defaults and look-dev lighting rigs for new episodes. Importable directly by Blender without Vagent."""
 
-from math import cos, sin
+from math import cos, radians, sin
+
+
+def _clamp(value, lo, hi):
+    return max(lo, min(hi, float(value)))
+
+
+def _spherical_pos(target, azimuth_deg, elevation_deg, radius):
+    """Convert camera-relative azimuth/elevation (deg) into Blender world XYZ around target.
+
+    Convention: camera looks toward +Y from -Y, so azimuth=0 is front (-Y),
+    negative azimuth is camera-left (-X), positive azimuth is camera-right (+X),
+    +-180 is backlight (+Y).
+    """
+    az = radians(float(azimuth_deg))
+    el = radians(_clamp(elevation_deg, 5.0, 85.0))
+    horiz = float(radius) * cos(el)
+    return (
+        target[0] + horiz * sin(az),
+        target[1] - horiz * cos(az),
+        target[2] + float(radius) * sin(el),
+    )
+
+
+def apply_lookdev(scene, spec, *, target=None, radius=4.5):
+    """Apply a structured look-dev lighting & DOF spec (direction, color temp, DOF) to Blender.
+
+    Strictly adjusts lights, world background, camera DOF and exposure. Never loads or binds
+    any reference image as a texture or material node.
+    """
+    if not isinstance(spec, dict):
+        return scene
+    import bpy
+    from mathutils import Vector
+
+    stage_target = tuple(target) if target is not None else tuple(spec.get("stage_target") or (0.0, 0.0, 1.0))
+
+    def _aim_object(obj, loc):
+        obj.location = loc
+        obj.rotation_euler = (Vector(stage_target) - obj.location).to_track_quat("-Z", "Y").to_euler()
+
+    existing_lights = [obj for obj in scene.objects if obj.type == "LIGHT"]
+    role_slots = [
+        ("key_light", ("LookDev · Key", ("Window", "Softbox · sky", "Key"))),
+        ("fill_light", ("LookDev · Fill", ("Bounce", "Eye light", "Fill"))),
+        ("rim_light", ("LookDev · Rim", ("Hair rim", "Rim · sun", "Rim"))),
+    ]
+    used = set()
+    for idx, (slot, (default_name, match_names)) in enumerate(role_slots):
+        cfg = spec.get(slot)
+        if not isinstance(cfg, dict):
+            continue
+        obj = next(
+            (o for o in existing_lights if o.name not in used and any(m.lower() in o.name.lower() for m in match_names)),
+            None,
+        )
+        if obj is None and idx < len(existing_lights):
+            cand = existing_lights[idx]
+            if cand.name not in used:
+                obj = cand
+        if obj is None:
+            data = bpy.data.lights.new(default_name, "AREA")
+            data.shape = "DISK"
+            obj = bpy.data.objects.new(default_name, data)
+            scene.collection.objects.link(obj)
+        used.add(obj.name)
+        lamp = obj.data
+        if lamp.type == "AREA":
+            lamp.shape = "DISK"
+            if "size" in cfg:
+                lamp.size = _clamp(cfg["size"], 0.2, 10.0)
+        if "energy" in cfg:
+            lamp.energy = _clamp(cfg["energy"], 10.0, 3000.0)
+        rgb = cfg.get("rgb_linear")
+        if isinstance(rgb, (list, tuple)) and len(rgb) == 3:
+            lamp.color = tuple(_clamp(c, 0.0, 1.0) for c in rgb)
+        if "azimuth_deg" in cfg and "elevation_deg" in cfg:
+            r = _clamp(cfg.get("distance", radius), 1.5, 16.0)
+            _aim_object(obj, _spherical_pos(stage_target, cfg["azimuth_deg"], cfg["elevation_deg"], r))
+
+    world_cfg = spec.get("world")
+    if isinstance(world_cfg, dict):
+        if scene.world is None:
+            scene.world = bpy.data.worlds.new("LookDev · World")
+        scene.world.use_nodes = True
+        bg = scene.world.node_tree.nodes.get("Background")
+        if bg is not None:
+            rgb = world_cfg.get("rgb_linear")
+            if isinstance(rgb, (list, tuple)) and len(rgb) == 3:
+                bg.inputs["Color"].default_value = (*(_clamp(c, 0.0, 1.0) for c in rgb), 1.0)
+            if "strength" in world_cfg:
+                bg.inputs["Strength"].default_value = _clamp(world_cfg["strength"], 0.05, 3.0)
+
+    dof_cfg = spec.get("camera_dof")
+    cam = scene.camera
+    if isinstance(dof_cfg, dict) and cam is not None and cam.data is not None:
+        if "lens_mm" in dof_cfg and cam.data.type == "PERSP":
+            cam.data.lens = _clamp(dof_cfg["lens_mm"], 18.0, 135.0)
+        if "use_dof" in dof_cfg:
+            cam.data.dof.use_dof = bool(dof_cfg["use_dof"])
+        if "aperture_fstop" in dof_cfg:
+            cam.data.dof.aperture_fstop = _clamp(dof_cfg["aperture_fstop"], 1.2, 16.0)
+        if "aperture_blades" in dof_cfg:
+            cam.data.dof.aperture_blades = int(_clamp(dof_cfg["aperture_blades"], 5, 12))
+        if "focus_distance" in dof_cfg and float(dof_cfg["focus_distance"]) > 0.2:
+            cam.data.dof.focus_distance = _clamp(dof_cfg["focus_distance"], 0.5, 50.0)
+
+    cm_cfg = spec.get("color_management")
+    if isinstance(cm_cfg, dict):
+        if "exposure" in cm_cfg:
+            scene.view_settings.exposure = _clamp(cm_cfg["exposure"], -2.5, 2.0)
+        if cm_cfg.get("look"):
+            try:
+                scene.view_settings.look = str(cm_cfg["look"])
+            except (TypeError, ValueError):
+                pass
+    return scene
 
 
 def _is_curly(profile):

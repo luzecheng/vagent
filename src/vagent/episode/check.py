@@ -189,6 +189,13 @@ def _check_storyboard(folder: Path, report: Report) -> Storyboard | None:
             _add(report, "error", "SB001", str(exc), "storyboard.json")
         return None
 
+    from ..qa.lessons import catalog, match_shots
+
+    rules = catalog()
+    for key, scenes in match_shots(raw, rules=rules).items():
+        lesson = rules[key]
+        _add(report, "info", "MOTION001", f"镜头 {', '.join(scenes)} · {lesson.prevention} "
+             f"可复用 {lesson.reuse}", "storyboard.json")
     ids = [shot.id for shot in board.shots]
     duplicates = sorted({sid for sid in ids if ids.count(sid) > 1})
     if duplicates:
@@ -502,6 +509,13 @@ def _check_one_beat(beat_id, beat, props, shot_ids, all_keys, keys_dynamic, repo
         elif value < 0:
             _add(report, "error", "BEATS004", f"{key} 不能是负数", where)
 
+    if "gesture" in beat and beat["gesture"] is not DYNAMIC:
+        from ..motions.presenter import GESTURES
+        if not isinstance(beat["gesture"], str) or beat["gesture"] not in GESTURES:
+            _add(report, "error", "BEATS007", f"未知讲解手势 {beat['gesture']!r}", where)
+    if "auto_motion" in beat and beat["auto_motion"] is not DYNAMIC and not isinstance(beat["auto_motion"], bool):
+        _add(report, "error", "BEATS004", "auto_motion 必须是布尔值", where)
+
     pose = beat.get("pose")
     if pose is DYNAMIC:
         _add(report, "warn", "BEATS009", "pose 是动态写法，跳过姿态检查", where)
@@ -523,6 +537,11 @@ def _check_one_beat(beat_id, beat, props, shot_ids, all_keys, keys_dynamic, repo
             if not isinstance(action, dict):
                 _add(report, "error", "BEATS008", f"actions[{index}] 必须是对象", where)
                 continue
+            action_pose = action.get("pose")
+            if isinstance(action_pose, str) and action_pose.startswith("pulse_"):
+                from ..motions import LABELS
+                if action_pose not in LABELS:
+                    _add(report, "error", "BEATS007", f"actions[{index}] 未知舞蹈动作 {action_pose!r}", where)
             duration = action.get("duration")
             if duration is DYNAMIC:
                 _add(report, "warn", "BEATS009",

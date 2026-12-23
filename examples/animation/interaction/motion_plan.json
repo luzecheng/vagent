@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "fps": 24,
+  "frames": 276,
+  "checks": [
+    {
+      "id": "net",
+      "lesson": "joined_prop",
+      "shots": [
+        "swing",
+        "climb",
+        "hang"
+      ],
+      "metrics": {
+        "joint_gap": {
+          "limit": 0.001,
+          "ranges": [
+            [
+              0,
+              276
+            ]
+          ]
+        },
+        "length_error": {
+          "limit": 0.001,
+          "ranges": [
+            [
+              0,
+              129
+            ]
+          ]
+        },
+        "angle_error": {
+          "limit": 1e-05,
+          "ranges": [
+            [
+              0,
+              129
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "ladder",
+      "lesson": "approach",
+      "shots": [
+        "climb"
+      ],
+      "metrics": {
+        "front_clearance": {
+          "limit": 80,
+          "ranges": [
+            [
+              60,
+              67
+            ]
+          ]
+        },
+        "foot_error": {
+          "limit": 5,
+          "ranges": [
+            [
+              71,
+              72
+            ],
+            [
+              75,
+              76
+            ],
+            [
+              79,
+              80
+            ],
+            [
+              83,
+              84
+            ],
+            [
+              87,
+              88
+            ],
+            [
+              92,
+              93
+            ],
+            [
+              96,
+              97
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "id": "hook",
+      "lesson": "support",
+      "shots": [
+        "hang"
+      ],
+      "metrics": {
+        "contact_error": {
+          "limit": 0.75,
+          "ranges": [
+            [
+              129,
+              276
+            ]
+          ]
+        },
+        "anchor_drift": {
+          "limit": 0.001,
+          "ranges": [
+            [
+              129,
+              276
+            ]
+          ]
+        },
+        "parts_changed": {
+          "limit": 0,
+          "ranges": [
+            [
+              96,
+              276
+            ]
+          ]
+        }
+      }
+    }
+  ]
+}

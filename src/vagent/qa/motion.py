@@ -69,3 +69,4 @@ def record(folder, board, plan, movie, signals, *, frames, fps):
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=build, delete=False) as tmp:
         tmp.write(raw + "\n")
     Path(tmp.name).replace(build / "motion_samples.json")
+

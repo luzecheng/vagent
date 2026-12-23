@@ -1051,20 +1051,14 @@ def extract_cover_artwork(
     """Generate a crisp 1080x1920 cover thumbnail by compositing cover_overlay.png onto frame 0 of stage_mp4."""
     out_cover_png = Path(out_cover_png)
     out_cover_png.parent.mkdir(parents=True, exist_ok=True)
-    if opening_headline_overlay and Path(opening_headline_overlay["path"]).is_file():
-        hl_dur = float(opening_headline_overlay.get("duration", 4.55))
-        cmd.extend(["-i", str(opening_headline_overlay["path"])])
-        hl_idx = next_idx
-        next_idx += 1
-        chains.append(f"[{hl_idx}:v]fps={fps},format=rgba[hl_ov]")
-        chains.append(
-            f"[{cur_v}][hl_ov]overlay=0:0:enable='between(t,0,{hl_dur:.3f})':eof_action=pass:format=auto[v_hl]"
-        )
-        cur_v = "v_hl"
-    elif cover_info and Path(cover_info["path"]).is_file():
+    if cover_info and Path(cover_info["path"]).is_file():
+        # Animated headlines start transparent. Sample after the entrance.
+        seek = float(cover_info.get("artwork_time", 0.0))
+        seek_args = ["-ss", str(seek)] if seek > 0 else []
         cmd = [
             "ffmpeg", "-v", "error", "-y",
             "-i", str(stage_mp4),
+            *seek_args,
             "-i", str(cover_info["path"]),
             "-filter_complex", "[0:v][1:v]overlay=0:0:format=auto",
             "-frames:v", "1",
@@ -1662,7 +1656,12 @@ def compose_fast3d_mp4(
         )
         t_sub = time.perf_counter()
 
-        extract_cover_artwork(stage_mp4, video_cover_info, cover_png)
+        artwork = video_cover_info
+        if opening_headline_overlay and Path(opening_headline_overlay["path"]).is_file():
+            artwork = dict(opening_headline_overlay, artwork_time=min(
+                1.25, float(opening_headline_overlay.get("duration", 4.55)) / 2
+            ))
+        extract_cover_artwork(stage_mp4, artwork, cover_png)
 
         if fast_hook or has_opening_editorial:
             sky_fade_in = (clip_start + 0.42, 0.34)

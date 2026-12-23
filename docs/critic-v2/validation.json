@@ -1,0 +1,564 @@
+{
+  "schema": "vagent.critic-validation/1",
+  "captured_local_date": "2026-12-18",
+  "working_tree": true,
+  "production_gate_changed": false,
+  "paid_api_calls": 0,
+  "source_sha256": {
+    "examples/critic-v2/ep03.json": "57d5e99c70251998b9b7919168cbe1e80a30c064f3b8cadf6597ce809e074720",
+    "examples/critic-v2/ep04.json": "69220b6f821a833061ac3151cc4cd62cb11072fedfa20740150567cdaad4b1f7",
+    "examples/critic-v2/slice.json": "1ff5bc1c5a0c005a1500d95f77842d97a4eff2bbb60e75d7b5e00c0a0a87ce51",
+    "src/vagent/cli.py": "8a4ebace0c73bc2986a89dfe46b8f54f8c3b61dc18790260e65d54b602b3f3b4",
+    "src/vagent/qa/critic.py": "6294ed4edc6c53c404e9bc80f2aaf87f0768bc9deca37ac1fbb4d5c5cae511b2",
+    "src/vagent/qa/eval.py": "8bac6c3c055d2331d3d46fa5d72914c4ce75175d25febf9a1c35ef8e2e596005",
+    "src/vagent/qa/semantic.py": "cc6cd37b08eb294c1211771b7fc30c55cc2f9b56514af1e0e216a869a4645c02",
+    "src/vagent/qa/v2/__init__.py": "a4c8cb12786b7344f1e3f4186580a0a28d5a0569b4d0f4b4aaccf467d2b5b831",
+    "src/vagent/qa/v2/checks.py": "a9e84179b91cd991c78422d7a3178e999489b268077de46392b077e5e8310eaa",
+    "src/vagent/qa/v2/cinema_repair.py": "a3f315f87f26d3173cb5c857b4791b6ff35d2bb21873e24c7dd4abfcc10d1f98",
+    "src/vagent/qa/v2/cli.py": "1dface31c49943588839ba91f7576ac6932c494196a1ad6b0335998418875dee",
+    "src/vagent/qa/v2/engine.py": "0ad8b4fec2172844d5b26062a1a271cedf86d102bcbd577e728fd84a5cc9e911",
+    "src/vagent/qa/v2/events.py": "b274f298240a9a070cf7b93f8518d841bab32d0b8f2c6903bef9ab05529d150f",
+    "src/vagent/qa/v2/media.py": "878a8aa7ceeae812e668ce411ca2d27ae14eac74cbad28c713c15f9214f53d60",
+    "src/vagent/qa/v2/project.py": "b1f9c61a2ec9d8dfa1d372a8e8a38d20ed669dbfadb24487b77f1d3fa3a853bf",
+    "src/vagent/qa/v2/repair.py": "cefb3a6d903299f1809cca2ad5f8bd87da514e79eaf15057483bcc059648ce4f",
+    "src/vagent/qa/v2/routing.py": "e63f06aa6601c50b858b9965c4d7ec50b2d464a46940653f0838015a23c2c385",
+    "src/vagent/qa/v2/scene.py": "95c590b7471e35746e61ca0317c21530d6ef8b5994a3de7029edc47b64cee0d3",
+    "tests/test_critic_v2_benchmark.py": "a1f013560105da1ba5409fc9f71652e432c647a93aa90fa9fb9b7c4175f1d01d",
+    "tests/test_critic_v2_cinema.py": "fface8bd012d452cec3ad5d5e193bae0f98bbe7a05be97a7090bca5b08db67cb",
+    "tests/test_critic_v2_engine.py": "4bc5b6247ba997cc8312114c61acf5342a0276dcddf6384a267fffa0b770e1bf",
+    "tests/test_critic_v2_examples.py": "d767089934258aca0dd476203520ce458c04023e02d140fde0dc75054e3bb581",
+    "tests/test_critic_v2_legacy.py": "b97e00c24e3c8b2b58478beddee1eaa6bd94858d614486179e77d49fc1c9a212",
+    "tests/test_critic_v2_routing.py": "9d03cd681eda41b6baeb6f7489186af13e149f837d6c496dcf4fdfc5d9a3416a",
+    "tests/test_critic_v2_scene.py": "666d5f24a5590ab3eabf68d83841e408f1d5d27ca834946063165b8941cbd4a1",
+    "tools/critic_v2_benchmark.py": "fd89c7e78bb9b5fb6c889b646c1283190fdad38868386070631d290d5ff0e95a"
+  },
+  "suites": {
+    "qa": {
+      "files": [
+        "tests/test_quality_critic.py",
+        "tests/test_semantic_critic.py",
+        "tests/test_aesthetic_critic.py",
+        "tests/test_fast_screen.py",
+        "tests/test_episode_check.py",
+        "tests/test_episode_audio_repair.py",
+        "tests/test_qa_look_ab_and_sfx.py",
+        "tests/test_antigravity_review.py"
+      ],
+      "passed": 123,
+      "seconds": 3.37,
+      "log": "output/Critic-V2/tests/qa.log"
+    },
+    "anim": {
+      "files": [
+        "tests/test_animation_v2_assets.py",
+        "tests/test_animation_v2_cache.py",
+        "tests/test_animation_v2_checks.py",
+        "tests/test_animation_v2_contact.py",
+        "tests/test_animation_v2_editable.py",
+        "tests/test_animation_v2_episode.py",
+        "tests/test_animation_v2_film.py",
+        "tests/test_animation_v2_performance.py",
+        "tests/test_animation_v2_physics.py",
+        "tests/test_animation_v2_release.py",
+        "tests/test_animation_v2_reviewer.py",
+        "tests/test_animation_v2_story.py",
+        "tests/test_animation_v2_timing.py",
+        "tests/test_animation_v2_visitors.py",
+        "tests/test_animation_v2_workflow.py",
+        "tests/test_cinema_ep2_film.py",
+        "tests/test_cinema_ep2_music.py",
+        "tests/test_cinema_ep4.py",
+        "tests/test_cinema_interaction.py",
+        "tests/test_cinema_v31_action.py",
+        "tests/test_cinema_v3_atmosphere.py",
+        "tests/test_cinema_v3_delivery.py",
+        "tests/test_cinema_v3_finish.py",
+        "tests/test_cinema_v3_project.py",
+        "tests/test_cinema_v3_score.py",
+        "tests/test_curly_full_project.py",
+        "tests/test_curly_pilot.py",
+        "tests/test_curly_project.py",
+        "tests/test_curly_score60.py",
+        "tests/test_curly_sound.py",
+        "tests/test_ep2_screening.py",
+        "tests/test_ep3_mo.py",
+        "tests/test_ep3_music.py",
+        "tests/test_ep4_music.py",
+        "tests/test_ep4_owl.py",
+        "tests/test_ep4_seat_check.py"
+      ],
+      "passed": 276,
+      "seconds": 87.01,
+      "log": "output/Critic-V2/tests/anim.log"
+    },
+    "v2": {
+      "files": [
+        "tests/test_critic_v2_benchmark.py",
+        "tests/test_critic_v2_cinema.py",
+        "tests/test_critic_v2_engine.py",
+        "tests/test_critic_v2_examples.py",
+        "tests/test_critic_v2_legacy.py",
+        "tests/test_critic_v2_routing.py",
+        "tests/test_critic_v2_scene.py"
+      ],
+      "passed": 112,
+      "seconds": 36.62,
+      "log": "output/Critic-V2/tests/final.log"
+    }
+  },
+  "controlled": {
+    "schema": "vagent.critic-diagnostic/1",
+    "fps": 24,
+    "frames_each": 96,
+    "layout_families": 2,
+    "predictions_sha256": "d74cd678670f54519fddf965996332b46f4067dfc7d47be1b7c2b8e2bd0c16e6",
+    "semantic_input": "local_timed_voice",
+    "limits": [
+      "Controlled synthetic clips with one scored obligation per clip. No held-out accuracy estimate.",
+      "Script-to-picture uses a declared pair of objects and timed colour probes, not speech recognition.",
+      "The payoff probe checks a required visible consequence, not general narrative comprehension.",
+      "Onset targets use the expected window start for missing states and measured-event convention for relations."
+    ],
+    "metrics": {
+      "cases": 48,
+      "tp": 16,
+      "tn": 32,
+      "fp": 0,
+      "fn": 0,
+      "abstained": 0,
+      "errors": 0,
+      "coverage": 1.0,
+      "accuracy": 1.0,
+      "accuracy_all": 1.0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "end_to_end_recall": 1.0,
+      "false_positive_rate": 0.0,
+      "timed_hits": 16,
+      "onset_mae_frames": 0.0,
+      "onset_mae_ms": 0.0
+    },
+    "by_type": {
+      "script_visual": {
+        "cases": 6,
+        "tp": 2,
+        "tn": 4,
+        "fp": 0,
+        "fn": 0,
+        "abstained": 0,
+        "errors": 0,
+        "coverage": 1.0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "end_to_end_recall": 1.0,
+        "false_positive_rate": 0.0,
+        "timed_hits": 2,
+        "onset_mae_frames": 0.0,
+        "onset_mae_ms": 0.0
+      },
+      "missing_action": {
+        "cases": 6,
+        "tp": 2,
+        "tn": 4,
+        "fp": 0,
+        "fn": 0,
+        "abstained": 0,
+        "errors": 0,
+        "coverage": 1.0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "end_to_end_recall": 1.0,
+        "false_positive_rate": 0.0,
+        "timed_hits": 2,
+        "onset_mae_frames": 0.0,
+        "onset_mae_ms": 0.0
+      },
+      "wrong_order": {
+        "cases": 6,
+        "tp": 2,
+        "tn": 4,
+        "fp": 0,
+        "fn": 0,
+        "abstained": 0,
+        "errors": 0,
+        "coverage": 1.0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "end_to_end_recall": 1.0,
+        "false_positive_rate": 0.0,
+        "timed_hits": 2,
+        "onset_mae_frames": 0.0,
+        "onset_mae_ms": 0.0
+      },
+      "sound_sync": {
+        "cases": 6,
+        "tp": 2,
+        "tn": 4,
+        "fp": 0,
+        "fn": 0,
+        "abstained": 0,
+        "errors": 0,
+        "coverage": 1.0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "end_to_end_recall": 1.0,
+        "false_positive_rate": 0.0,
+        "timed_hits": 2,
+        "onset_mae_frames": 0.0,
+        "onset_mae_ms": 0.0
+      },
+      "appearance": {
+        "cases": 6,
+        "tp": 2,
+        "tn": 4,
+        "fp": 0,
+        "fn": 0,
+        "abstained": 0,
+        "errors": 0,
+        "coverage": 1.0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "end_to_end_recall": 1.0,
+        "false_positive_rate": 0.0,
+        "timed_hits": 2,
+        "onset_mae_frames": 0.0,
+        "onset_mae_ms": 0.0
+      },
+      "prop_loss": {
+        "cases": 6,
+        "tp": 2,
+        "tn": 4,
+        "fp": 0,
+        "fn": 0,
+        "abstained": 0,
+        "errors": 0,
+        "coverage": 1.0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "end_to_end_recall": 1.0,
+        "false_positive_rate": 0.0,
+        "timed_hits": 2,
+        "onset_mae_frames": 0.0,
+        "onset_mae_ms": 0.0
+      },
+      "missing_payoff": {
+        "cases": 6,
+        "tp": 2,
+        "tn": 4,
+        "fp": 0,
+        "fn": 0,
+        "abstained": 0,
+        "errors": 0,
+        "coverage": 1.0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "end_to_end_recall": 1.0,
+        "false_positive_rate": 0.0,
+        "timed_hits": 2,
+        "onset_mae_frames": 0.0,
+        "onset_mae_ms": 0.0
+      },
+      "reaction_delay": {
+        "cases": 6,
+        "tp": 2,
+        "tn": 4,
+        "fp": 0,
+        "fn": 0,
+        "abstained": 0,
+        "errors": 0,
+        "coverage": 1.0,
+        "accuracy": 1.0,
+        "accuracy_all": 1.0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "end_to_end_recall": 1.0,
+        "false_positive_rate": 0.0,
+        "timed_hits": 2,
+        "onset_mae_frames": 0.0,
+        "onset_mae_ms": 0.0
+      }
+    },
+    "cost": {
+      "media_seconds": 192.0,
+      "render_seconds": 5.550803333942895,
+      "audit_seconds": 9.119074917020043,
+      "audit_seconds_per_video_minute": 2.8497109115687635,
+      "model_calls": 0,
+      "paid_api_calls": 0
+    },
+    "different_mp4s": 44,
+    "output": "output/Critic-V2/benchmark-02"
+  },
+  "films": {
+    "slice": {
+      "path": "output/Critic-V2/slice/report.json",
+      "delivery_sha256": "292d9f2d84628ecbe34698596474d21a2746b3215a77997d14adb2f24ee451b0",
+      "status": "review",
+      "fps": 30.0,
+      "frames": 270,
+      "pose_frames": 270,
+      "dimensions": {
+        "selected": 10,
+        "probes_run": 4,
+        "decided": 3
+      },
+      "intent_hash": "9f61035bd5d29e61fa044fd62da9a8ee27f70a0a72cc352e0437cadfa3c33df2",
+      "events": 14,
+      "relations": 7,
+      "first_frame": {
+        "lift": 27,
+        "stroke_one": 44,
+        "stroke_two": 83,
+        "flatten": 107,
+        "withdraw": 131,
+        "wait": 134,
+        "rebound": 154,
+        "settle": 155,
+        "eyes": 156,
+        "brows": 158,
+        "jaw": 160,
+        "body": 162,
+        "tail": 166,
+        "pop_mix": 154,
+        "rebound_sync": 154
+      },
+      "finding_types": [
+        "speech_alignment"
+      ],
+      "cost": {
+        "decode_s": 4.1447,
+        "elapsed_s": 4.2463,
+        "remote_calls": 0,
+        "asr": null
+      }
+    },
+    "ep03": {
+      "path": "output/Critic-V2/ep03/report.json",
+      "delivery_sha256": "09b3b851c144ded6154740f5c43b0f947dade5257c1b3b6cb09165edd79879fe",
+      "status": "review",
+      "fps": 24.0,
+      "frames": 1440,
+      "pose_frames": 1440,
+      "dimensions": {
+        "selected": 10,
+        "probes_run": 4,
+        "decided": 3
+      },
+      "intent_hash": "1f7e764acf70fc602650bae91713339979a6bfa901486fc9af76ad667ebb129b",
+      "events": 9,
+      "relations": 4,
+      "first_frame": {
+        "strain": 732,
+        "release": 750,
+        "outbound": 766,
+        "pause": 779,
+        "return": 791,
+        "arc": 799,
+        "cross": 809,
+        "track": 750,
+        "return_mix": 792,
+        "return_sync": 792
+      },
+      "finding_types": [
+        "asset_lock",
+        "floor_penetration",
+        "speech_alignment"
+      ],
+      "cost": {
+        "decode_s": 11.3406,
+        "elapsed_s": 11.5956,
+        "remote_calls": 0,
+        "asr": null
+      }
+    },
+    "ep04": {
+      "path": "output/Critic-V2/ep04/report.json",
+      "delivery_sha256": "594ecac1f543aed61b45e2aabd3f7b358e3e0b62ef6f5b3a824cf23ba67095b7",
+      "status": "review",
+      "fps": 24.0,
+      "frames": 1440,
+      "pose_frames": 1440,
+      "dimensions": {
+        "selected": 10,
+        "probes_run": 4,
+        "decided": 3
+      },
+      "intent_hash": "c8e5fffb8dd78413911c88cfd89ad777de5d19752d997055999267e8ab0c478b",
+      "events": 16,
+      "relations": 8,
+      "first_frame": {
+        "guest_wink": 1182,
+        "copy_wink": 1191,
+        "guest_left": 1203,
+        "copy_left": 1212,
+        "guest_right": 1224,
+        "copy_right": 1233,
+        "takeoff": 1277,
+        "jump": 1291,
+        "hover": 1302,
+        "drop": 1358,
+        "land": 1365,
+        "bulb": 1365,
+        "print_tail": 1368,
+        "print_head": 1368,
+        "print_owl": 1368,
+        "landing_mix": 1365,
+        "land_sync": 1365
+      },
+      "finding_types": [
+        "asset_lock",
+        "speech_alignment"
+      ],
+      "cost": {
+        "decode_s": 14.6292,
+        "elapsed_s": 15.0902,
+        "remote_calls": 0,
+        "asr": null
+      }
+    }
+  },
+  "voice": {
+    "original": {
+      "path": "output/Critic-V2/voice-final/original/report.json",
+      "sha256": "5240b865bbd96ec289abf98795ee7888a2cd134c930be5712704a5f0d02e9c76",
+      "status": "blocked",
+      "cost": {
+        "decode_s": 12.5375,
+        "elapsed_s": 16.7461,
+        "remote_calls": 0,
+        "asr": "base"
+      },
+      "alerts": [
+        "duration",
+        "speech_window",
+        "subtitle_timing"
+      ],
+      "asr_ratio": 0.9683257918552036
+    },
+    "wrong": {
+      "path": "output/Critic-V2/voice-final/wrong/report.json",
+      "sha256": "26c29e9bb5fd6b9703e3cba152f2a61c54cf4332bc5145a6e397d2638e7e5758",
+      "status": "blocked",
+      "cost": {
+        "decode_s": 12.1278,
+        "elapsed_s": 15.663,
+        "remote_calls": 0,
+        "asr": "base"
+      },
+      "alerts": [
+        "duration",
+        "speech_alignment",
+        "speech_window",
+        "subtitle_timing"
+      ],
+      "asr_ratio": 0.07158836689038031
+    },
+    "drop": {
+      "path": "output/Critic-V2/voice-final/drop/report.json",
+      "sha256": "38a8ed0d018c4301b2bc8f41a623356166d18d6d8bc17e40f436e04cd49552ef",
+      "status": "blocked",
+      "cost": {
+        "decode_s": 12.0523,
+        "elapsed_s": 12.1554,
+        "remote_calls": 0,
+        "asr": "base"
+      },
+      "alerts": [
+        "duration",
+        "missing_audio",
+        "subtitle_timing"
+      ],
+      "asr_ratio": null
+    },
+    "quiet": {
+      "path": "output/Critic-V2/voice-final/quiet/report.json",
+      "sha256": "00538d72becfcbfc69abfaeb3d741df3f0bbd789b35ef012f532579f44fa8542",
+      "status": "blocked",
+      "cost": {
+        "decode_s": 12.147,
+        "elapsed_s": 12.2466,
+        "remote_calls": 0,
+        "asr": "base"
+      },
+      "alerts": [
+        "duration",
+        "silent_track",
+        "speech_alignment",
+        "subtitle_timing"
+      ],
+      "asr_ratio": null
+    }
+  },
+  "repair": {
+    "runs": [
+      {
+        "path": "output/Critic-V2/ep03-repair-01/attempts.json",
+        "seconds": 121.613,
+        "renderer": {
+          "rendered_frames": 1,
+          "reused_frames": 1439,
+          "spans": [
+            [
+              800,
+              801
+            ]
+          ],
+          "legacy_gate": "pass",
+          "source_sha256": "09b3b851c144ded6154740f5c43b0f947dade5257c1b3b6cb09165edd79879fe",
+          "rendered_sha256": "7eeb89b16e9998b8695a403ab35610917aecddad5eac54c6c09656eb26b43a68"
+        }
+      },
+      {
+        "path": "output/Critic-V2/ep03-repair-02/attempts.json",
+        "seconds": 145.797,
+        "renderer": {
+          "rendered_frames": 1,
+          "reused_frames": 1439,
+          "spans": [
+            [
+              800,
+              801
+            ]
+          ],
+          "legacy_gate": "pass",
+          "source_sha256": "09b3b851c144ded6154740f5c43b0f947dade5257c1b3b6cb09165edd79879fe",
+          "rendered_sha256": "7eeb89b16e9998b8695a403ab35610917aecddad5eac54c6c09656eb26b43a68"
+        }
+      }
+    ],
+    "recheck": {
+      "repair_verified": true,
+      "reasons": [],
+      "before_sha256": "ef97759475f44508937d3c11724a79c3b3e86a5fa5d674b23e7322729c3ff8ed",
+      "candidate_sha256": "7eeb89b16e9998b8695a403ab35610917aecddad5eac54c6c09656eb26b43a68",
+      "candidate_status": "review",
+      "unresolved": [
+        "character_01edcb9dd45d62a4",
+        "action_2e8895541140d811",
+        "semantic_8b4c2fc06a156225"
+      ],
+      "master_unchanged": true,
+      "same_candidate": true
+    },
+    "reference_probe": {
+      "sha256": "09b3b851c144ded6154740f5c43b0f947dade5257c1b3b6cb09165edd79879fe",
+      "max_mae": 0.42978395061728397,
+      "threshold": 12
+    },
+    "comparison_image": "output/Critic-V2/ep03-repair-02/frames.png"
+  }
+}

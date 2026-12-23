@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import math
 
+from vagent.motions import LABELS as PULSE_MOVES, side_pose
+
 from .mocap import BUNDLED_CLIPS, load_mocap_pose
 from .walker import STAND, with_idle_life
 
@@ -554,6 +556,9 @@ def _make_lazy_mocap(clip_name: str):
     _pose.__name__ = clip_name
     return _pose
 
+
+for _move in PULSE_MOVES:
+    POSES[_move] = side_pose(_move)
 
 for _clip in BUNDLED_CLIPS:
     POSES[_clip] = _make_lazy_mocap(_clip)

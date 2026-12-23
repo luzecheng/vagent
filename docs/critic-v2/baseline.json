@@ -1,0 +1,489 @@
+{
+  "captured_local_date": "2026-12-18",
+  "head": "305fd34c85af6d105acbebc3b7051b167bc11369",
+  "tree": "working tree including preexisting uncommitted files",
+  "source_sha256": {
+    "src/vagent/qa/critic.py": "cf0799407f383b9cc4f4cfdbab74b8d56f813c70167b87639427323c84d63f47",
+    "src/vagent/qa/semantic.py": "847d487acb68b5a0fe38b176c4e4def1165387e17f73b0a44c5a36d48d8e15fb",
+    "src/vagent/qa/eval.py": "2bdd5214fffacf73f66a7e0b651241a6b452a1fa98a8b4f0a75c448102f77d8e",
+    "src/vagent/qa/checks.py": "d4613cbf9f89be56b9cd2c0321528d595fd2c813725043168d16499d09451745",
+    "src/vagent/animation/v2/critic.py": "4b85f602b34f7144168bbfcff71947a9e68ac36b31fae4519b7b542da7840324",
+    "src/vagent/animation/cinema_ep3/checks.py": "8bee654f7a79fbbb78ec873386bb120bc35c6041cf3ff905d99dbf78039c7c52",
+    "src/vagent/animation/cinema_ep4/checks.py": "cd3964aa3b6d83d26b60cb48ad008563a4e867065c0df04811109829976aebea",
+    "src/vagent/animation/cinema_v3/workflow.py": "afd9d02a0a16bcf2d2fffabf6909522d0f48089f719c7400580174e6d60e9f2a",
+    "src/vagent/episode/check.py": "de20ebd12c7214cdbd5b6da97f44ee11c421317c9ee02eae02c9d8304180227b",
+    "src/vagent/cli.py": "d7f760ecc0d55477cca8d8476faee8f3a18b4c283a8f850b947bd6ed17960a76",
+    "tests/fixtures/semantic_eval_robot2026.json": "63721fd14cd350621a25c7c634ead501642b022ef2a07b65386cc82fa85dc3a3"
+  },
+  "environment": {
+    "python": "3.11.8",
+    "ffmpeg": "9.1",
+    "model_calls": 0,
+    "paid_api_calls": 0,
+    "env_loader": "cli.load_env_file disabled for tests"
+  },
+  "suites": [
+    {
+      "name": "qa",
+      "paths": [
+        "tests/test_quality_critic.py",
+        "tests/test_semantic_critic.py",
+        "tests/test_aesthetic_critic.py",
+        "tests/test_fast_screen.py",
+        "tests/test_episode_check.py",
+        "tests/test_episode_audio_repair.py",
+        "tests/test_qa_look_ab_and_sfx.py",
+        "tests/test_antigravity_review.py"
+      ],
+      "summary": "123 passed in 3.48s"
+    },
+    {
+      "name": "anim",
+      "paths": [
+        "tests/test_animation_v2_assets.py",
+        "tests/test_animation_v2_cache.py",
+        "tests/test_animation_v2_checks.py",
+        "tests/test_animation_v2_contact.py",
+        "tests/test_animation_v2_editable.py",
+        "tests/test_animation_v2_episode.py",
+        "tests/test_animation_v2_film.py",
+        "tests/test_animation_v2_performance.py",
+        "tests/test_animation_v2_physics.py",
+        "tests/test_animation_v2_release.py",
+        "tests/test_animation_v2_reviewer.py",
+        "tests/test_animation_v2_story.py",
+        "tests/test_animation_v2_timing.py",
+        "tests/test_animation_v2_visitors.py",
+        "tests/test_animation_v2_workflow.py",
+        "tests/test_cinema_ep2_film.py",
+        "tests/test_cinema_ep2_music.py",
+        "tests/test_cinema_ep4.py",
+        "tests/test_cinema_v31_action.py",
+        "tests/test_cinema_v3_atmosphere.py",
+        "tests/test_cinema_v3_delivery.py",
+        "tests/test_cinema_v3_finish.py",
+        "tests/test_cinema_v3_project.py",
+        "tests/test_cinema_v3_score.py",
+        "tests/test_curly_full_project.py",
+        "tests/test_curly_pilot.py",
+        "tests/test_curly_project.py",
+        "tests/test_curly_score60.py",
+        "tests/test_curly_sound.py",
+        "tests/test_ep2_screening.py",
+        "tests/test_ep3_mo.py",
+        "tests/test_ep3_music.py",
+        "tests/test_ep4_music.py",
+        "tests/test_ep4_owl.py",
+        "tests/test_ep4_seat_check.py"
+      ],
+      "summary": "258 passed in 67.90s (0:01:07)"
+    }
+  ],
+  "interpretation": "Observations from existing functions, not a labeled accuracy benchmark. No deployment or production rewrite. See README.md for inputs and limitations.",
+  "voiced_control": "2026-12-14_十年后他还记得你/robot2_portrait.mp4",
+  "other_audio": "2026-12-14_人生有两个重要的成长方向/robot2_portrait.mp4",
+  "audio_variants": [
+    {
+      "case": "original",
+      "language": "zh",
+      "duration": "62.066667",
+      "video_hash": "SHA256=0c201be269448478da4bbf02c901d264c522f64f23eb1c58a20f5752b8ca2e9e",
+      "mono_peak": 0.9184196591377258,
+      "secs": 3.425,
+      "shots": 15,
+      "judgments": {
+        "unknown": 15
+      },
+      "mix": false,
+      "findings": {
+        "audio_video_duration_verified": 1,
+        "subtitle_timing_verified": 1,
+        "visual_repetition_needs_review": 20
+      }
+    },
+    {
+      "case": "drop",
+      "language": "zh",
+      "duration": "62.066667",
+      "video_hash": "SHA256=0c201be269448478da4bbf02c901d264c522f64f23eb1c58a20f5752b8ca2e9e",
+      "mono_peak": null,
+      "secs": 3.354,
+      "shots": 15,
+      "judgments": {
+        "unknown": 15
+      },
+      "mix": false,
+      "findings": {
+        "audio_video_duration_verified": 1,
+        "audio_verified": 1,
+        "subtitle_timing_verified": 1,
+        "visual_repetition_needs_review": 20
+      }
+    },
+    {
+      "case": "quiet",
+      "language": "zh",
+      "duration": "62.066667",
+      "video_hash": "SHA256=0c201be269448478da4bbf02c901d264c522f64f23eb1c58a20f5752b8ca2e9e",
+      "mono_peak": 0.0,
+      "secs": 3.94,
+      "shots": 15,
+      "judgments": {
+        "unknown": 15
+      },
+      "mix": false,
+      "findings": {
+        "audio_video_duration_verified": 1,
+        "subtitle_timing_verified": 1,
+        "visual_repetition_needs_review": 20
+      }
+    },
+    {
+      "case": "wrong",
+      "language": "zh",
+      "duration": "62.066667",
+      "video_hash": "SHA256=0c201be269448478da4bbf02c901d264c522f64f23eb1c58a20f5752b8ca2e9e",
+      "mono_peak": 0.8999490737915039,
+      "secs": 3.36,
+      "shots": 15,
+      "judgments": {
+        "unknown": 15
+      },
+      "mix": false,
+      "findings": {
+        "audio_video_duration_verified": 1,
+        "subtitle_timing_verified": 1,
+        "visual_repetition_needs_review": 20
+      }
+    }
+  ],
+  "animation": [
+    {
+      "video": "animation_v2_optimized_9s.mp4",
+      "seconds": 1.023,
+      "frames": 270,
+      "rig": 270,
+      "unmeasured": 0,
+      "jumps": 0,
+      "flags": [],
+      "review": 11,
+      "sha256": "292d9f2d84628ecbe34698596474d21a2746b3215a77997d14adb2f24ee451b0"
+    },
+    {
+      "video": "animation_v2_optimized_60s.mp4",
+      "seconds": 4.171,
+      "frames": 1800,
+      "rig": 765,
+      "unmeasured": 1035,
+      "jumps": 15,
+      "flags": [
+        [
+          "frame_jump",
+          "needs_review",
+          23.8667
+        ]
+      ],
+      "review": 11,
+      "sha256": "6ab223efe1e56f30ff01c29348ff3b2cd2b569a0935c193727073e225524f4eb"
+    },
+    {
+      "video": "animation_v2_episode02.mp4",
+      "seconds": 0.738,
+      "frames": 240,
+      "rig": 240,
+      "unmeasured": 0,
+      "jumps": 0,
+      "flags": [],
+      "review": 11,
+      "sha256": "4d090c50e60260f7dc374a6ffc10572ffc29b48d9765dbfa157b6531d67b42d1"
+    },
+    {
+      "episode": 2,
+      "project": "Curly-Cinema-E02",
+      "frames": 1440,
+      "fps": 24,
+      "shots": 33,
+      "sha256": "e6f762b5a9ad4381f7b6205c2573a38a0600a0a69855528996e8204666453fde",
+      "matched_hash": true,
+      "critic_error": "FileNotFoundError: storyboard.json",
+      "verify": "pass",
+      "seconds": 4.095
+    },
+    {
+      "episode": 3,
+      "project": "Curly-Cinema-E03",
+      "frames": 1440,
+      "fps": 24,
+      "shots": 44,
+      "sha256": "09b3b851c144ded6154740f5c43b0f947dade5257c1b3b6cb09165edd79879fe",
+      "matched_hash": true,
+      "critic_error": "FileNotFoundError: storyboard.json",
+      "verify": "pass",
+      "seconds": 3.941
+    },
+    {
+      "episode": 4,
+      "project": "Curly-Cinema-E04-Seat",
+      "frames": 1440,
+      "fps": 24,
+      "shots": 45,
+      "sha256": "594ecac1f543aed61b45e2aabd3f7b358e3e0b62ef6f5b3a824cf23ba67095b7",
+      "matched_hash": true,
+      "critic_error": "FileNotFoundError: storyboard.json",
+      "verify": "pass",
+      "seconds": 4.295
+    },
+    {
+      "episode": 5,
+      "project": "Curly-Cinema-E05-3D",
+      "frames": 2400,
+      "fps": 24,
+      "shots": 64,
+      "sha256": "847812536f5887557eeab0f3f9fa64083b56644456360c9b57b53891432f584e",
+      "matched_hash": true,
+      "critic_error": "FileNotFoundError: storyboard.json",
+      "ep3_adapter_rejection": "Use the original episode cut and format"
+    }
+  ],
+  "seconds_unit": "Single elapsed wall-clock invocation, excluding imports, fixture generation and outer hashing, no model inference. EP05 only hash checked.",
+  "probes": {
+    "legacy_performance_only": [
+      {
+        "ep": 3,
+        "probe": "unchanged",
+        "pose_rows_changed": 0,
+        "result": "pass"
+      },
+      {
+        "ep": 3,
+        "probe": "freeze_rebound",
+        "pose_rows_changed": 27,
+        "result": "pass"
+      },
+      {
+        "ep": 4,
+        "probe": "unchanged",
+        "pose_rows_changed": 0,
+        "result": "pass"
+      },
+      {
+        "ep": 4,
+        "probe": "prior_rolling_stool_readback",
+        "pose_rows_changed": 0,
+        "result": "Missing or failed rolling stool contact check"
+      },
+      {
+        "ep": 4,
+        "probe": "remove_echo",
+        "pose_rows_changed": 1,
+        "result": "Missed echo at 1182"
+      },
+      {
+        "ep": 4,
+        "probe": "teleport_fall",
+        "pose_rows_changed": 11,
+        "result": "pass"
+      },
+      {
+        "ep": 4,
+        "probe": "bulb_offscreen",
+        "pose_rows_changed": 1440,
+        "result": "pass"
+      },
+      {
+        "ep": 4,
+        "probe": "erase_blinks",
+        "pose_rows_changed": 72,
+        "result": "pass"
+      }
+    ],
+    "seat_history": {
+      "before": {
+        "warning_frames": 206,
+        "frames": 1440,
+        "threshold_mm": 2.0,
+        "ranges": [
+          [
+            472,
+            673
+          ],
+          [
+            1033,
+            1036
+          ]
+        ],
+        "max_penetration_mm": 97.104
+      },
+      "current": {
+        "warning_frames": 0,
+        "frames": 1440,
+        "threshold_mm": 2.0,
+        "ranges": [],
+        "max_penetration_mm": 0.0
+      },
+      "cut_proof": {
+        "master": "594ecac1f543aed61b45e2aabd3f7b358e3e0b62ef6f5b3a824cf23ba67095b7",
+        "ab": "b90bfd860553a68ca566ef817048504117dbea00bdd457416aea5e56a0d077f6",
+        "unchanged_plates": 1187,
+        "new_plates": 253,
+        "audio_identical": true,
+        "frames": 1440,
+        "split_frames": 288,
+        "split_mean_error_max_rgb_255": [
+          1.032,
+          1.017
+        ]
+      },
+      "repaint_ranges_half_open": [
+        [
+          456,
+          680
+        ],
+        [
+          1019,
+          1048
+        ]
+      ],
+      "ranges_convention": "before/current inclusive. Repaint ranges half-open.",
+      "historical_only": true
+    },
+    "language": [
+      {
+        "board": "70c0bdb0e49c",
+        "timeline": "f48318297250",
+        "n": 6,
+        "disagree": 6,
+        "chinese": 0,
+        "same_en": 6
+      },
+      {
+        "board": "7aee5dd302b3",
+        "timeline": "3f0f9eadc9b0",
+        "n": 18,
+        "disagree": 18,
+        "chinese": 18,
+        "same_en": 18
+      },
+      {
+        "board": "64e4ea06e74f",
+        "timeline": "b3ce9efc365f",
+        "n": 20,
+        "disagree": 20,
+        "chinese": 20,
+        "same_en": 20
+      },
+      {
+        "board": "4ae36fda26be",
+        "timeline": "e63b61dd4682",
+        "n": 15,
+        "disagree": 15,
+        "chinese": 15,
+        "same_en": 15
+      },
+      {
+        "board": "af7b89af516d",
+        "timeline": "422126d7e735",
+        "n": 5,
+        "disagree": 5,
+        "chinese": 5,
+        "same_en": 5
+      },
+      {
+        "board": "1498dc2f1cfc",
+        "timeline": "36e9270134db",
+        "n": 9,
+        "disagree": 9,
+        "chinese": 9,
+        "same_en": 9
+      }
+    ],
+    "label_flip": [
+      {
+        "schema_version": "v0.3-eval",
+        "report_video": null,
+        "dataset": null,
+        "render_semantics": {
+          "cases": 1,
+          "scored": 1,
+          "abstained": 0,
+          "coverage": 1.0,
+          "accuracy_on_scored": 1.0,
+          "false_positive": null,
+          "false_negative": null
+        },
+        "design_semantics": {
+          "cases": 1,
+          "accuracy": 0.0,
+          "false_positive": 1,
+          "false_negative": 0
+        },
+        "repetition_alerts": {
+          "cases": 0,
+          "false_positive": 0,
+          "false_negative": 0,
+          "rows": []
+        },
+        "case_results": [
+          {
+            "case": "shot-1",
+            "shot_id": 1,
+            "expected_render": "aligned",
+            "predicted_render": "aligned",
+            "expected_design": "mismatch",
+            "predicted_design": "aligned",
+            "note": ""
+          }
+        ],
+        "limitations": [
+          "render_semantics 的 0% coverage 是主动 abstain，不是 0% 准确率。",
+          "样本来自单一夜景机器人风格视频，不能代表其他风格、镜头和真实摄影素材。",
+          "重复画面标签只覆盖少量抽样对，不能估计全片漏报率。"
+        ]
+      },
+      {
+        "schema_version": "v0.3-eval",
+        "report_video": null,
+        "dataset": null,
+        "render_semantics": {
+          "cases": 1,
+          "scored": 1,
+          "abstained": 0,
+          "coverage": 1.0,
+          "accuracy_on_scored": 1.0,
+          "false_positive": null,
+          "false_negative": null
+        },
+        "design_semantics": {
+          "cases": 1,
+          "accuracy": 0.0,
+          "false_positive": 1,
+          "false_negative": 0
+        },
+        "repetition_alerts": {
+          "cases": 0,
+          "false_positive": 0,
+          "false_negative": 0,
+          "rows": []
+        },
+        "case_results": [
+          {
+            "case": "shot-1",
+            "shot_id": 1,
+            "expected_render": "mismatch",
+            "predicted_render": "mismatch",
+            "expected_design": "mismatch",
+            "predicted_design": "aligned",
+            "note": ""
+          }
+        ],
+        "limitations": [
+          "render_semantics 的 0% coverage 是主动 abstain，不是 0% 准确率。",
+          "样本来自单一夜景机器人风格视频，不能代表其他风格、镜头和真实摄影素材。",
+          "重复画面标签只覆盖少量抽样对，不能估计全片漏报率。"
+        ]
+      }
+    ],
+    "id_collision": 1,
+    "audio_only_exception": "AttributeError"
+  }
+}

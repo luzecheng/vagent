@@ -100,6 +100,12 @@ def init(path):
     (root / "build").mkdir(parents=True, exist_ok=True)
     with (root / "animation.json").open("x") as out:
         json.dump(plan(), out, ensure_ascii=False, indent=2)
+    from vagent.qa.motion_review import prepare
+
+    template = Path(__file__).with_name("interaction_plan.json")
+    with (root / template.name).open("xb") as out:
+        out.write(template.read_bytes())
+    prepare(root)
     (root / "script_zh.txt").write_text("\n".join(f"{t:06.3f}  {s}" for t, i, s in SHOTS))
 
 

@@ -48,10 +48,18 @@
 在项目根目录执行。下面是新工程命令示例，实际制作时选择一条。已有季档案时，《荒野之心》优先用 `adventure`，编号分镜需要预先写好。
 
 ```bash
-.venv/bin/vagent animation series curly --episode 6 --title '本集短标题' --out output/Animation-Studio/Curly-S01E06
+.venv/bin/vagent animation series curly --episode 6 --title '本集短标题' --out output/Animation-Studio/Curly-S01E06 --mood '午后斜射暖窗光、冷色天光补光、柔和浅景深'
 .venv/bin/vagent animation series curly --episode 6 --mode story --out output/Animation-Studio/Curly-S01E06-Story
-.venv/bin/vagent animation adventure examples/animation/wildheart/season.json --episode 1 --out output/Animation-Studio/WildHeart-Study
+.venv/bin/vagent animation adventure examples/animation/wildheart/season.json --episode 1 --out output/Animation-Studio/WildHeart-Study --mood '清晨薄雾冷天光、树隙金橙逆光、f/1.8 浅景深'
 ```
+
+0. **新场景/新剧集定调（Look-Dev，强烈建议在手工调灯前先做）**：灯光很难靠纯文字描述到位。开新场景或换氛围时，先生成或指定一张氛围参考图 `build/lookdev/mood_ref.png`（**仅作布光参考，绝不加载为 3D 贴图拉伸**），再让 Blender 严格对照它的**光向、色温、景深**调光并输出左右对照图 `build/lookdev/compare.jpg`：
+   ```bash
+   .venv/bin/vagent animation lookdev PROJECT --mood '氛围描述' --render-compare --rounds 2 --activate
+   # 或已有参考图：
+   .venv/bin/vagent animation lookdev PROJECT --ref mood.png --render-compare --rounds 2 --activate --write-blend
+   ```
+   核对 `compare.jpg` 左右两半的主光方向、暖冷色温对比和景深虚化一致后，加 `--activate` 激活，后续预览和正式渲染都会自动套用该布光规格。
 
 1. 编辑 `animation.json`。用 `adventure` 建立的横屏工程把台词留在 `animation.json`，实际切镜编辑 `cinema.json`。`premise` 写一句话，`duration` 和 `start` 为秒，第一镜从 0 开始。每镜填写唯一 `id`、阶段 `beat`、可见动作 `text`、结果 `result`，第二镜起填写 `bridge` 说明怎样接住上一镜。`prompt` 是创作提示。四个阶段可各自扩成多镜，镜号和起点必须不同。荒野慢镜标 `motion` 为 `quiet`，快速动作不加这一标记。
 2. 卷卷先做[整集创作评审](curly-editorial.md)。拿两个不同的决定或结局做比较，逐集运行 `animation editorial PROJECT --ai`。待复审或退回时，先改稿或独立复核。通过后再做粗动画。在本集工程装配角色、置景、相机、动画曲线与物理缓存，保存 `scene.blend`。从第 1 帧到 `round(duration × fps)`。使用打包资产，外置水体缓存放在 `build/*.pc2`。渲染器读取已装配场景，应用系列摄影参数，保留已有灯和机位，缺失时才安装基准灯组或机位。造型、特技和专属合成需由本集制作。程序不会从一句话生成角色表演。
@@ -63,6 +71,8 @@ project=output/Animation-Studio/Curly-S01E06
 .venv/bin/vagent animation preview "$project"
 ```
 
+   中断后重跑原命令会自动复用已校验的底片。改动作或机位时，按[续渲和镜头返修指南](series-cache.md)处理局部变更，也可查看作品库缓存和可用空间。
+
 4. 看 `build/series/preview.mp4` 的 640×360 静音预演。重做后再看。通过后用 `animation direction "$project" --review "实际看到的转折、笑点或行为变化"` 留下具体审看记录。卷卷还须由审片代理用 `animation editorial "$project" --stage preview` 提交带帧号的整集观察。改分镜、场景、PC2 缓存或替换预演文件会使原记录失效。只有实际看过才记录。
-5. 准备和总帧数等长的 48 kHz 双声道 `build/mix.wav`，执行 `.venv/bin/vagent animation render "$project"`。检查 `build/series/candidate.mp4` 的动作、表演和声音。声明动作实测却缺少证据时，检查 `build/motion_candidate.mp4` 和同名报告，测量通过再验收。
-6. 审片候选保留给本集后期。按参考版完成调色、闪光或天气层、字幕、封面和发布素材。核对最终 MP4、分镜和实测结果。卷卷在技术验收后用 `animation editorial "$project" --stage final` 提交最终画面和声音的审片记录，每集准备三平台发布文案。按[交付指南](animation-studio.md)归档并刷新作品库。渲染候选不会覆盖已有成片，也不触发上传。
+5. 准备和总帧数等长的 48 kHz 双声道 `build/mix.wav`，按[带声审片流程](video-review.md)执行 `.venv/bin/vagent video-review "$project" --stage preview --lang zh`，连续两轮通过后执行 `.venv/bin/vagent animation render "$project"`。检查 `build/series/candidate.mp4` 的动作、表演和声音。声明动作实测却缺少证据时，检查 `build/motion_candidate.mp4` 和同名报告，测量通过再验收。
+6. 审片候选保留给本集后期。按参考版完成调色、闪光或天气层、字幕、封面和发布素材。核对最终 MP4、分镜和实测结果。每种语言的最终带声 MP4 通过 `video-review` 双轮审片后才可交付。卷卷在技术验收后用 `animation editorial "$project" --stage final` 提交最终画面和声音的审片记录，每集准备三平台发布文案。按[交付指南](animation-studio.md)归档并刷新作品库。渲染候选不会覆盖已有成片，也不触发上传。

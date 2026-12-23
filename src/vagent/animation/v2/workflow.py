@@ -73,6 +73,9 @@ def prepare(root):
         preset(root, "direction.json"),
         preset(root, "performance.json"),
     )
+    from ...qa.motion_review import prepare as prepare_checks
+
+    prepare_checks(root, board.model_dump(mode="json"))
     save(root / "build/script-analysis.json", analysis)
     save(root / "build/board.json", board.model_dump())
     return root / "animation.json"
@@ -241,7 +244,7 @@ class Batch(BaseModel):
     jobs: list[BatchItem] = Field(min_length=1, max_length=256)
 
 
-def batch(path: Path, *, quick=False):
+def batch(path: Path, *, quick=False, on_release=None):
     """Process independently, persisting a journal after every success or failure."""
     path = path.resolve()
     try:
@@ -273,6 +276,23 @@ def batch(path: Path, *, quick=False):
             entry.update(status="failed", error=str(exc))
         records.append(entry)
         save(log, records)
+    errors = []
     if any(item["status"] == "failed" for item in records):
-        raise RuntimeError(f"One or more batch jobs failed. See {log}")
+        errors.append(f"One or more batch jobs failed. See {log}")
+    if on_release is not None:
+        # Archive only after the journal is durable. A delivery error must not mark a
+        # finished render as a failed job or cause another render of that film.
+        latest = {
+            (path.parent / row["folder"]).absolute(): row["status"]
+            for row in records
+            if not row["preview"] and row["phase"] in ("film", "all")
+        }
+        for folder, status in latest.items():
+            if status == "ok":
+                try:
+                    on_release(folder)
+                except (ValueError, RuntimeError, OSError) as exc:
+                    errors.append(f"Delivery failed for {folder}: {exc}")
+    if errors:
+        raise RuntimeError("\n".join(errors))
     return log

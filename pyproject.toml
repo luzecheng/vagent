@@ -25,7 +25,10 @@ antigravity-review = "vagent.antigravity_review:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"vagent.animation.metal" = ["example.json", "native/*.mm", "native/*.hpp", "native/*.metal"]
+"vagent.studio" = ["ui/*.html", "ui/*.css", "ui/*.js"]
 "vagent.render" = ["icons/*.svg", "icons/LICENSE"]
+"vagent.animation.cinema_ep3" = ["interaction_plan.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

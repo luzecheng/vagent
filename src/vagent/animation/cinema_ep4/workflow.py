@@ -166,6 +166,8 @@ def package(root, board):
         clip = read(root / "build/finale_11s.json")
         if clip["sha256"] != digest(root / "finale_11s.mp4") or clip["board"] != fingerprint(board):
             raise ValueError("Rebuild the excerpt before packing the current edit")
+    from ...qa.v2.prop_preflight import archive_files
+    files.extend(archive_files(root))
     paths = {key: root / key for key in files}
     for module in [HERE, HERE.parent / "cinema_v31"]:
         for file in sorted(module.glob("*.py")):
@@ -201,6 +203,8 @@ def package(root, board):
 
 
 def run(folder, phase, library=None):
+    from ...qa.v2.prop_preflight import gate
+
     root = Path(folder).resolve()
     with _lock(root):
         board = board_at(root)
@@ -212,8 +216,10 @@ def run(folder, phase, library=None):
         if phase != "compose":
             blend = bake(root, board, library)
             if phase == "bake":
+                gate(root, board, MASTER)
                 return blend
         validate(root, board)
+        gate(root, board, MASTER, preview=phase == "preview")
         build = root / "build"
         if not (build / "mix.wav").exists() or not (build / "sound.json").exists():
             from .music import build as mix

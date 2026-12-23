@@ -8,7 +8,19 @@
 
 显式选用机器人舞台时，讲解使用第一版《机器人如何学会做饭》的豆包「渊博小叔 2.0」。中文和英文使用同一音色和各自的语气指令。正式合成需要已登录的火山引擎 `speech-cli`，会将待合成的旁白文字和语气指令发给豆包。程序会先检查免费额度，无法确认额度充足时停止。使用 `--tts fast` 可在本地试听草稿，使用 `--draft` 可跳过语音合成。
 
+## VAgent Studio 导演工作台
+
+双击 [VAgent Studio.command](VAgent%20Studio.command)，或运行 `.venv/bin/vagent studio desk output --open`。在同一页面查看知识片、动画和双人对话。可以试放摄影方案、编辑单镜、连线、登记经验、对比版本和合成候选片。所有修订保存在项目的隐藏目录，保留原始分镜和影片。参阅[工作台、任务与 Agent 接口](docs/studio-desk.md)。
+
+## 机器人公共动作库
+
+湖边 3D 机器人默认[根据中英文讲稿和配音选择动作](docs/robot-motions.md#语义驱动讲解)。运行 `.venv/bin/vagent motion preview output/项目目录 --lang zh` 可以在渲染前检查每句话对应的手势和重音。
+
+[电光踏拍动作索引与使用方法](docs/robot-motions.md)收录了 16 个可复用的八拍动作。运行 `.venv/bin/vagent motion list` 查看动作，或用 `.venv/bin/vagent motion plan pulse_glide pulse_spin --bpm 120` 生成编舞。
+
 ## VAgent Animation Studio · 3D 动画工作室
+
+macOS 可选 [Metal 程序化动画](docs/metal-animation.md)。用 `vagent animation scaffold --engine metal --out output/Animation-Studio/MyStarCore --auto` 生成双镜头示例和预演，支持镜头级返修与断点续渲。
 
 [动画工作室](docs/animation-studio.md) 与机器人知识视频并列。给一篇中文或英文故事，生成可编辑的分镜、角色配音、字幕和全屏 3D 竖屏短片。安装完成后在 VAgent 根目录运行。
 

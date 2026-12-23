@@ -9,6 +9,8 @@ from .family import CHOICES, FamilyBoard, read_board
 
 def write_viewer(board: Board | FamilyBoard, folder: Path, times, movie=None):
     choices = CHOICES if isinstance(board, FamilyBoard) else ASSETS
+    if board.format == "vagent.wild/1":
+        from .wild import CHOICES as choices
     payload = json.dumps(
         dict(board=board.model_dump(), choices=choices, times=times, movie=movie.name if movie else None),
         ensure_ascii=False,
@@ -63,6 +65,10 @@ const keys={speaker:'声音',subject:'出镜',performer:'动作主体',action:'�
 if(board.format==='vagent.family/1'){
  delete keys.animal;delete keys.subject;delete keys.world;keys.concept='概念';
 }
+if(board.format==='vagent.wild/1'){
+ delete keys.animal; delete keys.subject; delete keys.performer;
+ Object.assign(names,{mother:'母狼',surge:'洪峰',drink:'俯身',chase:'追蝶',nuzzle:'依偎',wipe:'拭鼻',warn:'警告',fall:'树倒',howl:'呼唤',reveal:'揭晓',storm:'风暴',after:'雨后',memory:'回忆',overcast:'阴天',flood:'洪水',dusk:'暮色'});
+}
 const still=i=>'build/frame-'+String(i+2).padStart(4,'0')+'.jpg';
 let index=0;
 q('h1').textContent=board.title;
@@ -111,8 +117,10 @@ def library(root: Path):
     from html import escape
     from urllib.parse import quote
     import warnings
+    import subprocess
 
     from .publishing import FORMATS, SERIES, write_notes
+    from .metal import selected as metal_project
 
     path = root / "index.html"
     if path.is_symlink() or (path.exists() and not path.read_bytes().startswith(LIBRARY_MARK.encode())):
@@ -127,6 +135,11 @@ def library(root: Path):
             data = (folder / "build/board.json").read_bytes()
             doc = json.loads(data)
             kind = doc.get("format") if isinstance(doc, dict) else None
+            if metal_project(doc):
+                from .metal.viewer import gallery_card
+
+                cards.append(gallery_card(folder, doc))
+                continue
             if kind == "vagent.cinema.episode/1":
                 from .cinema_ep2.screening import ScreenBoard
                 board = ScreenBoard.model_validate(doc)
@@ -166,6 +179,17 @@ def library(root: Path):
                         break
             else:
                 link = f'<a href="{prefix}/{movie}">播放上版成片</a>'
+            if (folder / "motion_plan.json").is_file() or (folder / "build/motion_review.json").is_file():
+                from ..qa.motion_review import LABELS, write_checks
+
+                try:
+                    cut = json.loads((folder / "rendered.json").read_bytes())
+                    result = write_checks(folder, cut, movie=folder / movie, enforce=False)
+                    if result["checks"]:
+                        label = escape("动作" + LABELS[result["status"]])
+                        link += f'<a href="{prefix}/build/motion_review.md">{label}</a>'
+                except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                    warnings.warn(f"Cannot verify motion for {folder.name}: {exc}", stacklevel=2)
             notes = folder / "publish_notes.md"
             # Independently rendered episodes can reach the library without a Cinema hook.
             if not notes.exists() and kind in FORMATS and board.title.startswith(SERIES):

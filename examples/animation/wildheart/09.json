@@ -1,0 +1,193 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "寻找新家园",
+  "season": 1,
+  "episode": 9,
+  "title": "谁来带路",
+  "question": "优秀的领导者一定是最强大的人吗？",
+  "theme": "责任与领导力",
+  "hook": "灰风终于找到家人了吗？",
+  "shots": [
+    {
+      "text": "灰风终于明白，走在最前面，不一定就是真正的领导者。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "sad",
+      "camera": "pair",
+      "pause": 0.69,
+      "take_end": true
+    },
+    {
+      "text": "为了越过峡谷，四个伙伴开始商量新的计划。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "warm",
+      "camera": "wide",
+      "pause": 0.7,
+      "take_end": true
+    },
+    {
+      "text": "墨羽飞到空中，寻找合适的路线。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.68,
+      "take_end": true
+    },
+    {
+      "text": "雪角爬上高处，观察山坡是否稳定。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "brave",
+      "camera": "ridge",
+      "pause": 0.72,
+      "take_end": true
+    },
+    {
+      "text": "木牙查看倒下的树木和溪流。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "drink",
+      "mood": "alert",
+      "camera": "ridge",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "灰风则负责把伙伴们发现的信息汇集起来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "很快，它们发现了一条绕过峡谷的旧山路。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.73,
+      "take_end": true
+    },
+    {
+      "text": "不过，山路尽头有一条被暴雨冲开的狭窄水沟，一棵倒下的树正好横在两岸之间。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "ridge",
+      "pause": 0.72,
+      "take_end": true
+    },
+    {
+      "text": "雪角确认附近的石地稳定。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "brave",
+      "camera": "pair",
+      "pause": 0.6,
+      "take_end": true
+    },
+    {
+      "text": "木牙检查树干，发现它牢牢卡在两块巨石之间。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "drink",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.77,
+      "take_end": true
+    },
+    {
+      "text": "灰风没有催促大家，而是耐心等待每个伙伴做好准备。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.95,
+      "take_end": true
+    },
+    {
+      "text": "墨羽先飞过去，雪角随后轻巧地通过，灰风陪着行动较慢的木牙，最后抵达对岸。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "track",
+      "pause": 0.94,
+      "take_end": true
+    },
+    {
+      "text": "当它们终于站在山谷入口时，所有伙伴都欢呼起来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "nuzzle",
+      "mood": "joy",
+      "camera": "wide",
+      "pause": 0.74,
+      "take_end": true
+    },
+    {
+      "text": "灰风望着它们，心里第一次感受到了真正的力量。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "不是因为自己比别人更强，而是因为它们能够把各自的能力结合起来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "nuzzle",
+      "mood": "warm",
+      "camera": "wide",
+      "pause": 0.9,
+      "take_end": true
+    },
+    {
+      "text": "就在这时，远处传来几声熟悉的狼嚎。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "howl",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 1.35,
+      "take_end": true
+    },
+    {
+      "text": "灰风猛地抬起头。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.69,
+      "take_end": true
+    },
+    {
+      "text": "妈妈？",
+      "speaker": "ash",
+      "world": "after",
+      "action": "listen",
+      "mood": "sad",
+      "camera": "close",
+      "pause": 0.86,
+      "take_end": true
+    }
+  ]
+}

@@ -949,6 +949,7 @@ def run_autonomous_director(
             raise RuntimeError(f"未找到本次渲染的成片 {movie}")
         movies[lg] = movie
 
+    evolution = {}
     video_reviews: dict[str, dict[str, Any]] = {}
     # The parent review loop must rewatch a repaired render before it can be released.
     final_render = tts == "final" and os.environ.get("VAGENT_REVIEW_RENDER_ONLY") != "1"
@@ -977,6 +978,14 @@ def run_autonomous_director(
                 "md_path": vrep["md_path"],
             }
 
+    if final_render:
+        from ..studio.production import observe
+
+        for lg, movie in movies.items():
+            summary = observe(out_dir, movie, lg, allow_model=use_llm)
+            if summary:
+                evolution[lg] = summary
+
     # Series delivery waits for all languages in the queue.
     deliveries = []
     final_dir = out_dir
@@ -1003,6 +1012,7 @@ def run_autonomous_director(
         "manim_plans": manim_plans,
         "qa": qa_results,
         "video_review": video_reviews,
+        "evolution": evolution,
         "outputs": final_outputs,
         "deliveries": [str(p) for p in deliveries],
         "derivatives": deriv_summaries,

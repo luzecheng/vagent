@@ -203,6 +203,25 @@ def test_detect_black_water_frames_and_persistent_data_disabled(tmp_path: Path):
     assert "use_persistent = True" not in src
 
 
+def test_cover_artwork_handles_static_and_animated_titles(tmp_path, monkeypatch):
+    from robotfilm import fast_compose
+
+    commands = []
+    monkeypatch.setattr(fast_compose.subprocess, "run", lambda cmd, check: commands.append(cmd))
+    stage = tmp_path / "stage.mp4"
+    title = tmp_path / "title.mov"
+    title.touch()
+    cover = tmp_path / "cover.png"
+    fast_compose.extract_cover_artwork(stage, None, cover)
+    fast_compose.extract_cover_artwork(stage, {"path": title}, cover)
+    fast_compose.extract_cover_artwork(stage, {"path": title, "artwork_time": 1.25}, cover)
+    plain, still, animated = commands
+    assert plain.count("-i") == 1
+    assert still.count("-i") == 2 and "-ss" not in still
+    offset = animated.index("-ss")
+    assert animated[offset:offset+4] == ["-ss", "1.25", "-i", str(title)]
+
+
 def test_cycles_lakeside_manim_sky_overlay_defaults_clear_top_ui(tmp_path: Path):
     from robotfilm.manim_selector import prepare_sky_overlay
 

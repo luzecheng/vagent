@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>荒野之心</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#142642;color:#ffffed;font-family:"PingFang SC",sans-serif}
+canvas{display:block;filter:saturate(1.11) contrast(1.045)}#grade,#card,#end,#shade,#cc{position:fixed;z-index:2;inset:0;pointer-events:none}
+#grade{background:radial-gradient(ellipse 78% 62% at 50% 43%,transparent 32%,#09082320 72%,#080d2959),linear-gradient(0deg,#08172a9c,transparent 29%,transparent 82%,#13192a27)}
+#card,#end{text-align:center;top:6.3%;height:23%;text-shadow:0 .35vw .6vw #1920359c,0 .2vw 2.4vw #34233866}
+#meta,#tag{font-size:2.9vw;letter-spacing:.27em;font-weight:600;color:#ffdd98;display:flex;align-items:center;justify-content:center;gap:2.3vw}
+#meta:before,#meta:after{content:"";width:10vw;height:1px;background:#ffdd98}
+#name,#next{font-family:"Songti SC",serif;font-size:13.4vw;line-height:1.35;font-weight:900;letter-spacing:.072em}
+#ep{font-size:4.75vw;letter-spacing:.18em;font-weight:500;color:#ffe9bf}
+#end{top:66%;opacity:0}#next{font-size:5.55vw;letter-spacing:.02em;padding:.9em 5vw}
+#cc{top:auto;bottom:13.8%;text-align:center;font-size:4.72vw;line-height:1.4;font-weight:600;-webkit-text-stroke:.07vw #171821c9;text-shadow:0 .28vw .35vw #08091b,0 .15vw 1vw #060e23,0 .3vw 2vw #0f0a1788;letter-spacing:.015em}
+#shade{background:#08101e;opacity:0}
+</style>
+<body><div id="grade"></div><div id="card"><div id="meta">第一季　·　寻找新家园</div><div id="name"></div><div id="ep"></div></div><div id="end"><div id="tag">下一集</div><div id="next"></div></div><div id="cc"></div><div id="shade"></div>
+<script>window.addEventListener('error',e=>window.__bootError=e.message);window.addEventListener('unhandledrejection',e=>window.__bootError=String(e.reason))</script>
+<script type="importmap">{"imports":{"three":"/three_nm/three/build/three.module.js"}}</script>
+<script type="module" src="./play.js"></script></body></html>

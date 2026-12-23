@@ -134,6 +134,10 @@ def _frame(t, fps, label):
 
 def plan(board):
     """Validate dramatic order, shot handoffs and sample cadence, never score humor."""
+    from .metal import selected as is_metal
+    if is_metal(board):
+        from .metal import scene
+        return scene.plan(scene.validate(board))
     from .cinema_ep2.screening import ScreenBoard
 
     look = selected(board)

@@ -135,6 +135,10 @@ def _publish(root, board, frames, preview):
         report.update(result, renderer="Blender Cycles CPU", samples=1 if preview else board.samples,
                       mix_sha256=digest(wave), timeline=fingerprint(board.model_dump()),
                       project_sha256=digest(root/"AfterRain.blend"))
+        if not preview:
+            from ...qa.motion_review import write_checks
+
+            write_checks(root, board.model_dump(mode="json"), movie=stage/report["file"], candidate=report["file"])
         save(stage/("build/preview_review.json" if preview else "review.json"),report)
         for path in list((stage/"build").iterdir())+[stage/"shots.jpg",stage/"review.json",stage/report["file"]]:
             if path.is_file():
@@ -188,6 +192,8 @@ def run(folder, phase, *, library=None):
     if phase not in PHASES:
         raise ValueError(f"Unknown Cinema phase {phase}")
     root = Path(folder).resolve()
+    from ...qa.motion_review import prepare, check_project
+
     path = root/"animation.json"
     if phase != "init" and path.is_file():
         settings = _json(path)
@@ -196,6 +202,7 @@ def run(folder, phase, *, library=None):
         if not isinstance(settings, dict):
             raise ValueError("Expected a Cinema storyboard")
         edit = cinema_edit(root, settings)
+        fixed = None
         if edit.get("format") == FORMAT:
             if edit.get("production") == PRODUCTION:
                 if phase not in ("preview", "render"):
@@ -203,20 +210,38 @@ def run(folder, phase, *, library=None):
                 from ..series_render import produce
 
                 return produce(root, edit, preview=phase == "preview")
-        if isinstance(settings, dict) and settings.get("format") == "vagent.cinema.episode/1":
-            if settings.get("episode") == 4 and settings.get("production") == "cinema-3.1":
-                from ..cinema_ep4.workflow import run as wink
-                return wink(root, phase, library=library)
-            if settings.get("production") == "cinema-3.1":
-                from ..cinema_ep3.workflow import run as action_film
-                return action_film(root, phase, library=library)
-            from ..cinema_ep2.workflow import run as episode
-            return episode(root, phase)
+            # The fixed episodes have their own rig, timeline and publishing logic.
+            # Early E02 boards predate the episode field.
+            if edit is not settings or edit.get("series") not in (None, "卷卷照相馆"):
+                raise ValueError("独立导演工程，请使用本集制作说明，不能调用卷卷的固定剧集。")
+            ep, production = edit.get("episode"), edit.get("production")
+            if production is None and ep in (None, 2):
+                from ..cinema_ep2.story import plan
+                from ..cinema_ep2.workflow import run as fixed
+            elif production == "cinema-3.1" and ep == 3:
+                from ..cinema_ep3.story import plan
+                from ..cinema_ep3.workflow import run as fixed
+            elif production == "cinema-3.1" and ep == 4:
+                from ..cinema_ep4.story import plan
+                from ..cinema_ep4.workflow import run as fixed
+            else:
+                raise ValueError("独立导演工程，请按本集制作说明操作。新集请用 animation series。")
+            rows = edit.get("shots")
+            if (not isinstance(rows, list) or not all(isinstance(s, dict) for s in rows)
+                    or [s.get("id") for s in rows] != [s["id"] for s in plan()["shots"]]):
+                raise ValueError("Unknown Cinema episode. Use animation series for a new project.")
+        if phase in ("verify", "pack") and (root / "motion_plan.json").is_file():
+            check_project(root, strict=True)
+        elif phase not in ("verify", "pack"):
+            prepare(root, settings)
+        if fixed:
+            return fixed(root, phase, library=library) if production else fixed(root, phase)
     if phase=="init":
         if root.exists() and any(root.iterdir()):
             raise ValueError("Use an empty directory for a new project")
         root.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(TEMPLATE, path)
+        prepare(root)
         return path
     if phase=="verify":
         with _lock(root):
@@ -239,6 +264,8 @@ def run(folder, phase, *, library=None):
                 raise ValueError("Scene changed. Render before composing.")
             source = Path(library).resolve() if library else DEFAULT_LIBRARY
             current = _bake(root,board,source)
+        from ...qa.v2.prop_preflight import gate
+        gate(root, _json(path), "AfterRain.blend", preview=phase == "preview")
         if phase=="bake":
             return root/"AfterRain.blend"
         preview = phase=="preview"

@@ -77,6 +77,7 @@ Invoke `.venv/bin/vagent` and `.venv/bin/python` as clean standalone commands (n
    .venv/bin/vagent route <folder> --lang zh --check-tools
    ```
    - Read exact timestamps from `timeline.json` / `timeline_en.json` and author `robot2/manim_sky_zh.py` and `robot2/manim_sky_en.py` (or use `vagent.episode.director.generate_manim_sky_script` and refine). Preserve authored scripts.
+   - Cycles presenter auto-directs gestures from narration & prosody (`auto_motion` on by default). Preview with `.venv/bin/vagent motion preview <folder> --lang zh`. For requested robot dances, see [Pulse Steps](../../../docs/robot-motions.md) (`vagent motion list` / `vagent motion plan`).
    - Optional editorial plugins in `beats.py`: `EVIDENCE_CARDS` (Vox-style grounded excerpts) and `HERO_BROLL` (2.5–5.0s zero-text GenAI hook slots, max 2/episode).
 
 4. **Pre-Render QA Frames & Final Render**:

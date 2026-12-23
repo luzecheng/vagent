@@ -54,4 +54,7 @@ if __name__=='__main__':
     import sys
     root=Path(sys.argv[1])
     (root/'animation.json').write_text(json.dumps(plan(),ensure_ascii=False,indent=2)+'\n')
+    from vagent.qa.motion_review import prepare
+
+    prepare(root)
     (root/'script_zh.txt').write_text('\n'.join(f'{t:06.3f}  {s}' for t,i,s in EDL))

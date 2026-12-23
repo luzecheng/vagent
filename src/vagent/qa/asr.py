@@ -34,14 +34,16 @@ def transcribe(audio: np.ndarray, sr: int, lang: str, size: str = ASR_MODEL) -> 
     return "".join(s.text for s in segments).strip()
 
 
-COMPARE_REV = 6  # bump when normalise / error_rate / phonetic check change
+COMPARE_REV = 7  # bump when normalise / error_rate / phonetic check change
 ZH_DIGITS = str.maketrans("0123456789", "零一二三四五六七八九")
 # characters that sound the same: Whisper picks one of them at random, so they compare equal
 ZH_HOMOPHONES = str.maketrans("她它祂地得", "他他他的的")
+ZH_PHONETIC_HOMOPHONES = str.maketrans("她它祂", "他他他")
+ZH_PARTICLES = frozenset("的地得")
 ZH_HAN_CHAR = re.compile(r"[\u4e00-\u9fff]")
 
 
-def normalise(text: str, lang: str) -> str:
+def normalise(text: str, lang: str, *, fold_particles: bool = True) -> str:
     text = PUNCT.sub("", text)
     if lang == "zh":
         try:
@@ -51,7 +53,8 @@ def normalise(text: str, lang: str) -> str:
         except ImportError:
             pass
         # digits and Chinese numerals compare equal digit for digit (Whisper writes "一九八二年" as "1982年")
-        text = text.translate(ZH_DIGITS).translate(ZH_HOMOPHONES)
+        table = ZH_HOMOPHONES if fold_particles else ZH_PHONETIC_HOMOPHONES
+        text = text.translate(ZH_DIGITS).translate(table)
     return text.lower()
 
 
@@ -93,7 +96,8 @@ def _zh_phonetic_units(text: str) -> list[tuple[str, str]]:
     from ..script.parse import spoken_text
 
     # Normalize digits/percents on BOTH reference and hypothesis so "10%" == "百分之十" and "30年" == "三十年".
-    expanded = normalise(spoken_text(text, "zh"), "zh")
+    # Keep 地/得 intact so pypinyin resolves content-word readings (e.g. 地规 -> di gui, 地球 -> di qiu).
+    expanded = normalise(spoken_text(text, "zh"), "zh", fold_particles=False)
     if not expanded:
         return []
     try:
@@ -116,9 +120,16 @@ def _zh_phonetic_units(text: str) -> list[tuple[str, str]]:
     return units
 
 
+def _zh_particle_equiv(ref_unit: tuple[str, str], hyp_unit: tuple[str, str]) -> bool:
+    """Whisper freely swaps structural particles 的/地/得; allow de/di equivalence when both chars are particles."""
+    rc, rp = ref_unit
+    hc, hp = hyp_unit
+    return rc in ZH_PARTICLES and hc in ZH_PARTICLES and rp in ("de", "di") and hp in ("de", "di")
+
+
 def phonetic_mismatches(reference: str, hypothesis: str, lang: str) -> list[dict]:
     """Syllable-level phonetic mismatches for Chinese (catches polyphone errors like 单[dan] → 善[shan]
-    while ignoring harmless homophones like 单利[dan li] vs 单例[dan li] or 丹利[dan li])."""
+    while ignoring harmless homophones like 单利[dan li] vs 单例[dan li] or 递归[di gui] vs 地规[di gui])."""
     if lang != "zh":
         return []
     ref_u = _zh_phonetic_units(reference)
@@ -130,6 +141,10 @@ def phonetic_mismatches(reference: str, hypothesis: str, lang: str) -> list[dict
     diffs: list[dict] = []
     for tag, a, b, c, d in SequenceMatcher(None, ref_py, hyp_py).get_opcodes():
         if tag == "equal":
+            continue
+        if (tag == "replace" and (b - a) == (d - c)
+                and all(ru[1] == hu[1] or _zh_particle_equiv(ru, hu)
+                        for ru, hu in zip(ref_u[a:b], hyp_u[c:d]))):
             continue
         diffs.append({
             "op": tag,
@@ -147,13 +162,14 @@ def phonetic_error_rate(reference: str, hypothesis: str, lang: str) -> float:
     """Syllable edit-distance error rate for Chinese; falls back to error_rate for other languages."""
     if lang != "zh":
         return error_rate(reference, hypothesis, lang)
-    ref_py = [py for _, py in _zh_phonetic_units(reference)]
-    hyp_py = [py for _, py in _zh_phonetic_units(hypothesis)]
-    if not ref_py:
+    ref_u = _zh_phonetic_units(reference)
+    hyp_u = _zh_phonetic_units(hypothesis)
+    if not ref_u:
         return 0.0
-    d = list(range(len(hyp_py) + 1))
-    for i, r in enumerate(ref_py, 1):
+    d = list(range(len(hyp_u) + 1))
+    for i, r in enumerate(ref_u, 1):
         prev, d[0] = d[0], i
-        for j, h in enumerate(hyp_py, 1):
-            prev, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, prev + (r != h))
-    return d[len(hyp_py)] / len(ref_py)
+        for j, h in enumerate(hyp_u, 1):
+            same = (r[1] == h[1]) or _zh_particle_equiv(r, h)
+            prev, d[j] = d[j], min(d[j] + 1, d[j - 1] + 1, prev + (not same))
+    return d[len(hyp_u)] / len(ref_u)

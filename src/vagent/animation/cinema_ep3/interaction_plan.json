@@ -1,0 +1,28 @@
+{
+  "version": 1, "scene": "Quickstep.blend", "fps": 24, "frames": 1440,
+  "marks": {
+    "pip.right": {"object": "Pip_WingPivot_R", "mesh": "Pip_Wing_R", "point": [0.022, 0.01, -0.078]},
+    "pip.left": {"object": "Pip_WingPivot_L", "mesh": "Pip_Wing_L", "point": [-0.022, 0.01, -0.078]},
+    "peel": {"object": "Banana skin", "mesh": "Yellow stem", "point": [0, 0, 0.058], "axis": [0, 0, 1]},
+    "shutter": {"object": "Cam_Shutter"}
+  },
+  "tracks": [
+    {
+      "prop": "peel", "candidates": ["pip.left", "pip.right"], "grip_tolerance": 0.025, "max_step": 0.09,
+      "phases": [
+        {"shot": "sitting", "state": "held", "require_intersection": true, "start": 0, "stop": 48, "hands": ["pip.right"], "direction": [0, 0, -1], "angle_deg": 30},
+        {"shot": "cheese", "state": "held", "require_intersection": true, "start": 48, "stop": 108, "hands": ["pip.right"], "direction": [0, 0, -1], "angle_deg": 30},
+        {"shot": "deadpan", "state": "held", "require_intersection": true, "start": 108, "stop": 156, "hands": ["pip.right"], "direction": [0, 0, -1], "angle_deg": 30},
+        {"shot": "snack", "state": "held", "require_intersection": true, "start": 156, "stop": 162, "hands": ["pip.right"], "direction": [0, 0, -1], "angle_deg": 30, "in_frame": true},
+        {"shot": "snack", "state": "flight", "start": 162, "stop": 180, "min_travel": 0.1},
+        {"shot": "beware", "state": "rest", "start": 180, "stop": 195, "floor_z": 0, "floor_tolerance": 0.005, "max_drift": 0.003, "direction": [0, 0, 1], "angle_deg": 15}
+      ]
+    },
+    {
+      "prop": "shutter", "candidates": ["pip.left", "pip.right"], "grip_tolerance": 0.008, "max_step": 0.05,
+      "phases": [
+        {"shot": "switch", "state": "touch", "start": 377, "stop": 380, "hands": ["pip.right"], "in_frame": true}
+      ]
+    }
+  ]
+}

@@ -4,11 +4,13 @@ Default route for original 3D animated stories and series (e.g. 《卷卷照相�
 
 ## 1. Reference Guides
 
+For new procedural geometry, kinetic sculpture or abstract science-fiction shorts on macOS, use the [Metal workflow](../../../docs/metal-animation.md) when the shot design fits its primitives and keyframes. Author the requested shots in a new `vagent.metal/1` JSON board and supply a matching stereo mix. The bundled StarCore board is a technical example only. Keep existing Blender shows on their approved production route. Metal uses its own camera and lighting controls and the shared silent preview, audiovisual preflight and final delivery reviews.
 
 Read the relevant guide before staging or rendering:
 - General series direction & cinema look: [series-direction.md](../../../docs/series-direction.md)
 - 《卷卷照相馆》 whole-episode editorial review: [curly-editorial.md](../../../docs/curly-editorial.md)
 - 《荒野之心》 animal adventure workflow: [wild-adventure.md](../../../docs/wild-adventure.md)
+- Physical action lessons & motion primitives: [production-lessons.md](../../../docs/production-lessons.md)
 - Supported generic cast & scenes: [animation-studio.md](../../../docs/animation-studio.md)
 
 ## 2. Story & Direction Rules
@@ -17,6 +19,7 @@ Read the relevant guide before staging or rendering:
   - Default to `gag` for a simple Curly premise (escalate the physical mistake and show the unexpected payoff). Use `--mode story` for a full plot (goal, obstacle, change of mind, consequence via direct action).
   - Describe who acts, what changes, path, contact point, and landed reaction. Revise weak beats before spending on final renders.
   - Check shot plans with `vagent animation direction PROJECT` and watch a silent preview with a concrete readback before rendering.
+- **Physical actions & regressions**: Reuse existing motion primitives from [production-lessons.md](../../../docs/production-lessons.md). Verify delivered MP4s against their shot plan with `vagent animation checks PROJECT`. Keep test clips and final-cut evidence separate.
 
 - **New scene / new episode Look-Dev lighting reference (mandatory when establishing a new scene or mood)**:
   - Lighting is hardest to describe in words. Before tuning Blender lights by hand, generate or register **one mood reference still** (`build/lookdev/mood_ref.png`) — **strictly as a lighting/color-temperature/DOF reference, NEVER loaded or warped as a 3D texture**:

@@ -52,6 +52,8 @@ def _zip(root):
            'build/frame-0001.jpg','build/mix.wav','build/sound.json','build/poses.json','build/take.json',
            'build/readback.json','build/retake.json','制作说明.md']
     files.extend('build/thumbs/'+row['id']+'.jpg' for row in board['shots'])
+    from ...qa.v2.prop_preflight import archive_files
+    files.extend(archive_files(root))
     names=[(root,p,'HalfFace/'+p) for p in files]
     names.extend((HERE,p+'.py','HalfFace/source/cinema_ep2/'+p+'.py') for p in
         ['__init__','story','cast2','avenue','tower','unit','record','play','music','screening','finish2','publish','workflow'])
@@ -83,6 +85,8 @@ def run(folder,phase):
             raise ValueError('Episode 02 accepts preview, render, compose, verify or pack')
         _prepare(root)
         preview=phase=='preview'
+        from ...qa.v2.prop_preflight import gate
+        gate(root, board_at(root), "HalfFace.blend", preview=preview)
         if phase!='compose':
             board=board_at(root)
             cache=root/'build'/('rush' if preview else 'frames')

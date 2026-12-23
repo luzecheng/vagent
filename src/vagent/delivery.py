@@ -278,6 +278,10 @@ def _select(project, movies):
         if any(relative.as_posix() in options for other, options in MOVIES.items() if other != lang):
             raise ValueError(f"成片语言与{LANGS[lang]}不符 {p}")
         copy = read_notes(project, lang, keep_shared=shared)
+        from .animation.metal import selected as is_metal
+        if is_metal(source) or is_metal(rendered):
+            from .animation.metal.pipeline import verify_cut
+            verify_cut(project, p)
         if editorial:
             from .animation.editorial import require
             require(project, rendered, "final", movie=p)

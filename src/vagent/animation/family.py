@@ -57,5 +57,8 @@ class FamilyBoard(Spec):
 
 def read_board(data):
     doc = json.loads(data)
+    if isinstance(doc, dict) and doc.get("format") == "vagent.wild/1":
+        from .wild import WildBoard
+        return WildBoard.model_validate(doc)
     cls = FamilyBoard if isinstance(doc, dict) and doc.get("format") == "vagent.family/1" else Board
     return cls.model_validate(doc)

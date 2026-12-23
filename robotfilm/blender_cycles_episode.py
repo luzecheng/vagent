@@ -272,6 +272,20 @@ def build_semantic_gesture_timeline(
     return cues
 
 
+def plan_presenter(tl, beats, voice_wav, *, clip_start=0.0, hook_duration=4.5,
+                   total_duration=None, enabled=True):
+    """Shared by the CLI preview and the actual Cycles stage, before cache lookup."""
+    from vagent.motions.presenter import VERSION, direct
+    from vagent.motions.timeline import dance_cues
+
+    limit = float(total_duration) if total_duration is not None else float(tl["duration"]) - clip_start
+    timing = dict(clip_start=clip_start, hook_duration=hook_duration, total_duration=limit)
+    legacy = build_semantic_gesture_timeline(tl, **timing)
+    gestures = direct(tl, beats, voice_wav, legacy, **timing) if enabled else legacy
+    return {"version": VERSION, "enabled": enabled, "gesture_cues": gestures,
+            "dance_cues": dance_cues(tl, beats, clip_start=clip_start)}
+
+
 def compute_audio_mouth_envelope(
     voice_wav: Path,
     *,
@@ -1018,7 +1032,17 @@ def _render_full_episode_in_blender(spec: dict[str, Any]) -> dict[str, Any]:
             "gaze": "cam",
         }
 
-        if gesture == "sky_point_right":
+        if gesture == "rest":
+            return p
+        if gesture == "step_forward":
+            p.update({"spine_rx": 5 + 5 * arc, "hips_x": -0.035 * arc,
+                      "head_rx": -5 * arc, "r_sh": (-28.0 - 33 * arc, 18.0, -8.0),
+                      "r_elb": (-32.0, 0.0, -23.0), "l_sh": (-8.0, -12.0, 8.0),
+                      "r_leg_x": -8 * arc, "l_leg_x": 4 * arc})
+        elif gesture == "greet":
+            p.update({"r_sh": (-131., -36., -18.), "r_elb": (-26.-22.*math.sin(t*6.5), 0., -28.),
+                      "r_hnd": (12., 0., 14.*math.sin(t*6.5)), "gaze": "happy"})
+        elif gesture == "sky_point_right":
             # Body turns ~24° side-on, shifts weight, right arm sweeps HIGH & OUTWARD (-X, clear of head!) pointing at sky graphic!
             # Note: in XYZ Euler, when rx < -90° (+Z up), ry < 0 abducts OUTWARD to -X (viewer's left)!
             glance = _smootherstep(0.08, 0.28, u) * (1.0 - _smootherstep(0.62, 0.86, u))
@@ -1312,7 +1336,34 @@ def _render_full_episode_in_blender(spec: dict[str, Any]) -> dict[str, Any]:
                 out[k] = vb if w >= 0.5 else va
         return out
 
+    directed = bool(gesture_cues) and all("accent" in cue for cue in gesture_cues)
+    accents = [cue["motion"] for cue in gesture_cues if cue.get("motion")]
+    if directed or spec.get("dance_cues"):
+        # Headless Blender has a separate interpreter from the editable install.
+        src = str(Path(_REPO_ROOT) / "src")
+        if src not in sys.path:
+            sys.path.insert(0, src)
+        from vagent.motions.timeline import speech_layers
+
+    def _directed_pose(t: float, mouth: float) -> dict[str, Any]:
+        pose = _eval_semantic_pose("rest", 0, 0, t, mouth)
+        for cue, u, weight in speech_layers(gesture_cues, t):
+            active = _eval_semantic_pose(cue["gesture"], u, cue["step"], t, mouth)
+            focus = math.exp(-((t - cue["accent"]) / 0.18) ** 2)
+            if cue["intent"] == "question":
+                active["head_ry"] += 5.0 * focus
+            elif cue["intent"] == "takeaway":
+                active["spine_rx"] += 5.0 * focus
+            elif cue["intent"] in ("discovery", "welcome"):
+                active["head_rx"] -= 6.0 * focus
+            elif cue["gesture"] != "rest":
+                active["head_rx"] += 3.0 * focus
+            pose = _blend_pose(pose, active, weight)
+        return pose
+
     def _sample_talking_pose(t: float, mouth: float) -> dict[str, Any]:
+        if directed:
+            return _directed_pose(t, mouth)
         if not gesture_cues:
             return _eval_semantic_pose("conversational_right", (t % 4.0) / 4.0, 0, t, mouth)
         # Find active cue + smooth 0.42s C2 crossfade across cue transitions!
@@ -1338,7 +1389,8 @@ def _render_full_episode_in_blender(spec: dict[str, Any]) -> dict[str, Any]:
     def pose_robot(t: float, mouth: float):
         # Smoothly blend from Phase 1 (stone-skipping hook) into Phase 2 (semantic full-body talking presenter!)
         p_talk = _smoothstep(hook_dur - 0.55, hook_dur + 0.65, t)
-        is_ending = _smoothstep(total_dur - 3.2, total_dur - 1.6, t)
+        # A serious closing observation should retain its own gesture.
+        is_ending = 0.0 if directed else _smoothstep(total_dur - 3.2, total_dur - 1.6, t)
 
         # Phase 1 biomechanics (exact beloved stone-skipping hook)
         p_step_in = _smoothstep(t_ws, t_wp - 0.04, t)
@@ -1584,6 +1636,14 @@ def _render_full_episode_in_blender(spec: dict[str, Any]) -> dict[str, Any]:
 
     only_frames = set(int(x) for x in spec["only_frames"]) if spec.get("only_frames") else None
     use_roi_accel = bool(spec.get("use_roi_accel", True))
+    dance_phrases = []
+    if spec.get("dance_cues") or accents:
+        from vagent.motions.blender import apply as apply_dance
+        from vagent.motions.timeline import accent_at, phrases
+
+        dance_phrases = phrases(spec.get("dance_cues") or [])
+        core = mats["glow"].node_tree.nodes["Principled BSDF"].inputs["Emission Strength"]
+        base_glow = core.default_value
 
     for f in range(total_frames):
         if only_frames is not None and f not in only_frames:
@@ -1591,6 +1651,24 @@ def _render_full_episode_in_blender(spec: dict[str, Any]) -> dict[str, Any]:
         t = f / float(fps)
         m_val = mouth_env[f] if f < len(mouth_env) else 0.0
         pose_robot(t, m_val)
+        dancing = False
+        if dance_phrases:
+            core.default_value = base_glow
+            for phrase in dance_phrases:
+                sample = phrase.at(t, hook=hook_dur, limit=total_dur)
+                if sample is not None:
+                    body, weight = sample
+                    apply_dance(rig, body, weight=weight, mats=mats, speaking=m_val > 0.14, base_glow=base_glow)
+                    dancing = True
+                    break
+        if not dancing and accents:
+            for motion in accents:
+                sample = accent_at(motion, t)
+                if sample is not None:
+                    # Leave the host visor, gaze and speech energy in control.
+                    body, weight = sample
+                    apply_dance(rig, body, weight=weight, presenter=True)
+                    break
         bpy.context.view_layer.update()
         grip_pos = rig["arms"]["right"]["grip"].matrix_world.translation.copy()
 
@@ -1633,7 +1711,10 @@ def _render_full_episode_in_blender(spec: dict[str, Any]) -> dict[str, Any]:
             stone_obj.hide_render = True
 
         # Water ripples: real stone-skipping ripples during & after hook, smoothly decaying to crystal mirror lake!
-        in_roi_phase = use_roi_accel and (t >= t_roi_start)
+        # The presenter crop can clip a sideways step. Re-arm it after the dance.
+        in_roi_phase = use_roi_accel and not dancing and (t >= t_roi_start)
+        if dancing:
+            roi_border_configured = False
         if not in_roi_phase:
             ripple_fade = 1.0 - _smoothstep(t_roi_start - 1.4, t_roi_start, t)
             z = np.zeros_like(base_x)
@@ -1814,6 +1895,7 @@ def render_full_cycles_episode_video(
     world_theme: str = "zen_ink_pavilion",
     shot_starts: list[float] | None = None,
     gesture_cues: list[dict[str, Any]] | None = None,
+    dance_cues: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Render 100% Blender Cycles unbroken lakeside episode -> 1080x1920@30fps MP4 + hook SFX WAV."""
     blender = resolve_blender_bin()
@@ -1864,6 +1946,7 @@ def render_full_cycles_episode_video(
                 "mouth_env": mouth_env,
                 "shot_starts": shot_starts or [],
                 "gesture_cues": gesture_cues or [],
+                "dance_cues": dance_cues or [],
                 "only_frames": list(range(f0, f1)),
             }
             spec_path.write_text(json.dumps(spec), encoding="utf-8")
@@ -1934,6 +2017,7 @@ def render_full_cycles_episode_video(
                 "mouth_env": mouth_env,
                 "shot_starts": shot_starts or [],
                 "gesture_cues": gesture_cues or [],
+                "dance_cues": dance_cues or [],
                 "only_frames": bad_indices,
                 "use_roi_accel": False,
             }
@@ -2009,12 +2093,13 @@ def prepare_cycles_lakeside_stage(
     world_theme = str(cfg.get("world_theme", "zen_ink_pavilion"))
     total_dur = float(duration) if duration is not None else max(6.0, float(tl.get("duration", 10.0)) - float(clip_start))
 
-    gesture_cues = build_semantic_gesture_timeline(
-        tl,
-        clip_start=float(clip_start),
-        hook_duration=hook_dur,
-        total_duration=total_dur,
-    )
+    from vagent.motions.timeline import CACHE_VERSION
+
+    plan = plan_presenter(tl, getattr(beats, "BEATS", None) or {}, voice_wav,
+                          clip_start=float(clip_start), hook_duration=hook_dur,
+                          total_duration=total_dur, enabled=cfg.get("auto_motion", True))
+    gesture_cues = plan["gesture_cues"]
+    dances = plan["dance_cues"]
     voice_bytes = voice_wav.read_bytes() if voice_wav.is_file() else b""
     voice_sha = hashlib.sha256(voice_bytes).hexdigest()[:16]
     gesture_sha = hashlib.sha256(json.dumps(gesture_cues, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()[:12]
@@ -2024,6 +2109,8 @@ def prepare_cycles_lakeside_stage(
                 "v": 4,
                 "voice_sha": voice_sha,
                 "gesture_sha": gesture_sha,
+                **({"dance": [CACHE_VERSION, dances]} if dances else {}),
+                **({"presenter": plan["version"]} if any("accent" in c for c in gesture_cues) else {}),
                 "clip_start": round(float(clip_start), 3),
                 "total_dur": round(total_dur, 3),
                 "out": [int(width), int(height), int(fps)],
@@ -2036,6 +2123,8 @@ def prepare_cycles_lakeside_stage(
 
     cache_dir = Path(folder) / "robot2" / f"cycles_stage_cache_{lang}"
     cache_dir.mkdir(parents=True, exist_ok=True)
+    plan_path = cache_dir.parent / f"motion_plan_{lang}.json"
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2), encoding="utf-8")
     out_mp4 = cache_dir / f"cycles_{cache_key}.mp4"
     out_sfx = cache_dir / f"cycles_{cache_key}.sfx.wav"
 
@@ -2066,6 +2155,7 @@ def prepare_cycles_lakeside_stage(
             world_theme=world_theme,
             shot_starts=shot_starts,
             gesture_cues=gesture_cues,
+            dance_cues=dances,
         )
 
     # Optional bilingual transparent 4.5s opening kinetic headline over the stone-skipping hook

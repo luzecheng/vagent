@@ -18,7 +18,8 @@ PROJECT = ("animation.json", "AfterRain.blend", "animation_zh.mp4", "rendered.js
 
 def _files(root, board, library):
     """Use an explicit list so private workstation state is never part of a handoff."""
-    for name in PROJECT:
+    from ...qa.v2.prop_preflight import archive_files
+    for name in (*PROJECT, *archive_files(root)):
         yield root, name, "project"
     for frame in range(board.frames):
         for ext in ("jpg", "sha256"):

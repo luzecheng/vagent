@@ -5,45 +5,73 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .semantic import alignment_of
+
+
+def _prediction(row: dict[str, Any]) -> str:
+    """'verified' alone cannot distinguish agreement from disagreement."""
+    decision = alignment_of(row)
+    if row.get("status") == "verified" and decision in ("aligned", "mismatch"):
+        return decision
+    return "unknown"
+
+
+def _metrics(rows: list[dict[str, Any]], domain: str) -> dict[str, Any]:
+    """Score only binary labels, reporting abstention separately. Defects are positive."""
+    pairs = [(row[f"expected_{domain}"], row[f"predicted_{domain}"]) for row in rows
+             if row[f"expected_{domain}"] in ("aligned", "mismatch")]
+    tp = pairs.count(("mismatch", "mismatch"))
+    tn = pairs.count(("aligned", "aligned"))
+    fp = pairs.count(("aligned", "mismatch"))
+    fn = pairs.count(("mismatch", "aligned"))
+    scored = tp + tn + fp + fn
+    positives = sum(expected == "mismatch" for expected, _ in pairs)
+    return {
+        "cases": len(rows), "unlabeled": len(rows) - len(pairs), "scored": scored,
+        "abstained": len(pairs) - scored, "coverage": scored / len(pairs) if pairs else 0,
+        "accuracy_on_scored": (tp + tn) / scored if scored else None,
+        "true_positive": tp, "true_negative": tn, "false_positive": fp, "false_negative": fn,
+        "precision": tp / (tp + fp) if tp + fp else None,
+        "recall": tp / (tp + fn) if tp + fn else None,
+        "end_to_end_recall": tp / positives if positives else None,
+        "false_positive_rate": fp / (fp + tn) if fp + tn else None,
+    }
+
 
 def evaluate(report: dict[str, Any], dataset: dict[str, Any]) -> dict[str, Any]:
     cases = dataset.get("cases", [])
-    judgments = {int(row["shot_id"]): row for row in report.get("semantic_audit", {}).get("render_judgments", [])}
-    design = {int(row.get("shot_id")): row for row in report.get("semantic_audit", {}).get("design_findings", [])
-              if row.get("shot_id") is not None}
-    render_scored = render_correct = 0
-    render_abstain = 0
-    design_scored = design_correct = 0
+    audit = report.get("semantic_audit", {})
+    predictions = {int(row["shot_id"]): _prediction(row) for row in audit.get("render_judgments", [])}
+    design = {int(row["shot_id"]) for row in audit.get("design_findings", []) if row.get("shot_id") is not None}
+    # Older reports have no per-shot design coverage manifest.
+    covered = audit.get("design_covered_shots")
     rows = []
     for case in cases:
         sid = int(case["shot_id"])
-        judgment = judgments.get(sid, {})
-        predicted = "aligned" if judgment.get("status") == "verified" and case.get("expected") == "aligned" else (
-            "mismatch" if judgment.get("status") == "verified" else "unknown")
-        expected = case.get("expected", "unknown")
-        if predicted == "unknown":
-            render_abstain += 1
-        else:
-            render_scored += 1
-            render_correct += predicted == expected
-        design_predicted = "mismatch" if sid in design else "aligned"
-        design_expected = case.get("design_expected", "aligned")
-        design_scored += 1
-        design_correct += design_predicted == design_expected
+        design_predicted = "unknown"
+        if sid in design:
+            design_predicted = "mismatch"
+        elif "design_findings" in audit and (covered is None or sid in covered):
+            design_predicted = "aligned"
         rows.append({"case": case.get("case", f"shot-{sid}"), "shot_id": sid,
-                     "expected_render": expected, "predicted_render": predicted,
-                     "expected_design": design_expected, "predicted_design": design_predicted,
+                     "expected_render": case.get("expected", "unknown"),
+                     "predicted_render": predictions.get(sid, "unknown"),
+                     "expected_design": case.get("design_expected", "unknown"), "predicted_design": design_predicted,
                      "note": case.get("note", "")})
+    design_metrics = _metrics(rows, "design")
     alerts = []
     for finding in report.get("findings", []):
-        if finding.get("category") == "visual_repetition":
+        if finding.get("category") == "visual_repetition" and finding.get("timestamp_s") is not None:
             alerts.append(finding)
     repetition_expected = dataset.get("repetition_cases", [])
     rep_rows = []
     false_positive = false_negative = 0
     for case in repetition_expected:
-        match = next((f for f in alerts if abs(float(f.get("timestamp_s", -999)) - float(case["start"])) < 0.02), None)
-        predicted = bool(match)
+        distance = lambda f: abs(float(f["timestamp_s"]) - float(case["start"]))
+        match = min(alerts, key=distance, default=None)
+        predicted = match is not None and distance(match) < 0.02
+        if predicted:
+            alerts.remove(match)
         expected = case["meaningless"]
         false_positive += int(predicted and not expected)
         false_negative += int((not predicted) and expected)
@@ -52,18 +80,14 @@ def evaluate(report: dict[str, Any], dataset: dict[str, Any]) -> dict[str, Any]:
         "schema_version": "v0.3-eval",
         "report_video": report.get("video"),
         "dataset": dataset.get("name"),
-        "render_semantics": {"cases": len(cases), "scored": render_scored, "abstained": render_abstain,
-                              "coverage": render_scored / len(cases) if cases else 0,
-                              "accuracy_on_scored": render_correct / render_scored if render_scored else None,
-                              "false_positive": None, "false_negative": None},
-        "design_semantics": {"cases": len(cases), "accuracy": design_correct / design_scored if design_scored else None,
-                              "false_positive": max(0, design_scored - design_correct), "false_negative": 0},
+        "render_semantics": _metrics(rows, "render"),
+        "design_semantics": {**design_metrics, "accuracy": design_metrics["accuracy_on_scored"]},
         "repetition_alerts": {"cases": len(repetition_expected), "false_positive": false_positive,
                               "false_negative": false_negative, "rows": rep_rows},
         "case_results": rows,
         "limitations": [
-            "render_semantics 的 0% coverage 是主动 abstain，不是 0% 准确率。",
-            "样本来自单一夜景机器人风格视频，不能代表其他风格、镜头和真实摄影素材。",
+            "以错配为正类。覆盖率按有明确标签的样本计算，未判定项仅计入端到端召回的分母。",
+            "设计维度比较图解告警。旧报告没有逐镜覆盖清单时，按已有设计审查的告警列表计分。",
             "重复画面标签只覆盖少量抽样对，不能估计全片漏报率。",
         ],
     }
@@ -76,7 +100,7 @@ def markdown(data: dict[str, Any]) -> str:
     lines = ["# V0.3 语义 Critic 小规模评测", "", f"- 视频：`{data.get('report_video')}`",
              f"- 数据集：`{data.get('dataset')}`", "", "## 指标", "",
              f"- 渲染语义：覆盖率 {render['coverage']:.1%}；已评分准确率 {render['accuracy_on_scored'] if render['accuracy_on_scored'] is not None else 'N/A'}；主动 abstain {render['abstained']} 条。",
-             f"- 设计语义：准确率 {design['accuracy']:.1%}；误报 {design['false_positive']}；漏报 {design['false_negative']}。",
+             f"- 设计语义的已评分准确率为 {format(design['accuracy'], '.1%') if design['accuracy'] is not None else 'N/A'}，误报 {design['false_positive']}，漏报 {design['false_negative']}。",
              f"- 重复告警：样本 {rep['cases']} 对；误报 {rep['false_positive']}；漏报 {rep['false_negative']}。", "", "## 案例", "",
              "| 案例 | 镜头 | 人工渲染标签 | AI结果 | 设计标签 | 设计结果 | 备注 |", "|---|---:|---|---|---|---|---|"]
     for row in data["case_results"]:

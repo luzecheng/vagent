@@ -99,6 +99,12 @@ def publish(root, phase, render):
                 hard = [x for x in assessment["findings"] if x["status"] == "verified"]
                 if hard:
                     raise ValueError(f"Deterministic acceptance failed: {hard}")
+            if phase == "film" and (root / "motion_plan.json").is_file():
+                import json
+                from ...qa.motion_review import write_checks
+
+                board = json.loads((stage / "animation.json").read_bytes())
+                write_checks(root, board, movie=movie, candidate=movie.name)
             _promote(root, stage, before)
         except Exception as exc:
             save(root / "logs" / f"{phase}-last-failure.json", dict(phase=phase, error=str(exc)))

@@ -594,6 +594,7 @@ def _render_sky_script(script_path: Path, scene: str, cache_dir: Path, target_fp
     if not rendered:
         return None
     shutil.copy2(rendered[-1], cached_mov)
+    shutil.rmtree(media_dir, ignore_errors=True)
     return cached_mov
 
 

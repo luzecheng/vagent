@@ -1,0 +1,233 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "寻找新家园",
+  "season": 1,
+  "episode": 7,
+  "title": "藏在山洞里的秘密",
+  "question": "如何通过观察与尝试发现新的可能？",
+  "theme": "好奇与探索",
+  "hook": "家园近在眼前，它们能顺利抵达吗？",
+  "shots": [
+    {
+      "text": "山洞里面黑漆漆的，偶尔传来水滴落下的声音。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "wide",
+      "pause": 0.76,
+      "take_end": true
+    },
+    {
+      "text": "木牙有些紧张。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "fear",
+      "camera": "close",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "我们真的要进去吗？",
+      "speaker": "timber",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "fear",
+      "camera": "pair",
+      "pause": 0.69,
+      "take_end": true
+    },
+    {
+      "text": "灰风闻到了前方传来的新鲜空气。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "drink",
+      "mood": "alert",
+      "camera": "pair",
+      "pause": 0.56,
+      "take_end": true
+    },
+    {
+      "text": "这里有风，说明深处可能还有别的出口。",
+      "speaker": "ash",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "brave",
+      "camera": "close",
+      "pause": 0.64,
+      "take_end": true
+    },
+    {
+      "text": "墨羽飞到前方探查，雪角观察岩石，木牙则留意脚下的积水。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "climb",
+      "mood": "brave",
+      "camera": "ridge",
+      "pause": 0.74,
+      "take_end": true
+    },
+    {
+      "text": "它们沿着洞口附近一条宽阔的石道前进。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "wide",
+      "pause": 0.6,
+      "take_end": true
+    },
+    {
+      "text": "突然，前方传来一阵流水声。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.69,
+      "take_end": true
+    },
+    {
+      "text": "一道阳光从岩石裂缝中照下来，照亮了地上的浅水。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "drink",
+      "mood": "alert",
+      "camera": "ridge",
+      "pause": 0.74,
+      "take_end": true
+    },
+    {
+      "text": "灰风顺着光线望去，发现岩壁后面竟然藏着一条能够绕过河谷的天然通道。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "四个伙伴走出洞穴，瞬间被眼前的景象惊呆了。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "joy",
+      "camera": "wide",
+      "pause": 0.73,
+      "take_end": true
+    },
+    {
+      "text": "远处是一片辽阔的绿色山谷。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "joy",
+      "camera": "vista",
+      "pause": 0.77,
+      "take_end": true
+    },
+    {
+      "text": "那里有清澈的溪流、茂密的森林，还有没有被洪水淹没的草地。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "joy",
+      "camera": "vista",
+      "pause": 0.58,
+      "take_end": true
+    },
+    {
+      "text": "我们找到新家园了！",
+      "speaker": "timber",
+      "world": "after",
+      "action": "walk",
+      "mood": "joy",
+      "camera": "close",
+      "pause": 0.66,
+      "take_end": true
+    },
+    {
+      "text": "木牙兴奋地拍打着尾巴。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "nuzzle",
+      "mood": "joy",
+      "camera": "pair",
+      "pause": 0.59,
+      "take_end": true
+    },
+    {
+      "text": "没有谁事先知道这条路。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "joy",
+      "camera": "wide",
+      "pause": 0.67,
+      "take_end": true
+    },
+    {
+      "text": "正是它们共同观察、提出问题、相互协作，才有了这个发现。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "pair",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "墨羽飞上天空，绕着山谷盘旋。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.68,
+      "take_end": true
+    },
+    {
+      "text": "回来时，它却神情严肃。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.6,
+      "take_end": true
+    },
+    {
+      "text": "别高兴得太早。我们和那片山谷之间，还有一道很深的峡谷。",
+      "speaker": "ink",
+      "world": "after",
+      "action": "warn",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.76,
+      "take_end": true
+    },
+    {
+      "text": "灰风望着远方。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "profile",
+      "pause": 0.78,
+      "take_end": true
+    },
+    {
+      "text": "松冠岭，也就在那片山谷的另一侧。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.85,
+      "take_end": true
+    }
+  ]
+}

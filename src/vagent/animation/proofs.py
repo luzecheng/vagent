@@ -104,7 +104,15 @@ def _stats(pic):
 
 
 def render(project, directory, job, shot, frames, width, patch, remaining):
-    """Render fresh from scene.blend with one shared frame clock, no source edits."""
+    """Use the same baked scene as the series worker for this shot."""
+    scene = project / "scene.blend"
+    if _inside(project, "shot_scenes.json").is_file():
+        from . import series, series_cache
+
+        board = series.cinema_edit(project, series.read(project / "animation.json"))
+        scenes = series_cache.shot_scenes(project, board, digest(scene))
+        if shot in scenes:
+            scene = project / scenes[shot]["name"]
     height = width * 9 // 16
     require_space(project, len(frames) * len(LAYERS) * width * height * 4)
     directory.mkdir()
@@ -127,7 +135,7 @@ def render(project, directory, job, shot, frames, width, patch, remaining):
             "-b",
             "--factory-startup",
             "--disable-autoexec",
-            str(project / "scene.blend"),
+            str(scene),
             "-t",
             "2",
             "--python-exit-code",

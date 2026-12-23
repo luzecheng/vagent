@@ -1,0 +1,233 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "寻找新家园",
+  "season": 1,
+  "episode": 8,
+  "title": "错误的决定",
+  "question": "做错事情之后，应该怎样面对？",
+  "theme": "从失败中学习",
+  "hook": "灰风能否带领团队找到正确的道路？",
+  "shots": [
+    {
+      "text": "新家园就在眼前，灰风迫不及待地想要抵达那里。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "joy",
+      "camera": "vista",
+      "pause": 0.64,
+      "take_end": true
+    },
+    {
+      "text": "雪角指着一条绕过峡谷的高山小路说。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "brave",
+      "camera": "ridge",
+      "pause": 0.51,
+      "take_end": true
+    },
+    {
+      "text": "这条路比较远，但更稳定。",
+      "speaker": "snow",
+      "world": "after",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "pair",
+      "pause": 0.66,
+      "take_end": true
+    },
+    {
+      "text": "灰风却发现山坡上有一条更短的小径。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "ridge",
+      "pause": 0.52,
+      "take_end": true
+    },
+    {
+      "text": "走这里！太阳下山前，我们就能到达山谷！",
+      "speaker": "ash",
+      "world": "after",
+      "action": "listen",
+      "mood": "joy",
+      "camera": "close",
+      "pause": 0.57,
+      "take_end": true
+    },
+    {
+      "text": "雪角皱了皱眉。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.55,
+      "take_end": true
+    },
+    {
+      "text": "那些岩石已经松动了。",
+      "speaker": "snow",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "pair",
+      "pause": 0.72,
+      "take_end": true
+    },
+    {
+      "text": "可灰风太想早点找到家人，还是坚持走了那条近路。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "track",
+      "pause": 0.63,
+      "take_end": true
+    },
+    {
+      "text": "几个伙伴勉强跟了上去。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "wide",
+      "pause": 0.55,
+      "take_end": true
+    },
+    {
+      "text": "突然，山坡上的碎石开始滚落。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "fall",
+      "mood": "fear",
+      "camera": "track",
+      "pause": 0.46,
+      "take_end": true
+    },
+    {
+      "text": "灰风立即呼喊大家退回去。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "run",
+      "mood": "fear",
+      "camera": "close",
+      "pause": 0.5,
+      "take_end": true
+    },
+    {
+      "text": "它们狼狈地回到原地，原本的近路已经被碎石堵住。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "fall",
+      "mood": "alert",
+      "camera": "wide",
+      "pause": 0.83,
+      "take_end": true
+    },
+    {
+      "text": "木牙擦伤了前腿。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "sad",
+      "camera": "close",
+      "pause": 0.74,
+      "take_end": true
+    },
+    {
+      "text": "灰风低着头，难过极了。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "sad",
+      "camera": "pair",
+      "pause": 0.78,
+      "take_end": true
+    },
+    {
+      "text": "对不起，是我太着急了。",
+      "speaker": "ash",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "sad",
+      "camera": "close",
+      "pause": 0.86,
+      "take_end": true
+    },
+    {
+      "text": "它原以为自己表现得越勇敢，就越像一个优秀的伙伴。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "sad",
+      "camera": "pair",
+      "pause": 0.78,
+      "take_end": true
+    },
+    {
+      "text": "现在它才发现，自己的一个错误决定，也可能让别人陷入危险。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "sad",
+      "camera": "close",
+      "pause": 0.94,
+      "take_end": true
+    },
+    {
+      "text": "雪角走过来。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.5,
+      "take_end": true
+    },
+    {
+      "text": "犯错不可怕，重要的是别让同样的错误再发生。",
+      "speaker": "snow",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.73,
+      "take_end": true
+    },
+    {
+      "text": "灰风抬起头。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.59,
+      "take_end": true
+    },
+    {
+      "text": "这一次，它没有急着决定路线，而是把三个伙伴召集到了一起。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "walk",
+      "mood": "warm",
+      "camera": "wide",
+      "pause": 0.59,
+      "take_end": true
+    },
+    {
+      "text": "我们重新想办法吧。每个人都说说自己的发现。",
+      "speaker": "ash",
+      "world": "overcast",
+      "action": "listen",
+      "mood": "brave",
+      "camera": "pair",
+      "pause": 0.74,
+      "take_end": true
+    }
+  ]
+}

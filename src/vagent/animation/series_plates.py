@@ -6,7 +6,7 @@ import sys
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from series_blender import configure, install_stage
+from series_blender import apply_lookdev, configure, install_stage
 from proof_blender import camera_patch
 
 
@@ -17,6 +17,8 @@ def main(path):
         raise ValueError(f"Expected Blender timeline 1–{job['frames']}")
     configure(scene, job["profile"], preview=job["preview"])
     install_stage(scene, job["profile"])
+    if job.get("lookdev"):
+        apply_lookdev(scene, job["lookdev"])
     scene.render.use_file_extension = True
     for n in job["samples"]:
         scene.frame_set(n + 1)

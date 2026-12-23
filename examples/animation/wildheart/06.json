@@ -1,0 +1,253 @@
+{
+  "format": "vagent.wild/1",
+  "series": "荒野之心",
+  "arc": "寻找新家园",
+  "season": 1,
+  "episode": 6,
+  "title": "不可能的朋友",
+  "question": "能不能仅凭别人的身份判断他的品质？",
+  "theme": "打破偏见",
+  "hook": "洞穴另一边隐藏着什么？",
+  "shots": [
+    {
+      "text": "洪水过后，原来的山路消失了，取而代之的是一条湍急的河流。",
+      "speaker": "narrator",
+      "world": "flood",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.68,
+      "take_end": true
+    },
+    {
+      "text": "灰风、墨羽和木牙沿着河岸寻找新的通道。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "track",
+      "pause": 0.66,
+      "take_end": true
+    },
+    {
+      "text": "突然，一只白色山羊从岩石上跳了下来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "alert",
+      "camera": "wide",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "它一看到灰风，立刻警觉地后退。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "fear",
+      "camera": "pair",
+      "pause": 0.58,
+      "take_end": true
+    },
+    {
+      "text": "狼！别过来！",
+      "speaker": "snow",
+      "world": "after",
+      "action": "listen",
+      "mood": "fear",
+      "camera": "close",
+      "pause": 0.66,
+      "take_end": true
+    },
+    {
+      "text": "灰风十分委屈。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "sad",
+      "camera": "pair",
+      "pause": 0.58,
+      "take_end": true
+    },
+    {
+      "text": "我又没有伤害你！",
+      "speaker": "ash",
+      "world": "after",
+      "action": "listen",
+      "mood": "sad",
+      "camera": "close",
+      "pause": 0.58,
+      "take_end": true
+    },
+    {
+      "text": "可狼会捕猎山羊！",
+      "speaker": "snow",
+      "world": "after",
+      "action": "warn",
+      "mood": "fear",
+      "camera": "pair",
+      "pause": 0.64,
+      "take_end": true
+    },
+    {
+      "text": "灰风一时不知道怎么回答。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "sad",
+      "camera": "close",
+      "pause": 0.95,
+      "take_end": true
+    },
+    {
+      "text": "这时，山羊脚下的一块岩石突然松动。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "fall",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "它滑向斜坡，前腿卡进石缝。",
+      "speaker": "narrator",
+      "world": "overcast",
+      "action": "fall",
+      "mood": "fear",
+      "camera": "track",
+      "pause": 0.55,
+      "take_end": true
+    },
+    {
+      "text": "灰风立刻跑过去，帮它移开压住前腿的碎石。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "run",
+      "mood": "brave",
+      "camera": "track",
+      "pause": 0.73,
+      "take_end": true
+    },
+    {
+      "text": "山羊终于脱困。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "brave",
+      "camera": "wide",
+      "pause": 0.79,
+      "take_end": true
+    },
+    {
+      "text": "它疑惑地望着灰风。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "pair",
+      "pause": 0.55,
+      "take_end": true
+    },
+    {
+      "text": "你为什么要帮我？",
+      "speaker": "snow",
+      "world": "after",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "close",
+      "pause": 0.67,
+      "take_end": true
+    },
+    {
+      "text": "因为你遇到了麻烦。",
+      "speaker": "ash",
+      "world": "after",
+      "action": "nuzzle",
+      "mood": "warm",
+      "camera": "pair",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "山羊沉默了很久。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "warm",
+      "camera": "vista",
+      "pause": 1.35,
+      "take_end": true
+    },
+    {
+      "text": "我叫雪角。我知道一条绕开河流的山路，但那里有一段岩壁，不太好走。",
+      "speaker": "snow",
+      "world": "after",
+      "action": "walk",
+      "mood": "brave",
+      "camera": "ridge",
+      "pause": 0.67,
+      "take_end": true
+    },
+    {
+      "text": "灰风露出了笑容。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "nuzzle",
+      "mood": "joy",
+      "camera": "close",
+      "pause": 0.72,
+      "take_end": true
+    },
+    {
+      "text": "就这样，一只狼、一只乌鸦、一只河狸和一只山羊组成了一支奇怪的队伍。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "joy",
+      "camera": "wide",
+      "pause": 0.72,
+      "take_end": true
+    },
+    {
+      "text": "它们并不相同，也不需要完全相同。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "walk",
+      "mood": "alert",
+      "camera": "profile",
+      "pause": 0.62,
+      "take_end": true
+    },
+    {
+      "text": "因为每个伙伴都拥有其他动物不具备的能力。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "climb",
+      "mood": "brave",
+      "camera": "ridge",
+      "pause": 0.65,
+      "take_end": true
+    },
+    {
+      "text": "雪角带着大家来到岩壁旁，发现了一处隐藏在藤蔓后面的洞口。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "reveal",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.68,
+      "take_end": true
+    },
+    {
+      "text": "一股凉风，正从里面缓缓吹来。",
+      "speaker": "narrator",
+      "world": "after",
+      "action": "listen",
+      "mood": "alert",
+      "camera": "vista",
+      "pause": 0.89,
+      "take_end": true
+    }
+  ]
+}

@@ -146,6 +146,9 @@ def write_notes(root: Path, *, draft: bool = False) -> Path:
     video = root / movie
     if video.is_symlink() or not video.is_file() or not video.stat().st_size:
         raise ValueError(f"Episode video missing: {video}")
+    from ..qa.motion_review import write_checks
+
+    write_checks(root, board, movie=None if draft else video)
     target = root / ("publish_notes_draft.md" if draft else "publish_notes.md")
     if target.is_symlink():
         raise ValueError(f"Refusing symlink: {target}")

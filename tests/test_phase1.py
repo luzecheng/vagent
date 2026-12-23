@@ -72,6 +72,42 @@ def test_en_never_breaks_after_function_words():
         assert len(segment.display(line, "en")) <= 32
 
 
+@pytest.mark.parametrize("text", ["We’ll be home.", "‘We’ll be home.’", "“We'll be home.”"])
+def test_en_srt_keeps_apostrophes_inside_words(text):
+    sentence = dict(id=1, text=text, start=0.0, end=2.0, units=[])
+    screens = segment.build({"sentences": [sentence]}, "en", CONFIG)
+    assert segment.srt(screens).splitlines()[2:] == ["We'll be home"]
+
+
+@pytest.mark.parametrize("text", [
+    "What if this is not what we're looking for?",
+    "What if this is not what we’re looking for?",
+    "What if this is not what we're looking for, and what if this is not what we're thinking of?",
+])
+def test_en_width_wins_when_no_natural_break_fits(text):
+    units = [vars(u) for u in proportional_timings(text, "en", 1.0, 9.0)]
+    sentence = dict(id=1, text=text, start=1.0, end=9.0, units=units)
+    screens = segment.screens_for_sentence(sentence, "en", 32)
+    assert all(1 <= len(s.lines) <= 2 for s in screens)
+    lines = [line for s in screens for line in s.lines]
+    assert all(0 < len(line) <= 32 for line in lines)
+    assert " ".join(lines) == text.replace("’", "'")
+    assert all(a.end <= b.start for a, b in zip(screens, screens[1:]))
+
+
+@pytest.mark.parametrize("text", ["example." * 11 + "file.com", "a" * 32 + "?"])
+def test_en_oversize_word_keeps_internal_punctuation_and_splits_its_timing(text):
+    units = [vars(u) for u in proportional_timings(text, "en", 1.0, 9.0)]
+    sentence = dict(id=1, text=text, start=1.0, end=9.0, units=units)
+    screens = segment.screens_for_sentence(sentence, "en", 32)
+    lines = [line for s in screens for line in s.lines]
+    assert all(0 < len(line) <= 32 for line in lines)
+    assert "".join(lines) == text
+    assert all(1 <= len(s.lines) <= 2 and s.start < s.end for s in screens)
+    assert screens[0].start == 1.0 and screens[-1].end == 9.0
+    assert all(a.end <= b.start for a, b in zip(screens, screens[1:]))
+
+
 def test_screens_have_at_most_two_lines_and_follow_speech():
     text = "所谓小习惯，就是把目标拆成每天都能完成的动作，把中断当成重新开始的提醒。"
     units = [u.__dict__ for u in proportional_timings(text, "zh", 1.0, 7.0)]
